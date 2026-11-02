@@ -70,9 +70,10 @@ class PetBedWidget(QWidget):
 
     def get_dock_position(self) -> tuple[float, float]:
         """Gibt die Ziel-Koordinaten zurueck, an die die Katze laeuft, um im Bettchen zu schlafen."""
-        p = self.pos()
-        # Katze sitzt mittig im Koerbchen
-        return float(p.x() - 10), float(p.y() - 65)
+        from pet_sprites import BASE, FLOOR, PAD
+        p, s = self.pos(), float(self.cfg.get("pet.scale", 1.0))
+        # Fuesse der Katze mittig im Koerbchen, bei jeder Skalierung (Fenster = Zeichenflaeche + Rand)
+        return p.x() + 70 - (BASE + 2 * PAD) * s / 2, p.y() + 83 - (FLOOR + PAD) * s
 
     def mousePressEvent(self, e) -> None:
         if e.button() == Qt.MouseButton.LeftButton:

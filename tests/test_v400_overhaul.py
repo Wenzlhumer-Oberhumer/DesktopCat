@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import QApplication
 
 import minigames
 import pet_sprites
+from pet_sprites import BASE, PAD
 import sound_effects
 import tools
 from config import Config
@@ -116,11 +117,9 @@ def test_v400_pet_window_hit_mask_ghost_mode_and_fps():
             assert INTERVALS[PetState.IDLE] <= 33
             assert INTERVALS[PetState.SLEEP] <= 50
 
-            # Hit mask is active so empty corners pass clicks through
-            mask = pet.mask()
-            assert not mask.isEmpty()
-            assert not mask.contains(QPoint(2, 2))
-            assert mask.contains(QPoint(int(80 * pet.scale), int(100 * pet.scale)))
+            # Keine Maske mehr (sie schnitt Schwanz/Accessoires ab); Fenster hat transparenten Rand
+            assert pet.mask().isEmpty()
+            assert pet.width() == int((BASE + 2 * PAD) * pet.scale)
 
             # Ghost mode toggles WindowTransparentForInput
             toggled = []

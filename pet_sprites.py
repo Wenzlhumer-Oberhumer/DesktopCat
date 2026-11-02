@@ -21,6 +21,7 @@ from paths import DATA_DIR
 
 BASE = 160.0    # logische Zeichenflaeche (wird mit Fenster-Skalierung gestreckt)
 FLOOR = 148.0   # y-Position des Bodens in der Zeichenflaeche
+PAD = 24.0      # transparenter Rand um die Zeichenflaeche (Schwanz, Hut, Effekte werden nie abgeschnitten)
 
 STATE_KEYS = ["idle", "walk_right", "walk_left", "dragged", "falling", "working", "success", "sleep", "sad", "dance", "cool", "push", "fly"]
 SPRITE_EXTS = (".gif", ".png", ".webp", ".apng")

@@ -3,7 +3,8 @@ from unittest.mock import patch
 from PyQt6.QtCore import QRect
 from PyQt6.QtGui import QGuiApplication
 from pet_window import PetWindow
-from pet_sprites import FLOOR
+from pet_sprites import FLOOR as _F, PAD
+FLOOR = _F + PAD
 
 
 def _pet(primary=True):

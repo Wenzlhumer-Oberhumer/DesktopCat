@@ -23,7 +23,7 @@ import tools
 
 from accessories import fly_position
 from pet_sprites import (
-    BASE, FLOOR, PoseContext, SpriteLibrary, _draw_effects, compute_pose, draw_cat,
+    BASE, FLOOR, PAD, PoseContext, SpriteLibrary, _draw_effects, compute_pose, draw_cat,
 )
 try:
     from pet_sprites import CHARACTERS, draw_character
@@ -268,7 +268,6 @@ class PetWindow(QWidget):
         self._wander_timer.timeout.connect(self._on_wander)
 
         self.apply_config()
-        self._update_hit_mask()
 
     # ==================================================================================
     #  Konfiguration / Geometrie
@@ -279,8 +278,7 @@ class PetWindow(QWidget):
         if not hasattr(self, "scale") or abs(scale - self.scale) > 1e-6:
             old_bottom = self._py + self.height()
             self.scale = scale
-            self.setFixedSize(int(BASE * scale), int(BASE * scale))
-            self._update_hit_mask()
+            self.setFixedSize(int((BASE + 2 * PAD) * scale), int((BASE + 2 * PAD) * scale))
             if hasattr(self, "_placed"):
                 self._py = old_bottom - self.height()
                 self._apply_pos()
@@ -490,7 +488,7 @@ class PetWindow(QWidget):
 
     def _ground_y(self) -> float:
         """y des Fensters, wenn das Pet direkt auf der Oberkante der Taskleiste steht."""
-        return self._avail().bottom() + 1 - FLOOR * self.scale
+        return self._avail().bottom() + 1 - (FLOOR + PAD) * self.scale
 
     def _room_surfaces(self) -> list[tuple[float, float, float]]:
         if self._play_screen is not None:
@@ -503,7 +501,7 @@ class PetWindow(QWidget):
         # Lively fills the full primary display, including the area behind the taskbar.
         geo = screen.geometry()
         return [(geo.left() + geo.width()*left, geo.left() + geo.width()*right,
-                 geo.top() + geo.height()*height - FLOOR*self.scale)
+                 geo.top() + geo.height()*height - (FLOOR + PAD)*self.scale)
                 for left, right, height in ((.40, .60, .35), (.635, .945, .65))]
 
     def _perch_levels(self, x: Optional[float] = None) -> list[float]:
@@ -570,20 +568,15 @@ class PetWindow(QWidget):
     def _x_bounds(self, multi_monitor: bool = True) -> tuple[float, float]:
         if multi_monitor and len(QGuiApplication.screens()) > 1:
             vr = self._virtual_rect()
-            return float(vr.left()), float(vr.right() + 1 - self.width())
+            return float(vr.left()) - PAD * self.scale, float(vr.right() + 1 - self.width()) + PAD * self.scale
         g = self._avail()
-        return float(g.left()), float(g.right() + 1 - self.width())
+        return float(g.left()) - PAD * self.scale, float(g.right() + 1 - self.width()) + PAD * self.scale
 
     def _virtual_rect(self):
         primary = QGuiApplication.primaryScreen()
         if primary is not None:
             return primary.virtualGeometry()
         return QRect(0, 0, 1920, 1080)
-
-    def _update_hit_mask(self) -> None:
-        """Setzt eine passgenaue Eingabemaske, damit Klicks auf transparente Ecken durchgehen."""
-        rect = QRect(int(18 * self.scale), int(16 * self.scale), int(124 * self.scale), int(138 * self.scale))
-        self.setMask(QRegion(rect, QRegion.RegionType.Ellipse))
 
     def set_ghost_mode(self, enabled: bool) -> None:
         """Aktiviert oder deaktiviert den Durchklick-Modus (Klicks gehen durch die Katze hindurch)."""
@@ -605,7 +598,7 @@ class PetWindow(QWidget):
 
     def head_anchor(self) -> QPoint:
         """Punkt knapp ueber dem Kopf (globale Koordinaten) - dorthin zeigt der Pfeil der Sprechblase."""
-        return QPoint(int(self.x() + self.width() / 2), int(self.y() + 24 * self.scale))
+        return QPoint(int(self.x() + self.width() / 2), int(self.y() + (24 + PAD) * self.scale))
 
     # ==================================================================================
     #  Lebenszyklus
@@ -884,7 +877,7 @@ class PetWindow(QWidget):
         elif s in (PetState.IDLE, PetState.WALK_LEFT, PetState.WALK_RIGHT):
             c = QCursor.pos()
             hx = self._px + self.width() / 2
-            hy = self._py + 76 * self.scale
+            hy = self._py + (76 + PAD) * self.scale
             tx, ty = max(-1.0, min(1.0, (c.x() - hx) / 260.0)), max(-1.0, min(1.0, (c.y() - hy) / 260.0))
         else:
             tx, ty = 0.0, 0.0
@@ -1127,6 +1120,7 @@ class PetWindow(QWidget):
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
                          | QPainter.RenderHint.TextAntialiasing)
         p.scale(self.scale, self.scale)
+        p.translate(PAD, PAD)
         flip = self.facing < 0
 
         if self.sprites.usable:
@@ -1311,8 +1305,7 @@ class PetWindow(QWidget):
         old_bottom = self._py + self.height()
         old_cx = self._px + self.width() / 2
         self.scale = new_scale
-        self.setFixedSize(int(BASE * new_scale), int(BASE * new_scale))
-        self._update_hit_mask()
+        self.setFixedSize(int((BASE + 2 * PAD) * new_scale), int((BASE + 2 * PAD) * new_scale))
         self._py = old_bottom - self.height()
         lo, hi = self._x_bounds()
         self._px = max(lo, min(hi, old_cx - self.width() / 2))

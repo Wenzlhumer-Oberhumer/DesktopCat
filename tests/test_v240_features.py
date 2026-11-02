@@ -216,8 +216,8 @@ def test_furniture_pet_bed_widget():
     dock_x, dock_y = bed.get_dock_position()
     assert isinstance(dock_x, float)
     assert isinstance(dock_y, float)
-    assert dock_x == 350 - 10
-    assert dock_y == 450 - 65
+    assert dock_x == 350 + 70 - 104       # Fenster inkl. Rand, Fuesse mittig im Koerbchen
+    assert dock_y == 450 + 83 - 172
 
     # Neue Position speichern
     bed.move(500, 600)

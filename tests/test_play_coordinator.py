@@ -64,7 +64,7 @@ class PlayClockTests(unittest.TestCase):
         ball.geometry.return_value = QRect(23, 98, 50, 50)
         ball.width.return_value = ball.height.return_value = 50
         ball._dragging = False
-        pet = SimpleNamespace(x=lambda:0, y=lambda:60, width=lambda:96, scale=0.6, chase_ball=MagicMock())
+        pet = SimpleNamespace(x=lambda:0, y=lambda:46, width=lambda:96, scale=0.6, chase_ball=MagicMock())
         c = SimpleNamespace(active=True, screen=QGuiApplication.primaryScreen(), blocked=lambda:False,
             clock=SimpleNamespace(paused=False,remaining=lambda:None), room=MagicMock(),
             ball=ball, pet=pet, contact=ContactLatch())

@@ -171,7 +171,7 @@ class PlayCoordinator(QObject):
             self.pet.chase_ball(center.x())
             # Full body rectangle is deliberately excluded: only the floor paws count.
             paw_x = self.pet.x()+self.pet.width()/2
-            paw_y = self.pet.y()+148*self.pet.scale
+            paw_y = self.pet.y()+(148+24)*self.pet.scale
             touching = (not self.ball._dragging and abs(center.x()-paw_x) < self.ball.width()/2+24*self.pet.scale
                         and abs(center.y()-paw_y) < self.ball.height()/2+18*self.pet.scale)
             if self.contact.touch(touching):
