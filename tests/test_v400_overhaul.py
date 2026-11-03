@@ -18,11 +18,10 @@ from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtGui import QImage, QMouseEvent, QPainter
 from PyQt6.QtWidgets import QApplication
 
-import minigames
+import toys
 import pet_sprites
 from pet_sprites import BASE, PAD
 import sound_effects
-import tools
 from config import Config
 from memory_store import MemoryStore
 from main import Buddy
@@ -142,7 +141,7 @@ def test_v400_laser_pointer_manager():
         cfg = Config(Path(td) / "config.json")
         cfg.set("pet.sound_enabled", False)
         pet = PetWindow(cfg, APP_DIR)
-        mgr = minigames.LaserPointerManager(pet, cfg)
+        mgr = toys.LaserPointerManager(pet, cfg)
         try:
             assert not mgr.active
             mgr.start(duration_s=5.0)
@@ -165,10 +164,10 @@ def test_v400_sleeping_cat_not_woken_by_chatter_and_bed_hidden_in_focus():
         interaction_card=MagicMock(),
         _schedule_chatter=MagicMock(),
         _say=MagicMock(),
-        brain=SimpleNamespace(busy=False),
+        chat_busy=False,
         input=MagicMock(),
         bubble=MagicMock(),
-        play=MagicMock(),
+        yarn=MagicMock(),
         _dismiss_interaction=MagicMock(),
         tray=MagicMock(),
         icon=MagicMock(),

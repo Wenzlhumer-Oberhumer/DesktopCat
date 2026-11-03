@@ -11,8 +11,7 @@ from unittest.mock import patch
 
 import gemini
 import memory_store
-import tools
-from agent_brain import parse_offline
+import weather
 from updater import CheckUpdateWorker, DownloadUpdateWorker
 
 _REPO = Path(__file__).resolve().parent.parent
@@ -86,31 +85,14 @@ def test_build_script_writes_hash_without_bom():
     assert "UTF8Encoding $false" in build and "Set-Content -Path $shaFile" not in build
 
 
-def test_open_folder_commands_open_the_right_folder():
-    # Bug: Parser uebergab 'folder' statt 'name' -> jeder Ordner oeffnete "Downloads"
-    fake = {"Downloads": Path("C:/x/Downloads"), "Documents": Path("C:/x/OneDrive/Documents"),
-            "Pictures": Path("C:/x/OneDrive/Bilder"), "Music": Path("C:/x/Musik"), "Videos": Path("C:/x/Videos")}
-    expected = {"öffne downloads": "Downloads", "öffne dokumente": "Documents", "öffne bilder": "Pictures",
-                "öffne musik": "Music", "öffne videos": "Videos"}
-    with patch("tools.known_folder", side_effect=lambda n: fake[n]), patch("pathlib.Path.exists", return_value=True), \
-            patch("os.startfile") as sf:
-        for cmd, folder in expected.items():
-            plan = parse_offline(cmd, "Flo", "cat_mochi")
-            assert plan.tool == "open_folder" and "name" in plan.args, (cmd, plan.args)
-            assert tools.execute(plan.tool, plan.args).ok
-            assert Path(sf.call_args.args[0]) == fake[folder], cmd
-    with patch("subprocess.Popen") as popen:
-        plan = parse_offline("öffne papierkorb", "Flo", "cat_mochi")
-        assert tools.execute(plan.tool, plan.args).ok
-        assert "RecycleBin" in str(popen.call_args)
 
 
 def test_no_broken_pet_api_calls_in_main():
-    # Bug: set_accessory ohne 'on', remove_accessory existiert nicht, fly_to mit einem QPointF
+    # Bug: set_accessory ohne 'on', remove_accessory existiert nicht
     src = (_REPO / "main.py").read_text(encoding="utf-8")
     assert "remove_accessory(" not in src
     assert not re.search(r"set_accessory\(\"\w+\"\)", src)
-    assert not re.search(r"fly_to\(\s*\w+\s*\)", src)
+    assert "fly_to" not in src
     assert "set_pending_action" not in src
 
 
@@ -162,13 +144,6 @@ def test_update_check_falls_back_when_api_rate_limited():
     assert out[0]["sha_url"].endswith("DesktopCat-Setup-99.0.0.exe.sha256")
 
 
-def test_calculator_functions_and_safety():
-    # Bug: Buchstaben wurden entfernt -> "sqrt(144) + 2*3" ergab 150
-    for expr, want in (("sqrt(144) + 2*3", "18"), ("3 x 4", "12"), ("wurzel(81)", "9"), ("2^10", "1024")):
-        r = tools.execute("calculate", {"expression": expr})
-        assert r.ok and f": {want} " in r.message, (expr, r.message)
-    for bad in ("max(3,4)", "9**9**9", "__import__('os')"):
-        assert not tools.execute("calculate", {"expression": bad}).ok, bad
 
 
 def test_weather_falls_back_from_unknown_long_city():
@@ -181,7 +156,7 @@ def test_weather_falls_back_from_unknown_long_city():
 
         def raise_for_status(self):
             if not self.ok:
-                raise tools.requests.HTTPError("500 location not found")
+                raise weather.requests.HTTPError("500 location not found")
 
         def json(self):
             return {"current_condition": [{"temp_C": "12", "FeelsLikeC": "11", "lang_de": [{"value": "Regen"}],
@@ -191,9 +166,9 @@ def test_weather_falls_back_from_unknown_long_city():
         asked.append(url)
         return R(url.endswith("/Gaspoltshofen"))
 
-    with patch("tools.requests.get", side_effect=fake_get):
-        r = tools.execute("get_weather", {"location": "Gaspoltshofen - Grieskirchen - Oberoester"})
-    assert r.ok and "Gaspoltshofen" in r.message
+    with patch("weather.requests.get", side_effect=fake_get):
+        r = weather.fetch_weather("Gaspoltshofen - Grieskirchen - Oberoester")
+    assert r == {"temp_c": 12.0, "desc": "Regen"}
     assert len(asked) == 2
 
 

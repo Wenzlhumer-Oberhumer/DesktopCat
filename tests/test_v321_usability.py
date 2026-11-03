@@ -15,14 +15,13 @@ from memory_store import MemoryStore
 
 
 def test_yarn_points_have_their_own_ten_action_limit():
-    from play_coordinator import PlayCoordinator
+    from toys import YarnToy
     from fun import add_friendship_points
     with tempfile.TemporaryDirectory() as td:
         store = MemoryStore(Path(td)/'memory.db')
-        buddy = SimpleNamespace(active=True, clock=SimpleNamespace(paused=False), store=store, score=0, pet=MagicMock(), room=MagicMock(), t=lambda de,en: de)
-        with patch('memory_store.get_memory_store', return_value=store):
-            for _ in range(10):
-                PlayCoordinator._caught(buddy)
+        toy = SimpleNamespace(store=store, pet=MagicMock())
+        for _ in range(10):
+            YarnToy._caught(toy)
         before = store.get_friendship_points()
         assert store.get_daily_friendship_count('yarn', datetime.date.today().isoformat()) == 10
         assert store.get_daily_friendship_count('treat', datetime.date.today().isoformat()) == 0
@@ -126,7 +125,7 @@ def test_one_level_announcement_uses_total_after_trophy_bonus():
 
 def _notification_buddy(points):
     buddy = SimpleNamespace(_last_friendship_points=points, pet=MagicMock(),
-        _say=MagicMock(), brain=SimpleNamespace(busy=False, pending_action=None, record_assistant_message=MagicMock()),
+        _say=MagicMock(), chat_busy=False, _focus_mode=False,
         user_name=lambda:'Boss', input=MagicMock(), update_prompt=MagicMock(), _active_interaction=None)
     buddy.input.isVisible.return_value = False
     buddy.update_prompt.isVisible.return_value = False
@@ -155,7 +154,7 @@ def test_progress_card_cannot_be_overwritten_by_ambient_chatter():
     from main import Buddy
     buddy = SimpleNamespace(cfg=MagicMock(), _focus_mode=False, pet=MagicMock(),
         update_prompt=MagicMock(), interaction_card=MagicMock(), _schedule_chatter=MagicMock(),
-        _say=MagicMock(), brain=SimpleNamespace(busy=False), input=MagicMock(),bubble=MagicMock())
+        _say=MagicMock(), chat_busy=False, input=MagicMock(),bubble=MagicMock())
     from pet_window import PetState
     buddy.pet.state = PetState.IDLE
     buddy.pet.isVisible.return_value = True

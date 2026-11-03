@@ -16,7 +16,7 @@ from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtWidgets import QApplication
 
 from config import Config
-import lively_wallpaper
+import migrate_legacy
 from paths import APP_DIR
 from pet_window import PetState, PetWindow
 
@@ -98,7 +98,7 @@ def test_wallpaper_fuzzy_match():
         real_file.write_text("dummy")
 
         bad_path = str(Path(tmpdir) / "SoEinSüßesBaby.jpg")
-        found = lively_wallpaper._find_fuzzy_existing_file(bad_path)
+        found = migrate_legacy._find_fuzzy_existing_file(bad_path)
         assert found is not None
         assert Path(found).name == "SoEinSüsesBaby.jpg"
 
@@ -107,17 +107,17 @@ def test_restore_windows_wallpaper_fallback():
     """Testet den Fallback von restore_windows_wallpaper auf TranscodedWallpaper."""
     with patch("ctypes.windll.user32.SystemParametersInfoW", return_value=1) as mock_spi:
         # Ungültiger Pfad -> Fallback greift
-        res = lively_wallpaper.restore_windows_wallpaper("C:/NonExistentPath/none.jpg")
+        res = migrate_legacy.restore_windows_wallpaper("C:/NonExistentPath/none.jpg")
         # Wenn TranscodedWallpaper existiert, wird SPI aufgerufen
         assert isinstance(res, bool)
 
 
 def test_close_lively_wallpaper_command():
     """Close only the room's monitor, never force-kill unrelated players."""
-    with patch("lively_wallpaper.find_lively_exe", return_value=Path("C:/Mock/Lively.exe")), \
+    with patch("migrate_legacy.find_lively_exe", return_value=Path("C:/Mock/Lively.exe")), \
          patch("subprocess.run") as mock_run:
         mock_run.return_value.returncode = 0
-        assert lively_wallpaper.close_lively_wallpaper(2)
+        assert migrate_legacy.close_lively_wallpaper(2)
         assert mock_run.call_count == 1
         args0 = mock_run.call_args_list[0][0][0]
         assert "closewp" in args0
@@ -246,37 +246,10 @@ def test_throw_step_upward_does_not_prematurely_land():
     assert vy < 0
 
 
-def test_restore_wallpaper_tool_registered():
-    """Testet, dass das restore_wallpaper Tool registriert ist."""
-    from tools import TOOLS
-    assert "restore_wallpaper" in TOOLS
 
 
-def test_deploy_room_to_lively_library():
-    """Testet, dass deploy_room_to_lively_library das Paket in die Lively Library spiegelt."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        fake_lib = Path(tmpdir) / "wallpapers"
-        with patch("lively_wallpaper.get_lively_library_wallpapers_dir", return_value=fake_lib):
-            target = lively_wallpaper.deploy_room_to_lively_library()
-            assert target is not None
-            assert target.is_dir()
-            assert (target / "LivelyInfo.json").is_file()
-            assert (target / "index.html").is_file()
 
 
-def test_offline_parser_wallpaper_fix_phrases():
-    """Testet, dass der Offline-Parser Nutzeranfragen wie 'das wallpaler funktioniert immer noch nicht fix das!' erkennt."""
-    from agent_brain import parse_offline
-    for query in [
-        "das wallpaler funktioniert immer noch nicht fix das!",
-        "mein hintergrund ist weg",
-        "hintergrund wiederherstellen",
-        "wallpaper fixen",
-        "hintergrund geht nicht",
-    ]:
-        plan = parse_offline(query)
-        assert plan is not None, f"Query '{query}' not matched"
-        assert plan.tool == "restore_wallpaper", f"Expected restore_wallpaper for '{query}', got {plan.tool}"
 
 
 def test_pet_bed_not_always_on_top_by_default():

@@ -4,7 +4,6 @@
 import re
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
 
 from PyQt6.QtGui import QImage, QPainter
 
@@ -14,24 +13,6 @@ from config import Config
 _REPO = Path(__file__).resolve().parent.parent
 
 
-def test_fly_mode_actually_moves_the_pet():
-    # Bug: der FLY-Zweig fehlte in _tick -> IT-Guide/Fehler-Doktor/Haftnotiz hingen in der Luft
-    from pet_window import PetState, PetWindow
-    with tempfile.TemporaryDirectory() as td:
-        cfg = Config(Path(td) / "c.json")
-        pet = PetWindow(cfg, _REPO)
-        pet.drop_in()
-        start = (pet._px, pet._py)
-        pet.fly_to(pet._px - 400, pet._py - 300)
-        assert pet.state == PetState.FLY
-        clock = [1000.0]
-        with patch("pet_window.time.monotonic", side_effect=lambda: clock[0]):
-            pet._last = clock[0]
-            for _ in range(40):
-                clock[0] += 0.05
-                pet._tick()
-        assert (pet._px, pet._py) != start
-        pet.hide()
 
 
 def test_water_and_crumbs_effects_paint_without_error():
@@ -46,21 +27,8 @@ def test_water_and_crumbs_effects_paint_without_error():
     assert p.end()
 
 
-def test_main_uses_existing_config_api_for_voice():
-    src = (_REPO / "main.py").read_text(encoding="utf-8")
-    assert "as_dict()" not in src                          # Config hat nur snapshot()
-    assert "GetAsyncKeyState(0x20)" not in src              # PTT folgt dem eingestellten Hotkey
-    assert "QTimer.singleShot(0, lambda: self._say(msg" not in src
 
 
-def test_online_voice_is_opt_in():
-    from config import DEFAULTS
-    assert DEFAULTS["voice"]["online"] is False
-    from voice_tts import TTSManager
-    tts = TTSManager()
-    with patch.object(TTSManager, "_fallback_sapi") as sapi, patch("voice_tts._EdgeTtsWorker") as edge:
-        tts.speak("Hallo", {"voice": {"enabled": True}})
-        assert sapi.called and not edge.called             # ohne Opt-in nur die lokale Windows-Stimme
 
 
 def test_room_mode_and_home_default_off():
