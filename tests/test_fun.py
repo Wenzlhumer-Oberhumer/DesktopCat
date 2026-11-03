@@ -9,11 +9,7 @@ from pathlib import Path
 
 from PyQt6.QtGui import QColor, QImage
 
-from fun import (
-    add_friendship_points, calculate_streak, compare_answer,
-    frame_photobox_image, generate_photobox_filename, level_for,
-    parse_flashcards_text, parse_gemini_flashcards_json, update_leitner_box,
-)
+from fun import add_friendship_points, frame_photobox_image, generate_photobox_filename, level_for
 from memory_store import MemoryStore
 
 
@@ -70,103 +66,14 @@ def test_daily_limits():
         assert added == 0
 
 
-def test_leitner_logic():
-    # Richtig -> Box + 1 (max 5)
-    assert update_leitner_box(1, is_correct=True) == 2
-    assert update_leitner_box(2, is_correct=True) == 3
-    assert update_leitner_box(4, is_correct=True) == 5
-    assert update_leitner_box(5, is_correct=True) == 5
-
-    # Falsch -> Zurueck auf Box 1
-    assert update_leitner_box(5, is_correct=False) == 1
-    assert update_leitner_box(3, is_correct=False) == 1
-    assert update_leitner_box(1, is_correct=False) == 1
 
 
-def test_compare_answer():
-    # Exakt gleich
-    ok, close = compare_answer("Paris", "Paris")
-    assert ok and not close
-
-    # Gross-/Kleinschreibung & Leerzeichen
-    ok, close = compare_answer("  berlin ", "Berlin")
-    assert ok and not close
-
-    # Umlaute & Sonderzeichen
-    ok, close = compare_answer("München!", "Muenchen")
-    assert ok
-
-    # Kleine Tippfehler (difflib >= 0.85) -> fast richtig
-    ok, close = compare_answer("Photosyntese", "Photosynthese")
-    assert ok and close
-
-    # Falsch
-    ok, close = compare_answer("Rom", "Paris")
-    assert not ok and not close
-
-    # Leere Eingabe
-    ok, close = compare_answer("", "Paris")
-    assert not ok and not close
 
 
-def test_parse_flashcards_text():
-    raw = """
-    # Kommentarzeile
-    Hund = Dog
-    Katze -> Cat
-    Maus : Mouse
-    Ungültige Zeile ohne Trenner
-
-    Apfel - Apple
-    """
-    cards = parse_flashcards_text(raw)
-    assert len(cards) == 4
-    assert cards[0] == ("Hund", "Dog")
-    assert cards[1] == ("Katze", "Cat")
-    assert cards[2] == ("Maus", "Mouse")
-    assert cards[3] == ("Apfel", "Apple")
 
 
-def test_parse_gemini_flashcards_json():
-    # Markdown Block
-    raw_md = """```json
-    [
-        {"front": "Wasser", "back": "H2O"},
-        {"front": "Sauerstoff", "back": "O2"}
-    ]
-    ```"""
-    cards = parse_gemini_flashcards_json(raw_md)
-    assert len(cards) == 2
-    assert cards[0] == ("Wasser", "H2O")
-    assert cards[1] == ("Sauerstoff", "O2")
-
-    # Roher JSON String mit alternativen Keys
-    raw_alt = '[{"frage": "Hauptstadt von Frankreich?", "antwort": "Paris"}]'
-    cards_alt = parse_gemini_flashcards_json(raw_alt)
-    assert len(cards_alt) == 1
-    assert cards_alt[0] == ("Hauptstadt von Frankreich?", "Paris")
-
-    # Defektes JSON
-    assert parse_gemini_flashcards_json("kein json") == []
 
 
-def test_focus_streak():
-    today = datetime.date(2026, 10, 14)
-
-    # 3 Tage in Folge inklusive heute
-    dates = {"2026-10-14", "2026-10-13", "2026-10-12"}
-    assert calculate_streak(dates, today) == 3
-
-    # Heute noch nichts, aber gestern und vorgestern -> Streak 2
-    dates_yesterday = {"2026-10-13", "2026-10-12"}
-    assert calculate_streak(dates_yesterday, today) == 2
-
-    # Luecke vor 2 Tagen
-    dates_gap = {"2026-10-14", "2026-10-12"}
-    assert calculate_streak(dates_gap, today) == 1
-
-    # Gar keine Eintraege
-    assert calculate_streak(set(), today) == 0
 
 
 def test_photobox_filename_and_frame():

@@ -13,7 +13,7 @@ from typing import Any, Callable, Optional
 from PyQt6.QtCore import QPointF, QPropertyAnimation, QRectF, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFont, QPainter
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QFrame, QGraphicsOpacityEffect,
+    QApplication, QDialog, QFrame, QGraphicsOpacityEffect,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
     QVBoxLayout, QWidget,
 )
@@ -54,11 +54,11 @@ def clean_free_text(text: str, max_len: int = 60) -> str:
 #  Reine Ablauf-Logik (State Machine) ohne Qt
 # ======================================================================================
 class OnboardingFlow:
-    """Zustandsmaschine fuer die 15 Onboarding-Schritte, komplett ohne GUI-Klassen testbar."""
+    """Zustandsmaschine fuer die 7 Onboarding-Schritte (Sprache, Hallo, Name, Anrede, Figur, Key, Fertig), komplett ohne GUI-Klassen testbar."""
 
     TOTAL_STEPS = 15
     # Reihenfolge der Schritt-IDs: Sprache zuerst; 14 (Autostart) entfaellt - fragt schon der Installer
-    ORDER = (2, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15)
+    ORDER = (2, 1, 3, 4, 12, 11, 15)
 
     def __init__(self, cfg: Any, has_key_fn: Optional[Callable[[], bool]] = None, is_update: bool = False):
         self.cfg = cfg
@@ -72,10 +72,6 @@ class OnboardingFlow:
             self.answers["user_name"] = cfg.get("pet.user_name", "Boss")
             self.answers["character"] = cfg.get("pet.character", "cat_mochi")
             self.answers["language"] = cfg.get("language", "de")
-            self.answers["interests"] = cfg.get("profile.interests", "")
-            self.answers["city"] = cfg.get("profile.city", "")
-            self.answers["pronouns"] = cfg.get("profile.pronouns", "")
-            self.answers["tone"] = cfg.get("profile.tone", "")
 
     def current_step(self) -> int:
         return self.step
@@ -97,14 +93,13 @@ class OnboardingFlow:
     def skip_current_step(self) -> bool:
         if not self.can_skip():
             return False
-        # Falls von Schritt 10 weitergegangen wird und bereits ein Key da ist -> Schritt 11 ueberspringen
         self.step = self._next(self.step)
         return True
 
     def _next(self, step: int) -> int:
         nxt = self.ORDER[min(self.ORDER.index(step) + 1, len(self.ORDER) - 1)]
         if nxt == 11 and self.has_key_fn():      # Key schon da -> Key-Frage ueberspringen
-            nxt = 12
+            nxt = 15
         return nxt
 
     def position(self) -> tuple[int, int]:
@@ -149,85 +144,11 @@ class OnboardingFlow:
             if hasattr(self.cfg, "set"):
                 self.cfg.set("pet.user_name", u_name)
             self.answers["user_name"] = u_name
-            self.step = 5
-            return True
-
-        elif s == 5:
-            cleaned = clean_free_text(str(answer), 40)
-            if hasattr(self.cfg, "set"):
-                self.cfg.set("profile.pronouns", cleaned)
-            self.answers["pronouns"] = cleaned
-            self.step = 6
-            return True
-
-        elif s == 6:
-            if isinstance(answer, list):
-                uses = [clean_free_text(str(x), 40) for x in answer if str(x).strip()]
-            elif isinstance(answer, str) and answer.strip():
-                uses = [clean_free_text(x, 40) for x in answer.split(",") if x.strip()]
-            else:
-                uses = []
-            if hasattr(self.cfg, "set"):
-                self.cfg.set("profile.uses", uses)
-            self.answers["uses"] = uses
-            self.step = 7
-            return True
-
-        elif s == 7:
-            cleaned = clean_free_text(str(answer), 200)
-            if hasattr(self.cfg, "set"):
-                self.cfg.set("profile.interests", cleaned)
-            self.answers["interests"] = cleaned
-            if cleaned:
-                try:
-                    from memory_store import get_memory_store
-                    store = get_memory_store()
-                    store.add_fact(f"Mag: {cleaned}", kind="profile")
-                except Exception:
-                    pass
-            self.step = 8
-            return True
-
-        elif s == 8:
-            cleaned = clean_free_text(str(answer), 40)
-            if hasattr(self.cfg, "set"):
-                self.cfg.set("profile.tone", cleaned)
-            self.answers["tone"] = cleaned
-            self.step = 9
-            return True
-
-        elif s == 9:
-            ans_str = str(answer).lower()
-            if "oft" in ans_str or "often" in ans_str:
-                if hasattr(self.cfg, "set"):
-                    self.cfg.set("pet.chatter", True)
-                    self.cfg.set("pet.wander_min_s", 3)
-                    self.cfg.set("pet.wander_max_s", 6)
-            elif "nie" in ans_str or "rufst" in ans_str or "call" in ans_str or "never" in ans_str:
-                if hasattr(self.cfg, "set"):
-                    self.cfg.set("pet.chatter", False)
-            else:
-                if hasattr(self.cfg, "set"):
-                    self.cfg.set("pet.chatter", True)
-                    self.cfg.set("pet.wander_min_s", 5)
-                    self.cfg.set("pet.wander_max_s", 10)
-            self.answers["chatter"] = answer
-            self.step = 10
-            return True
-
-        elif s == 10:
-            cleaned = clean_free_text(str(answer), 40)
-            if hasattr(self.cfg, "set"):
-                self.cfg.set("profile.city", cleaned)
-            self.answers["city"] = cleaned
-            if self.has_key_fn():
-                self.step = 12
-            else:
-                self.step = 11
+            self.step = 12
             return True
 
         elif s == 11:
-            self.step = 12
+            self.step = 15
             return True
 
         elif s == 12:
@@ -236,18 +157,7 @@ class OnboardingFlow:
                 if hasattr(self.cfg, "set"):
                     self.cfg.set("pet.character", cid)
                 self.answers["character"] = cid
-            self.step = 13
-            return True
-
-        elif s == 13:
-            if isinstance(answer, dict) and hasattr(self.cfg, "set"):
-                if "save_chats" in answer:
-                    self.cfg.set("privacy.save_chats", bool(answer["save_chats"]))
-                if "remember" in answer:
-                    self.cfg.set("privacy.remember", bool(answer["remember"]))
-                if "use_history" in answer:
-                    self.cfg.set("privacy.use_history", bool(answer["use_history"]))
-            self.step = self._next(13)
+            self.step = self._next(12)
             return True
 
         elif s == 15:
@@ -811,60 +721,6 @@ class OnboardingDialog(QDialog):
                 can_skip=True,
             )
 
-        elif step == 5:
-            self._add_pet_bubble(tr("onboarding.q5_pronouns"))
-            self._render_chips([
-                (tr("onboarding.q5_chip_he"), "er / ihm"),
-                (tr("onboarding.q5_chip_she"), "sie / ihr"),
-                (tr("onboarding.q5_chip_they"), "they / them"),
-                (tr("onboarding.q5_chip_name_only"), "name"),
-            ], can_skip=True)
-
-        elif step == 6:
-            self._add_pet_bubble(tr("onboarding.q6_uses"))
-            uses_options = [
-                tr("onboarding.q6_chip_school"),
-                tr("onboarding.q6_chip_work"),
-                tr("onboarding.q6_chip_coding"),
-                tr("onboarding.q6_chip_gaming"),
-                tr("onboarding.q6_chip_creative"),
-                tr("onboarding.q6_chip_surfing"),
-            ]
-            self._render_multi_chips(uses_options)
-
-        elif step == 7:
-            self._add_pet_bubble(tr("onboarding.q7_interests"))
-            self._render_text_input(
-                placeholder=tr("onboarding.q7_placeholder"),
-                default_text=self.flow.answers.get("interests", ""),
-                can_skip=True,
-            )
-
-        elif step == 8:
-            self._add_pet_bubble(tr("onboarding.q8_tone"))
-            self._render_chips([
-                (tr("onboarding.q8_chip_sweet"), "lieb"),
-                (tr("onboarding.q8_chip_cheeky"), "frech"),
-                (tr("onboarding.q8_chip_calm"), "ruhig"),
-                (tr("onboarding.q8_chip_smart"), "schlau"),
-            ], can_skip=True)
-
-        elif step == 9:
-            self._add_pet_bubble(tr("onboarding.q9_chatter"))
-            self._render_chips([
-                (tr("onboarding.q9_chip_often"), "oft"),
-                (tr("onboarding.q9_chip_sometimes"), "ab und zu"),
-                (tr("onboarding.q9_chip_rare"), "nie"),
-            ], can_skip=True)
-
-        elif step == 10:
-            self._add_pet_bubble(tr("onboarding.q10_city"))
-            self._render_text_input(
-                placeholder=tr("onboarding.q10_placeholder"),
-                default_text=self.flow.answers.get("city", ""),
-                can_skip=True,
-            )
-
         elif step == 11:
             self._add_pet_bubble(tr("onboarding.q11_key"))
             self._render_key_input()
@@ -872,10 +728,6 @@ class OnboardingDialog(QDialog):
         elif step == 12:
             self._add_pet_bubble(tr("onboarding.q12_character"))
             self._render_character_gallery()
-
-        elif step == 13:
-            self._add_pet_bubble(tr("onboarding.q13_privacy"))
-            self._render_privacy_toggles()
 
         elif step == 15:
             self._add_pet_bubble(tr("onboarding.q15_done", user_name=u_name))
@@ -993,47 +845,6 @@ class OnboardingDialog(QDialog):
 
         self.input_lay.addLayout(row)
         QTimer.singleShot(50, edit.setFocus)
-
-    def _render_multi_chips(self, options: list[str]) -> None:
-        grid = QGridLayout()
-        grid.setSpacing(6)
-        selected_buttons: dict[str, QPushButton] = {}
-
-        for i, opt in enumerate(options):
-            btn = QPushButton(_btn_text(opt))
-            btn.setCheckable(True)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setStyleSheet("""
-                QPushButton {
-                    background: #3A3C43; color: #F2F3F5; border-radius: 12px;
-                    padding: 6px 14px; font-size: 9.5pt;
-                }
-                QPushButton:checked {
-                    background: #FF8FB1; color: #26282C; font-weight: bold;
-                }
-            """)
-            btn.setMinimumWidth(btn.sizeHint().width())
-            selected_buttons[opt] = btn
-            grid.addWidget(btn, i // 3, i % 3)
-
-        self.input_lay.addLayout(grid)
-
-        def _on_next():
-            sel = [opt for opt, b in selected_buttons.items() if b.isChecked()]
-            disp = ", ".join(sel) if sel else tr("onboarding.none")
-            self._handle_answer(sel, disp)
-
-        btn_row = QHBoxLayout()
-        btn_next = QPushButton(tr("onboarding.btn_next"))
-        btn_next.setObjectName("primary")
-        btn_next.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_next.clicked.connect(_on_next)
-        btn_row.addWidget(btn_next)
-        btn_row.addStretch(1)
-
-        btn_row.addLayout(self._skip_row())
-
-        self.input_lay.addLayout(btn_row)
 
     def _render_key_input(self) -> None:
         top_row = QHBoxLayout()
@@ -1164,39 +975,6 @@ class OnboardingDialog(QDialog):
         btn_keep.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_keep.clicked.connect(lambda: self._handle_answer(self.avatar.character_id, get_character_info(self.avatar.character_id).get("name", "Kylie")))
         btn_row.addWidget(btn_keep)
-        btn_row.addStretch(1)
-        self.input_lay.addLayout(btn_row)
-
-    def _render_privacy_toggles(self) -> None:
-        priv = self.cfg.get("privacy", {}) or {}
-        chk_save = QCheckBox(tr("data.chk_save_chats"))
-        chk_save.setChecked(bool(priv.get("save_chats", True)))
-
-        cname = get_character_info(self.avatar.character_id).get("name", "Kylie")
-        chk_rem = QCheckBox(tr("data.chk_remember", name=cname))
-        chk_rem.setChecked(bool(priv.get("remember", True)))
-
-        chk_hist = QCheckBox(tr("data.chk_use_history"))
-        chk_hist.setChecked(bool(priv.get("use_history", True)))
-
-        self.input_lay.addWidget(chk_save)
-        self.input_lay.addWidget(chk_rem)
-        self.input_lay.addWidget(chk_hist)
-
-        def _on_next():
-            data = {
-                "save_chats": chk_save.isChecked(),
-                "remember": chk_rem.isChecked(),
-                "use_history": chk_hist.isChecked(),
-            }
-            self._handle_answer(data, tr("onboarding.privacy_ack"))
-
-        btn_row = QHBoxLayout()
-        btn_next = QPushButton(tr("onboarding.btn_next"))
-        btn_next.setObjectName("primary")
-        btn_next.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_next.clicked.connect(_on_next)
-        btn_row.addWidget(btn_next)
         btn_row.addStretch(1)
         self.input_lay.addLayout(btn_row)
 

@@ -134,13 +134,12 @@ def test_answer_completion_is_local_and_cannot_execute_free_text():
         cfg=Settings({'privacy.remember': False, 'privacy.save_chats': False}),
         _dismiss_interaction=MagicMock(), _say=MagicMock(),
         _award_friendship=MagicMock(return_value=(3, False, 1)),
-        brain=MagicMock(), user_name=lambda: 'Boss', char_info=lambda: {'name': 'Kylie'})
+        user_name=lambda: 'Boss', char_info=lambda: {'name': 'Kylie'})
     buddy.pet.character = 'cat_mochi'
     with patch('memory_store.get_memory_store') as store:
         Buddy._complete_interaction(buddy, 'obsolete-question', 'ignored')
         buddy._award_friendship.assert_not_called()
         Buddy._complete_interaction(buddy, item.id, 'notiz: keine Desktop-Aktion starten')
-        buddy.brain.submit.assert_not_called()
         buddy._award_friendship.assert_called_once_with('curious')
         store.return_value.add_fact.assert_not_called()
         store.return_value.add_message.assert_not_called()
@@ -152,13 +151,13 @@ def test_auto_interactions_respect_focus_hidden_and_busy_state():
     from tests.test_v307_fixes import Settings
     app = QApplication.instance() or QApplication([])
     buddy = SimpleNamespace(_focus_mode=True, cfg=Settings(), _settings_open=False,
-        brain=SimpleNamespace(busy=False, pending_action=None), input=MagicMock(), pet=MagicMock(),
-        _quiz_session=None, _guide_session=None, interaction_card=MagicMock(),
-        bubble=MagicMock(), update_prompt=MagicMock(), briefing_card=MagicMock(), explain_card=MagicMock())
+        chat_busy=False, input=MagicMock(), pet=MagicMock(),
+        interaction_card=MagicMock(),
+        bubble=MagicMock(), update_prompt=MagicMock())
     buddy.pet.isVisible.return_value = True
     buddy.pet.frozen = False
     buddy.pet._dragging = False
-    for widget in (buddy.input, buddy.interaction_card, buddy.bubble, buddy.update_prompt, buddy.briefing_card, buddy.explain_card):
+    for widget in (buddy.input, buddy.interaction_card, buddy.bubble, buddy.update_prompt):
         widget.isVisible.return_value = False
     with patch('main.is_night', return_value=False), patch('main._is_fullscreen_foreground', return_value=False):
         assert not Buddy._can_offer_interaction(buddy)
@@ -166,12 +165,9 @@ def test_auto_interactions_respect_focus_hidden_and_busy_state():
         buddy.pet.isVisible.return_value = False
         assert not Buddy._can_offer_interaction(buddy)
         buddy.pet.isVisible.return_value = True
-        buddy.brain.pending_action = object()
+        buddy.chat_busy = True
         assert not Buddy._can_offer_interaction(buddy)
-        buddy.brain.pending_action = None
-        buddy.brain.busy = True
-        assert not Buddy._can_offer_interaction(buddy)
-        buddy.brain.busy = False
+        buddy.chat_busy = False
         assert Buddy._can_offer_interaction(buddy)
         buddy.update_prompt.isVisible.return_value = True
         assert not Buddy._can_offer_interaction(buddy)
@@ -182,7 +178,7 @@ def test_visible_interaction_is_dismissed_when_fullscreen_starts():
     from tests.test_v307_fixes import Settings
     buddy = SimpleNamespace(_active_interaction=object(), _focus_mode=False,
         _interaction_manual=False, pet=MagicMock(), cfg=Settings(),
-        brain=SimpleNamespace(busy=False, pending_action=None),
+        chat_busy=False,
         input=MagicMock(), _dismiss_interaction=MagicMock())
     buddy.pet.isVisible.return_value = True
     buddy.input.isVisible.return_value = False

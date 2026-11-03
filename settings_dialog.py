@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Florian Oberhumer und Stefan Wenzlhumer - Desktop Cat (siehe LICENSE)
-"""Einstellungsdialog (Dark/Kawaii-Mode mit Tabs & ScrollArea) - speichert direkt in config.json."""
+"""Einstellungsdialog: Katze, Fragen & Gemini, System - speichert direkt in config.json."""
 from __future__ import annotations
 
-import os
 import webbrowser
 
 from PyQt6.QtCore import Qt, pyqtSignal
@@ -16,7 +15,6 @@ from PyQt6.QtWidgets import (
 
 import gemini
 import auth_manager
-import voice_tts
 from paths import set_autostart
 
 
@@ -223,10 +221,9 @@ QFrame#card {
 class SettingsDialog(QDialog):
     hide_pet_requested = pyqtSignal()
 
-    def __init__(self, cfg, parent=None, hotkey_validator=None):
+    def __init__(self, cfg, parent=None):
         super().__init__(parent)
         self.cfg = cfg
-        self._hotkey_ok = hotkey_validator or (lambda spec: bool(spec.strip()))
 
         import i18n
         self.setWindowTitle(i18n.tr("settings.title"))
@@ -239,57 +236,30 @@ class SettingsDialog(QDialog):
         root.setContentsMargins(20, 16, 20, 16)
         root.setSpacing(12)
 
-        # -- Header -------------------------------------------------------------------
-        top_bar = QHBoxLayout()
-        top_bar.setSpacing(12)
-
-        header_v = QVBoxLayout()
-        header_v.setSpacing(2)
         title = QLabel("🐾  Desktop Cat – Einstellungen")
         title.setObjectName("title")
-        subtitle = QLabel("Passe deine Katze, Funktionen und Gemini-KI nach deinen Wünschen an.")
+        subtitle = QLabel("Name, Figur, Accessoires, Gemini-Key und wie oft ich dich etwas frage.")
         subtitle.setObjectName("subtitle")
-        header_v.addWidget(title)
-        header_v.addWidget(subtitle)
-        top_bar.addLayout(header_v, 1)
+        root.addWidget(title)
+        root.addWidget(subtitle)
 
-        root.addLayout(top_bar)
-
-        # -- Tab Widget ---------------------------------------------------------------
         self.tabs = QTabWidget()
         root.addWidget(self.tabs, 1)
-
-        # Erstelle Tabs
         self._build_tab_appearance()
-        self._build_tab_behavior()
         self._build_tab_ai()
-        self._build_tab_wellbeing()
         self._build_tab_system()
 
-        # -- Footer Buttons -----------------------------------------------------------
         footer = QHBoxLayout()
         footer.setSpacing(10)
-
-        open_cfg_btn = QPushButton(i18n.tr("settings.open_cfg"))
-        open_cfg_btn.clicked.connect(self._open_cfg)
-        footer.addWidget(open_cfg_btn)
-
-        my_data_btn = QPushButton(i18n.tr("settings.my_data"))
-        my_data_btn.clicked.connect(self._open_my_data)
-        footer.addWidget(my_data_btn)
-
         footer.addStretch(1)
-
         cancel_btn = QPushButton(i18n.tr("settings.cancel"))
         cancel_btn.clicked.connect(self.reject)
         footer.addWidget(cancel_btn)
-
         save_btn = QPushButton(i18n.tr("settings.save"))
         save_btn.setObjectName("primary")
         save_btn.setDefault(True)
         save_btn.clicked.connect(self._save)
         footer.addWidget(save_btn)
-
         root.addLayout(footer)
 
         self._refresh_auth_ui()
@@ -341,6 +311,10 @@ class SettingsDialog(QDialog):
 
         form = QFormLayout()
         form.setSpacing(10)
+
+        self.user_name_edit = QLineEdit(str(self.cfg.get("pet.user_name", "Boss")))
+        self.user_name_edit.setPlaceholderText("Boss (Standard)")
+        form.addRow("Dein Name / Anrede:", self.user_name_edit)
 
         self.char_combo = QComboBox()
         self.char_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -489,75 +463,18 @@ class SettingsDialog(QDialog):
         self.prev_image.setPixmap(pixmap)
 
     # ==================================================================================
-    #  Tab 2: 🐾 Verhalten & Katze
-    # ==================================================================================
-    def _build_tab_behavior(self) -> None:
-        import i18n
-        lay = self._create_scrollable_tab(i18n.tr("settings.tab_behavior"))
-
-        card_beh = QFrame()
-        card_beh.setObjectName("card")
-        card_beh_lay = QVBoxLayout(card_beh)
-        card_beh_lay.setSpacing(10)
-
-        sec_lbl = QLabel("🏃  Bewegung & Interaktion")
-        sec_lbl.setObjectName("section")
-        card_beh_lay.addWidget(sec_lbl)
-
-        form = QFormLayout()
-        form.setSpacing(10)
-
-        self.speed = QSlider(Qt.Orientation.Horizontal)
-        self.speed.setRange(30, 300)
-        self.speed.setValue(int(self.cfg.get("pet.speed", 90)))
-        self.speed_lbl = QLabel()
-        form.addRow("Laufgeschwindigkeit:", self._with_label(self.speed, self.speed_lbl, " px/s"))
-
-        # Sprechblasen-Dauer
-        self.bubble_slider = QSlider(Qt.Orientation.Horizontal)
-        self.bubble_slider.setRange(2, 10)
-        self.bubble_slider.setValue(int(float(self.cfg.get("pet.bubble_seconds", 4.0))))
-        self.bubble_lbl = QLabel()
-        form.addRow(i18n.tr("settings.bubble_seconds"), self._with_label(self.bubble_slider, self.bubble_lbl, " s"))
-
-        self.wander = QCheckBox("Selbstständig auf dem Desktop herumlaufen & dösen")
-        self.wander.setChecked(bool(self.cfg.get("pet.wander", True)))
-        form.addRow("", self.wander)
-
-        self.chatter = QCheckBox("Gelegentlich etwas sagen (Zwischenrufe & Gedanken)")
-        self.chatter.setChecked(bool(self.cfg.get("pet.chatter", True)))
-        form.addRow("", self.chatter)
-
-        self.sound_enabled_chk = QCheckBox(i18n.tr("settings.sound_enabled"))
-        self.sound_enabled_chk.setChecked(bool(self.cfg.get("pet.sound_enabled", True)))
-        form.addRow("", self.sound_enabled_chk)
-
-        fun = self.cfg.get("fun", {}) if isinstance(self.cfg.get("fun"), dict) else {}
-        self.pc_fever_chk = QCheckBox("PC-Fieber-Reaktion bei hoher CPU-/RAM-Auslastung")
-        self.pc_fever_chk.setChecked(bool(fun.get("pc_fever", True)))
-        form.addRow("", self.pc_fever_chk)
-
-        card_beh_lay.addLayout(form)
-        lay.addWidget(card_beh)
-        lay.addStretch(1)
-
-    # ==================================================================================
-    #  Tab 3: 🤖 Gemini-KI & Sprache
-    # ==================================================================================
-    # ==================================================================================
-    #  Tab 3: 🤖 Gemini-KI, Dual-Login & Voice
+    #  Tab 2: Gemini & Fragen
     # ==================================================================================
     def _build_tab_ai(self) -> None:
         import i18n
         lay = self._create_scrollable_tab(i18n.tr("settings.tab_ai"))
 
-        # Card 1: Gemini KI-Verbindung (Option A & Option C)
         card_ai = QFrame()
         card_ai.setObjectName("card")
         ai_lay = QVBoxLayout(card_ai)
         ai_lay.setSpacing(12)
 
-        sec_lbl = QLabel("🧠  Google Gemini-KI – eigener API-Key")
+        sec_lbl = QLabel("🧠  Google Gemini – eigener Gratis-Key")
         sec_lbl.setObjectName("section")
         ai_lay.addWidget(sec_lbl)
 
@@ -565,12 +482,8 @@ class SettingsDialog(QDialog):
         self.status_lbl.setObjectName("status")
         ai_lay.addWidget(self.status_lbl)
 
-        opt_c_lbl = QLabel("Gemini API-Schlüssel (Google AI Studio):")
-        opt_c_lbl.setStyleSheet("font-weight: 600; color: #FF85A2;")
-        ai_lay.addWidget(opt_c_lbl)
-
         steps = QLabel("1. „API-Key holen“ klicken & mit Google-Konto anmelden\n"
-                       "2. „Create API key“ wählen & Key kopieren (sowohl Gratis- als auch Bezahl-Keys funktionieren!)\n"
+                       "2. „Create API key“ wählen & Key kopieren\n"
                        "3. Hier einfügen → „Prüfen & speichern“")
         steps.setObjectName("hint")
         ai_lay.addWidget(steps)
@@ -587,195 +500,60 @@ class SettingsDialog(QDialog):
         get_key_btn.setObjectName("google")
         get_key_btn.clicked.connect(lambda: webbrowser.open(gemini.KEY_URL))
         btn_box.addWidget(get_key_btn, 1)
-
         self.save_key_btn = QPushButton("Prüfen & speichern")
         self.save_key_btn.setObjectName("primary")
         self.save_key_btn.setEnabled(False)
         self.save_key_btn.clicked.connect(self._on_save_key)
         btn_box.addWidget(self.save_key_btn)
-        ai_lay.addLayout(btn_box)
-
         self.logout_btn = QPushButton("Key entfernen")
         self.logout_btn.setObjectName("danger")
         self.logout_btn.clicked.connect(self._on_logout_click)
         btn_box.addWidget(self.logout_btn)
+        ai_lay.addLayout(btn_box)
 
-        self.ai_enabled = QCheckBox("KI verwenden (Gemini für smarte Befehle, Chat & Sprachinteraktion)")
+        self.ai_enabled = QCheckBox("Gemini fürs freie Plaudern verwenden")
         self.ai_enabled.setChecked(bool(self.cfg.get("ai.enabled", True)))
         self.ai_enabled.toggled.connect(self._refresh_auth_ui)
         ai_lay.addWidget(self.ai_enabled)
 
-        self.auto_vision_chk = QCheckBox('Automatische Bildschirm-Tipps über Gemini erlauben')
-        self.auto_vision_chk.setToolTip('Sendet alle paar Minuten einen Screenshot an Gemini. Nur bei eingeschalteter KI.')
-        self.auto_vision_chk.setChecked(bool(self.cfg.get('privacy.auto_vision', False)))
-        ai_lay.addWidget(self.auto_vision_chk)
-
-        access_hint = QLabel('Kylie nutzt deinen eigenen Gemini-API-Key. Ein Google-AI-Pro-/Ultra-Abo '
-                             'verbindet Kylies KI nicht automatisch. Der bisherige Browser-Link wurde entfernt, '
-                             'weil er keine Verbindung zur App herstellt. Ohne Key bleiben die lokalen Funktionen nutzbar.')
+        access_hint = QLabel("Der Key liegt sicher in der Windows-Anmeldeinformationsverwaltung. "
+                             "Ohne Key plaudere ich mit eingebauten Sprüchen - alles andere funktioniert trotzdem.")
         access_hint.setWordWrap(True)
-        access_hint.setObjectName('hint')
+        access_hint.setObjectName("hint")
         ai_lay.addWidget(access_hint)
-
         lay.addWidget(card_ai)
-
-        # Card 2: 🎙️ Sprachausgabe (TTS) & Lip-Sync (v3.0.0)
-        card_voice = QFrame()
-        card_voice.setObjectName("card")
-        card_voice_lay = QVBoxLayout(card_voice)
-        card_voice_lay.setSpacing(10)
-
-        voice_sec = QLabel("🎙️  Sprachausgabe (TTS) & Lip-Sync (v3.0.0)")
-        voice_sec.setObjectName("section")
-        card_voice_lay.addWidget(voice_sec)
-
-        voice_form = QFormLayout()
-        voice_form.setSpacing(10)
-
-        v_cfg = self.cfg.get("voice", {}) if isinstance(self.cfg.get("voice"), dict) else {}
-
-        self.voice_enabled_chk = QCheckBox("Antworten mit Stimme vorlesen")
-        self.voice_enabled_chk.setChecked(bool(v_cfg.get("enabled", True)))
-        voice_form.addRow("", self.voice_enabled_chk)
-
-        self.voice_combo = QComboBox()
-        for key, p in voice_tts.VOICE_PRESETS.items():
-            self.voice_combo.addItem(p["name"], p["id"])
-
-        cur_voice = str(v_cfg.get("name", "de-DE-KatjaNeural"))
-        idx = self.voice_combo.findData(cur_voice)
-        if idx >= 0:
-            self.voice_combo.setCurrentIndex(idx)
-        voice_form.addRow("Stimme / Persona:", self.voice_combo)
-
-        # Kawaii Pitch Slider (+0% bis +40%)
-        cur_pitch_str = str(v_cfg.get("pitch", "+20%")).replace("+", "").replace("%", "").strip()
-        try:
-            cur_pitch_val = int(cur_pitch_str)
-        except ValueError:
-            cur_pitch_val = 20
-
-        self.voice_pitch_slider = QSlider(Qt.Orientation.Horizontal)
-        self.voice_pitch_slider.setRange(0, 40)
-        self.voice_pitch_slider.setValue(cur_pitch_val)
-        self.voice_pitch_lbl = QLabel()
-        voice_form.addRow("Niedliche Tonhöhe (Kawaii Pitch):", self._with_label(self.voice_pitch_slider, self.voice_pitch_lbl, " %"))
-
-        self.lipsync_chk = QCheckBox("Mundbewegungen (Lip-Sync) synchron beim Sprechen animieren")
-        self.lipsync_chk.setChecked(bool(v_cfg.get("lipsync", True)))
-        voice_form.addRow("", self.lipsync_chk)
-
-        self.voice_online_chk = QCheckBox("Natürliche Online-Stimme (Microsoft Edge)")
-        self.voice_online_chk.setToolTip("Klingt natürlicher, schickt aber jeden vorgelesenen Text an einen Microsoft-Dienst.\n"
-                                         "Aus = eingebaute Windows-Stimme, alles bleibt auf deinem PC.")
-        self.voice_online_chk.setChecked(bool(v_cfg.get("online", False)))
-        voice_form.addRow("", self.voice_online_chk)
-
-        card_voice_lay.addLayout(voice_form)
-        lay.addWidget(card_voice)
-
-        # Card 3: Sprache & Persona
-        card_lang = QFrame()
-        card_lang.setObjectName("card")
-        card_lang_lay = QVBoxLayout(card_lang)
-        card_lang_lay.setSpacing(10)
-
-        lang_sec = QLabel("🗣️  Sprache & Anrede")
-        lang_sec.setObjectName("section")
-        card_lang_lay.addWidget(lang_sec)
-
-        form = QFormLayout()
-        form.setSpacing(10)
-
-        self.lang_combo = QComboBox()
-        self.lang_combo.addItem("Deutsch", "de")
-        self.lang_combo.addItem("English", "en")
-        cur_lang = str(self.cfg.get("language", "de")).lower()
-        self.lang_combo.setCurrentIndex(1 if cur_lang.startswith("en") else 0)
-        form.addRow("Sprache / Language:", self.lang_combo)
-
-        self.user_name_edit = QLineEdit(str(self.cfg.get("pet.user_name", "Boss")))
-        self.user_name_edit.setPlaceholderText("Boss (Standard)")
-        form.addRow("Dein Name / Anrede:", self.user_name_edit)
-
-        card_lang_lay.addLayout(form)
-        lay.addWidget(card_lang)
-        lay.addStretch(1)
-
-    # ==================================================================================
-    #  Tab 4: 🌿 Wohlbefinden & Alltag
-    # ==================================================================================
-    def _build_tab_wellbeing(self) -> None:
-        import i18n
-        lay = self._create_scrollable_tab(i18n.tr("settings.tab_wellbeing"))
 
         card = QFrame()
         card.setObjectName("card")
         card_lay = QVBoxLayout(card)
         card_lay.setSpacing(10)
-
-        sec_lbl = QLabel("💧  Gesundheit, Pausen & Erinnerungen")
-        sec_lbl.setObjectName("section")
-        card_lay.addWidget(sec_lbl)
-
+        sec = QLabel("💬  Kleine Fragen")
+        sec.setObjectName("section")
+        card_lay.addWidget(sec)
         form = QFormLayout()
         form.setSpacing(10)
-
-        self.breaks = QCheckBox("Erinnerung: kurz strecken & Augen entspannen")
-        self.breaks.setChecked(bool(self.cfg.get("wellbeing.breaks", True)))
-        form.addRow("", self.breaks)
-
-        self.water = QCheckBox("Erinnerung: Schluck Wasser trinken")
-        self.water.setChecked(bool(self.cfg.get("wellbeing.water", True)))
-        form.addRow("", self.water)
-
-        self.break_min = QSlider(Qt.Orientation.Horizontal)
-        self.break_min.setRange(10, 180)
-        self.break_min.setValue(int(self.cfg.get("wellbeing.break_min", 60)))
-        self.break_min_lbl = QLabel()
-        form.addRow("Erinnerungs-Intervall:", self._with_label(self.break_min, self.break_min_lbl, " Min."))
-
-        self.battery_warn = QCheckBox("Akku-Warnung unter 15 % anzeigen")
-        self.battery_warn.setChecked(bool(self.cfg.get("battery_warn", True)))
-        form.addRow("", self.battery_warn)
-
-        self.night_mode = QCheckBox("Nachtmodus (23–7 Uhr: ruhig, schläfrig & unaufdringlich)")
-        self.night_mode.setChecked(bool(self.cfg.get("night_mode", True)))
-        form.addRow("", self.night_mode)
-
         daily = self.cfg.get("daily", {}) if isinstance(self.cfg.get("daily"), dict) else {}
-        self.briefing_chk = QCheckBox("Guten-Morgen-Briefing beim ersten Tagesstart")
-        self.briefing_chk.setChecked(bool(daily.get("briefing", True)))
-        form.addRow("", self.briefing_chk)
-
-        self.curious_chk = QCheckBox('Kleine Fragen & Mitmachaktionen automatisch anbieten')
+        self.curious_chk = QCheckBox("Kleine Fragen & Mitmachaktionen automatisch anbieten")
         self.curious_chk.setChecked(bool(daily.get("curious", True)))
         form.addRow("", self.curious_chk)
         self.interaction_frequency = QComboBox()
-        for key, label in [('calm', 'Selten · frühestens alle 90 Min.'),
-                           ('normal', 'Normal · frühestens alle 45 Min.'),
-                           ('often', 'Öfter · frühestens alle 20 Min.')]:
+        for key, label in [("calm", "Selten · frühestens alle 90 Min."),
+                           ("normal", "Normal · frühestens alle 45 Min."),
+                           ("often", "Öfter · frühestens alle 20 Min.")]:
             self.interaction_frequency.addItem(label, key)
-        self.interaction_frequency.setCurrentIndex(max(0, self.interaction_frequency.findData(daily.get('interaction_frequency', 'normal'))))
+        self.interaction_frequency.setCurrentIndex(max(0, self.interaction_frequency.findData(daily.get("interaction_frequency", "normal"))))
         self.interaction_frequency.setEnabled(self.curious_chk.isChecked())
         self.curious_chk.toggled.connect(self.interaction_frequency.setEnabled)
-        form.addRow('Zeit miteinander:', self.interaction_frequency)
-        interaction_hint = QLabel('Immer freiwillig und ohne KI-Key. Antworten werden gemäß „Meine Daten“ lokal gespeichert. '
-                                 'Rechtsklick auf das Pet → „Zeit miteinander“ startet auch von Hand eine Runde.')
-        interaction_hint.setWordWrap(True)
-        interaction_hint.setObjectName('hint')
-        form.addRow(interaction_hint)
-
+        form.addRow("Häufigkeit:", self.interaction_frequency)
         self.bedtime_edit = QLineEdit(str(daily.get("bedtime", "23:00")))
         self.bedtime_edit.setPlaceholderText("z. B. 23:00 (leer = aus)")
         form.addRow("Schlafenszeit:", self.bedtime_edit)
-
         card_lay.addLayout(form)
         lay.addWidget(card)
         lay.addStretch(1)
 
     # ==================================================================================
-    #  Tab 5: ⚙️ System & Hotkeys
+    #  Tab 3: System
     # ==================================================================================
     def _build_tab_system(self) -> None:
         import i18n
@@ -785,88 +563,58 @@ class SettingsDialog(QDialog):
         card_sys.setObjectName("card")
         card_sys_lay = QVBoxLayout(card_sys)
         card_sys_lay.setSpacing(10)
-
         sec_lbl = QLabel("💻  System & Startverhalten")
         sec_lbl.setObjectName("section")
         card_sys_lay.addWidget(sec_lbl)
-
         form_sys = QFormLayout()
         form_sys.setSpacing(10)
-
         self.autostart = QCheckBox("Automatisch mit Windows starten")
         self.autostart.setChecked(bool(self.cfg.get("autostart", True)))
         form_sys.addRow("", self.autostart)
-
         self.auto_update = QCheckBox("Automatisch nach neuen Updates suchen")
         self.auto_update.setChecked(bool(self.cfg.get("update.auto", True)))
         form_sys.addRow("", self.auto_update)
-
         self.always_on_top_chk = QCheckBox(i18n.tr("settings.always_on_top"))
         self.always_on_top_chk.setChecked(bool(self.cfg.get("pet.always_on_top", True)))
         form_sys.addRow("", self.always_on_top_chk)
-
+        self.sound_enabled_chk = QCheckBox(i18n.tr("settings.sound_enabled"))
+        self.sound_enabled_chk.setChecked(bool(self.cfg.get("pet.sound_enabled", True)))
+        form_sys.addRow("", self.sound_enabled_chk)
         card_sys_lay.addLayout(form_sys)
         lay.addWidget(card_sys)
 
-        # Card: Tastenkürzel
-        card_keys = QFrame()
-        card_keys.setObjectName("card")
-        card_keys_lay = QVBoxLayout(card_keys)
-        card_keys_lay.setSpacing(10)
-
-        keys_lbl = QLabel("⌨️  Globale Tastenkürzel (Hotkeys)")
-        keys_lbl.setObjectName("section")
-        card_keys_lay.addWidget(keys_lbl)
-
-        form_keys = QFormLayout()
-        form_keys.setSpacing(10)
-
-        self.hotkey_edit = QLineEdit(str(self.cfg.get("hotkey", "ctrl+alt+p")))
-        self.hotkey_edit.setPlaceholderText("z. B. ctrl+alt+p")
-        form_keys.addRow("Befehlseingabe / Katze rufen:", self.hotkey_edit)
-
-        self.hotkey_explain_edit = QLineEdit(str(self.cfg.get("hotkey_explain", "ctrl+alt+e")))
-        self.hotkey_explain_edit.setPlaceholderText("z. B. ctrl+alt+e")
-        form_keys.addRow("Kopieren & Erklären:", self.hotkey_explain_edit)
-
-        self.hotkey_voice_edit = QLineEdit(str(self.cfg.get("hotkey_voice", "ctrl+alt+space")))
-        self.hotkey_voice_edit.setPlaceholderText("z. B. ctrl+alt+space")
-        form_keys.addRow("Push-to-Talk (Sprechen & Zuhören):", self.hotkey_voice_edit)
-
-        card_keys_lay.addLayout(form_keys)
-
-        self.hotkey_hint = QLabel("Format: ctrl / alt / shift / win + Taste, z. B. ctrl+alt+p, ctrl+alt+e oder ctrl+alt+space")
-        self.hotkey_hint.setObjectName("hint")
-        card_keys_lay.addWidget(self.hotkey_hint)
-
-        lay.addWidget(card_keys)
-
-        # Card: Schnelle Aktionen (z. B. Katze ausblenden)
         card_act = QFrame()
         card_act.setObjectName("card")
         card_act_lay = QVBoxLayout(card_act)
         card_act_lay.setSpacing(8)
-
-        act_lbl = QLabel("⚡  Schnell-Aktionen")
+        act_lbl = QLabel("⚡  Aktionen")
         act_lbl.setObjectName("section")
         card_act_lay.addWidget(act_lbl)
-
         hide_btn = QPushButton(i18n.tr("settings.hide_pet_btn"))
         hide_btn.setObjectName("hide_btn")
         hide_btn.clicked.connect(self._on_hide_pet_click)
         card_act_lay.addWidget(hide_btn)
-
-        hide_hint = QLabel("Tipp: Du kannst die Katze jederzeit per Klick auf das Taskleisten-Icon oder per Tastenkürzel wieder aufwecken.")
-        hide_hint.setObjectName("hint")
-        hide_hint.setWordWrap(True)
-        card_act_lay.addWidget(hide_hint)
-
+        wipe_btn = QPushButton(i18n.tr("data.btn_wipe_all"))
+        wipe_btn.setObjectName("danger")
+        wipe_btn.clicked.connect(self._on_wipe_data)
+        card_act_lay.addWidget(wipe_btn)
         lay.addWidget(card_act)
         lay.addStretch(1)
 
     def _on_hide_pet_click(self) -> None:
         self.hide_pet_requested.emit()
         self.accept()
+
+    def _on_wipe_data(self) -> None:
+        """"Meine Daten loeschen": alles in der lokalen Datenbank samt Freundschaft; Buddy setzt die Config zurueck."""
+        import i18n
+        ans = QMessageBox.warning(self, i18n.tr("data.wipe_title"), i18n.tr("data.wipe_text"),
+                                  QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                  QMessageBox.StandardButton.No)
+        if ans == QMessageBox.StandardButton.Yes:
+            from memory_store import get_memory_store
+            get_memory_store().wipe_everything()
+            QMessageBox.information(self, i18n.tr("data.reset_title"), i18n.tr("data.reset_text"))
 
     # ==================================================================================
     #  Auth & Key Handling (Dual-Login Option A & C)
@@ -913,93 +661,27 @@ class SettingsDialog(QDialog):
         gemini.clear_key()
         self._refresh_auth_ui()
 
-    def _open_cfg(self) -> None:
-        try:
-            os.startfile(str(self.cfg.path))  # type: ignore[attr-defined]
-        except OSError:
-            pass
-
-    def _open_my_data(self) -> None:
-        from my_data_dialog import MyDataDialog
-        dlg = MyDataDialog(self.cfg, parent=self)
-        dlg.exec()
-
     # ==================================================================================
     #  Speichern
     # ==================================================================================
     def _save(self) -> None:
         c = self.cfg
-        hotkey = self.hotkey_edit.text().strip().lower()
-        if not self._hotkey_ok(hotkey):
-            self.hotkey_hint.setText("❌  Ungültiges Tastenkürzel – Beispiel: ctrl+alt+p")
-            self.hotkey_hint.setStyleSheet("color: #FF8F8F;")
-            self.tabs.setCurrentIndex(4)  # springe zum System-Tab
-            return
-        hotkey_ex = self.hotkey_explain_edit.text().strip().lower()
-        if not self._hotkey_ok(hotkey_ex):
-            self.hotkey_hint.setText("❌  Ungültiges Tastenkürzel für Kopieren & Erklären – Beispiel: ctrl+alt+e")
-            self.hotkey_hint.setStyleSheet("color: #FF8F8F;")
-            self.tabs.setCurrentIndex(4)
-            return
-        hotkey_voice = self.hotkey_voice_edit.text().strip().lower()
-        if not self._hotkey_ok(hotkey_voice):
-            self.hotkey_hint.setText("❌  Ungültiges Tastenkürzel für Push-to-Talk – Beispiel: ctrl+alt+space")
-            self.hotkey_hint.setStyleSheet("color: #FF8F8F;")
-            self.tabs.setCurrentIndex(4)
-            return
-
-        c.set("hotkey", hotkey)
-        c.set("hotkey_explain", hotkey_ex)
-        c.set("hotkey_voice", hotkey_voice)
-
-        # Voice & Lip-Sync Einstellungen
-        c.set("voice.enabled", self.voice_enabled_chk.isChecked())
-        c.set("voice.online", self.voice_online_chk.isChecked())
-        c.set("voice.name", str(self.voice_combo.currentData() or "de-DE-KatjaNeural"))
-        c.set("voice.pitch", f"+{self.voice_pitch_slider.value()}%")
-        c.set("voice.lipsync", self.lipsync_chk.isChecked())
-
         char = self.char_combo.currentData()
         if char:
             c.set("pet.character", str(char))
-
-        worn = self.worn_combo.currentData()
-        c.set("fun.worn", str(worn or ""))
-
-        cur_lang = self.lang_combo.currentData() or "de"
-        c.set("language", cur_lang)
-        import i18n
-        i18n.set_language(cur_lang)
-
+        c.set("fun.worn", str(self.worn_combo.currentData() or ""))
         c.set("pet.user_name", self.user_name_edit.text().strip() or "Boss")
         c.set("pet.opacity", self.opacity_slider.value() / 100.0)
         c.set("pet.scale", self.scale.value() / 100.0)
-        c.set("pet.speed", self.speed.value())
-        c.set("pet.wander", self.wander.isChecked())
-        c.set("pet.chatter", self.chatter.isChecked())
-        c.set("pet.bubble_seconds", float(self.bubble_slider.value()))
-        c.set("pet.sound_enabled", self.sound_enabled_chk.isChecked())
         c.set("pet.always_on_top", self.always_on_top_chk.isChecked())
-
+        c.set("pet.sound_enabled", self.sound_enabled_chk.isChecked())
         c.set("fun.weather_outfits", self.weather_outfits_chk.isChecked())
-        c.set("fun.pc_fever", self.pc_fever_chk.isChecked())
         c.set("ai.enabled", self.ai_enabled.isChecked())
-        c.set('privacy.auto_vision', self.auto_vision_chk.isChecked())
-
-        c.set("wellbeing.breaks", self.breaks.isChecked())
-        c.set("wellbeing.water", self.water.isChecked())
-        c.set("wellbeing.break_min", self.break_min.value())
-        c.set("battery_warn", self.battery_warn.isChecked())
-        c.set("night_mode", self.night_mode.isChecked())
-
-        c.set("daily.briefing", self.briefing_chk.isChecked())
         c.set("daily.curious", self.curious_chk.isChecked())
-        c.set('daily.interaction_frequency', self.interaction_frequency.currentData())
+        c.set("daily.interaction_frequency", self.interaction_frequency.currentData())
         c.set("daily.bedtime", self.bedtime_edit.text().strip())
-
         c.set("autostart", self.autostart.isChecked())
         set_autostart(self.autostart.isChecked())
         c.set("update.auto", self.auto_update.isChecked())
-
         c.save()
         self.accept()

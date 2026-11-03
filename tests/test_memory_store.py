@@ -7,9 +7,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from agent_brain import confirm_question, parse_cli_response, parse_offline
 from memory_store import MemoryStore
-from tools import DANGEROUS_TOOLS
 
 
 def test_add_message_and_30min_split():
@@ -147,61 +145,8 @@ def test_export_text():
         assert "Desktop Cat - Exportierte Daten" in content
 
 
-def test_parse_cli_response_with_and_without_remember():
-    # Ohne remember
-    raw_plain = '{"say": "Hallo Boss!", "tool": null}'
-    say, tool = parse_cli_response(raw_plain)
-    assert say == "Hallo Boss!"
-    assert tool is None
-
-    resp = parse_cli_response(raw_plain)
-    assert resp.remember == []
-    assert resp.remember_dates == []
-
-    # Mit remember und remember_dates
-    raw_remember = '''{
-        "say": "Das merke ich mir!",
-        "tool": null,
-        "remember": ["Trinkt gerne Cappuccino", "Mag Sci-Fi Filme"],
-        "remember_dates": [{"text": "Zahnarzttermin", "date": "2026-11-04"}]
-    }'''
-    resp2 = parse_cli_response(raw_remember)
-    assert resp2.say == "Das merke ich mir!"
-    assert resp2.tool is None
-    assert resp2.remember == ["Trinkt gerne Cappuccino", "Mag Sci-Fi Filme"]
-    assert len(resp2.remember_dates) == 1
-    assert resp2.remember_dates[0]["text"] == "Zahnarzttermin"
-    assert resp2.remember_dates[0]["date"] == "2026-11-04"
-
-    # Robustheit bei kaputtem remember
-    raw_broken = '{"say": "Hi", "remember": 123, "remember_dates": "ungültig"}'
-    resp3 = parse_cli_response(raw_broken)
-    assert resp3.say == "Hi"
-    assert resp3.remember == []
-    assert resp3.remember_dates == []
 
 
-def test_vergiss_alles_generates_confirmation():
-    # "vergiss alles" erzeugt Sicherheitsabfrage statt direkt zu loeschen
-    plan_wipe = parse_offline("vergiss alles")
-    assert plan_wipe.tool == "wipe_my_data"
-    assert "wipe_my_data" in DANGEROUS_TOOLS
-
-    q_wipe = confirm_question("wipe_my_data", {}, "Boss", "cat_mochi")
-    assert "wirklich alle gemerkten Fakten" in q_wipe
-
-    # "vergiss, dass ich gerne Tee trinke"
-    plan_forget = parse_offline("vergiss, dass ich gerne Tee trinke")
-    assert plan_forget.tool == "forget_facts"
-    assert "forget_facts" in DANGEROUS_TOOLS
-    assert "ich gerne Tee trinke" in plan_forget.args.get("query", "")
-
-    q_forget = confirm_question("forget_facts", plan_forget.args, "Boss", "cat_mochi")
-    assert "Tee" in q_forget
-
-    # "was weißt du über mich"
-    plan_list = parse_offline("was weißt du über mich")
-    assert plan_list.tool == "list_facts"
 
 
 def test_stats_get_and_set():
@@ -216,25 +161,4 @@ def test_stats_get_and_set():
         assert store.get_stat("focus_minutes") == "50"
 
 
-def test_format_fact_display():
-    from my_data_dialog import format_fact_display
-
-    # Geburtstag
-    f_bday = {"text": "Geburtstag am 14. März", "due_date": "03-14", "kind": "birthday"}
-    res_bday = format_fact_display(f_bday)
-    assert res_bday == "🎂 Geburtstag am 14. März"
-    assert "Frist" not in res_bday
-    assert "03-14" not in res_bday
-
-    # Termin / Frist
-    f_date = {"text": "Prüfung", "due_date": "2026-10-20", "kind": "date"}
-    res_date = format_fact_display(f_date)
-    assert res_date == "📅 Prüfung · 20. Okt."
-    assert "Frist" not in res_date
-    assert "2026-10-20" not in res_date
-
-    # Normaler Fakt
-    f_fact = {"text": "Mag Katzen und Python", "due_date": None, "kind": "fact"}
-    res_fact = format_fact_display(f_fact)
-    assert res_fact == "• Mag Katzen und Python"
 

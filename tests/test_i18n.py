@@ -11,7 +11,6 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from agent_brain import name_reaction, parse_offline
 import i18n
 from i18n import tr
 import pet_sprites
@@ -84,60 +83,6 @@ def test_character_info_en():
         i18n.set_language(orig_lang)
 
 
-def test_offline_parser_en():
-    """Offline-Parser: Englischsprachige Befehle funktionieren im Englisch-Modus."""
-    orig_lang = i18n.lang()
-    try:
-        i18n.set_language("en")
-
-        # 1. Uhrzeit / Datum
-        res = parse_offline("what time is it")
-        assert res is not None
-        assert res.tool == "show_time_and_date"
-
-        res_date = parse_offline("what's today's date")
-        assert res_date is not None
-        assert res_date.tool == "show_time_and_date"
-
-        # 2. Timer
-        res_timer = parse_offline("set a timer for 5 minutes")
-        assert res_timer is not None
-        assert res_timer.tool == "set_timer"
-        assert res_timer.args.get("minutes") == 5
-
-        # 3. Wetter
-        res_weather = parse_offline("what's the weather in vienna")
-        assert res_weather is not None
-        assert res_weather.tool == "get_weather"
-        assert res_weather.args.get("location") == "vienna"
-
-        # 4. Notizen
-        res_notes = parse_offline("my notes")
-        assert res_notes is not None
-        assert res_notes.tool == "manage_notes"
-        assert res_notes.args.get("action") == "read"
-
-        # 5. PC Aufraeumen
-        res_clean = parse_offline("clean my pc")
-        assert res_clean is not None
-        assert res_clean.tool == "clean_pc"
-
-        # 6. Netzwerk
-        res_net = parse_offline("what is my ip")
-        assert res_net is not None
-        assert res_net.tool == "network_info"
-
-        # 7. Daten vergessen
-        res_forget = parse_offline("forget everything")
-        assert res_forget is not None
-        assert res_forget.tool == "wipe_my_data"
-
-        # 8. Name / Wer bist du
-        res_who = name_reaction("who are you", "Kylie", "Boss")
-        assert res_who is not None
-        assert "Kylie" in str(res_who)
-    finally:
-        i18n.set_language(orig_lang)
 
 
 def test_tr_formatting_and_fallback():
@@ -152,6 +97,5 @@ if __name__ == "__main__":
     test_strings_completeness()
     test_codebase_keys_exist()
     test_character_info_en()
-    test_offline_parser_en()
     test_tr_formatting_and_fallback()
     print("All i18n tests passed successfully!")

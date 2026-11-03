@@ -27,7 +27,7 @@ from pet_sprites import (
     compute_pose,
     draw_character,
 )
-from pet_window import PetState, PetWindow
+from pet_window import PetWindow
 
 
 def _ensure_app():
@@ -260,8 +260,8 @@ class _FakeConfig:
         pass
 
 
-def test_pet_window_accessory_and_flying():
-    """PetWindow Methoden fuer Accessoires, Fliegen und Landen."""
+def test_pet_window_accessory():
+    """PetWindow Methoden fuer Accessoires."""
     _ensure_app()
     cfg = _FakeConfig()
     win = PetWindow(cfg, Path("."))
@@ -277,15 +277,3 @@ def test_pet_window_accessory_and_flying():
     pose = win._build_pose(now=2.0)
     assert "fan" not in win._accessories
     assert "fan" not in pose.accessories
-
-    # fly_to
-    win.fly_to(500, 300)
-    assert win.state == PetState.FLY
-    assert "cloud" in win._accessories
-    assert win._fly_target is not None
-
-    # land
-    win.land()
-    assert win.state in (PetState.FALLING, PetState.IDLE)
-    assert "cloud" not in win._accessories
-    assert win._fly_target is None

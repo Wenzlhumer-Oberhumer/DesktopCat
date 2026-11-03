@@ -8,9 +8,9 @@ from types import SimpleNamespace
 def _buddy():
     from tests.test_v307_fixes import Settings
     return SimpleNamespace(_pending_update={'version': '3.1.0'}, update_prompt=MagicMock(),
-        _download_worker=None, cfg=Settings(), _awaiting_update_reply=False,
-        brain=SimpleNamespace(busy=False, pending_action=None), input=MagicMock(),
-        _quiz_session=None, bubble=MagicMock(), pet=MagicMock(), _say=MagicMock(),
+        _download_worker=None, cfg=Settings(), _awaiting_update_reply=False, _active_interaction=None, _mochi_asked_question=False,
+        chat_busy=False, input=MagicMock(),
+        bubble=MagicMock(), pet=MagicMock(), _say=MagicMock(),
         _offer_update=MagicMock(), _start_update_download=MagicMock())
 
 
@@ -39,7 +39,7 @@ def test_stale_or_busy_update_button_never_installs():
     buddy = _buddy()
     Buddy._install_update_offer(buddy, '3.0.9')
     buddy._start_update_download.assert_not_called()
-    buddy.brain.busy = True
+    buddy.chat_busy = True
     Buddy._install_update_offer(buddy, '3.1.0')
     buddy._start_update_download.assert_not_called()
 

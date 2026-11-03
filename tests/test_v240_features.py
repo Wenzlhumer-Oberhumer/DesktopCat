@@ -4,20 +4,18 @@
 - Sound-Effekte (prozedurale RIFF/WAVE Synthese)
 - Trophäen & Meilensteine (Achievements)
 - Saisonale Mini-Events & Quests
-- Lively Wallpaper Raum-Paket & Erkennung
+
 - Katzenbett-Möbel (PetBedWidget)
-- Interaktive Minispiele (BubblePop & YarnBall)
+- Wollknäuel-Spielzeug
 """
 import datetime
-from pathlib import Path
-from unittest.mock import MagicMock
 
 from PyQt6.QtWidgets import QApplication
 
 import achievements
 import furniture
-import lively_wallpaper
-import minigames
+
+import toys
 import seasonal_events
 import sound_effects
 
@@ -187,19 +185,6 @@ def test_seasonal_quest_progression():
 # ==============================================================================
 #  4. Lively Wallpaper Paket & Erkennung
 # ==============================================================================
-def test_lively_wallpaper_room_package_structure():
-    """Prüft, dass das HTML5/Canvas-Katzenzimmer vollständig und gültig ist."""
-    room_dir = lively_wallpaper.get_room_package_dir()
-    assert room_dir.is_dir(), f"Verzeichnis existiert nicht: {room_dir}"
-    assert (room_dir / "LivelyInfo.json").is_file(), "LivelyInfo.json fehlt"
-    assert (room_dir / "index.html").is_file(), "index.html fehlt"
-    assert (room_dir / "style.css").is_file(), "style.css fehlt"
-    assert (room_dir / "script.js").is_file(), "script.js fehlt"
-    assert (room_dir / "preview.png").is_file(), "preview.png fehlt"
-
-    # Windows Wallpaper Registry-Abfrage wirft keinen Fehler
-    wp = lively_wallpaper.get_current_windows_wallpaper()
-    assert isinstance(wp, str)
 
 
 # ==============================================================================
@@ -229,32 +214,12 @@ def test_furniture_pet_bed_widget():
 # ==============================================================================
 #  6. Minispiele: BubbleWidget & YarnBallWidget
 # ==============================================================================
-def test_minigames_bubble_widget():
-    """Testet Seifenblasen-Widget und Zerplatzen."""
-    app = QApplication.instance() or QApplication([])
-    bubble = minigames.BubbleWidget(200, 300, 50)
-    assert bubble.size_val == 50
-    assert bubble.px == 200.0
-    assert bubble.py == 300.0
-
-    popped_coords = []
-    bubble.popped.connect(lambda x, y: popped_coords.append((x, y)))
-
-    # Simulierter Mausklick
-    mock_event = MagicMock()
-    mock_event.button.return_value = minigames.Qt.MouseButton.LeftButton
-    bubble.mousePressEvent(mock_event)
-
-    assert bubble._popping is True
-    assert len(popped_coords) == 1
-    bubble.timer.stop()
-    bubble.close()
 
 
-def test_minigames_yarn_ball_widget():
+def test_yarn_ball_widget():
     """Testet das physikalische Wollknäuel-Spielzeug."""
     app = QApplication.instance() or QApplication([])
-    yarn = minigames.YarnBallWidget()
+    yarn = toys.YarnBallWidget()
     yarn.launch(150, 250, 200, -150)
     assert yarn.px == 150.0
     assert yarn.py == 250.0
