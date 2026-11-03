@@ -45,19 +45,6 @@ DEFAULTS: dict[str, Any] = {
     "autostart": True,
     "first_run_done": False,
     "rename_intro_done": False,
-    "hotkey": "ctrl+alt+p",
-    "hotkey_explain": "ctrl+alt+e",
-    "hotkey_voice": "ctrl+alt+space",
-    "voice": {
-        "enabled": True,
-        "name": "de-DE-KatjaNeural",
-        "pitch": "+20%",
-        "rate": "+0%",
-        "lipsync": True,
-        "read_answers": False,
-        "online": False,        # Online-Stimme (edge-tts) sendet den Text an Microsoft - nur auf Wunsch
-    },
-    "wellbeing": {"breaks": True, "break_min": 60, "water": True},
     "battery_warn": True,
     "night_mode": True,
     "treats": 0,
@@ -86,11 +73,11 @@ DEFAULTS: dict[str, Any] = {
     },
     "care": {
         "hunger": 100,
-        "hygiene": 100,
         "happiness": 100,
         "last_updated": 0.0,
         "last_fed": 0.0,
-        "last_washed": 0.0,
+        "last_seen": 0.0,       # Herzschlag: Offline-Zeit wird beim Start gedeckelt
+        "last_hint": "",        # Datum des letzten sanften Hinweises (max. 1/Tag)
     },
     "profile": {
         "name": "",

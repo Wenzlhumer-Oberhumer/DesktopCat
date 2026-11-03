@@ -40,9 +40,16 @@ class PetBedWidget(QWidget):
 
         self._dragging = False
         self._drag_start = QPoint()
+        self._bowl_empty = False
 
         # Position aus Config laden oder unten rechts platzieren
         self._restore_position()
+
+    def set_bowl_empty(self, empty: bool) -> None:
+        """Kleiner leerer Napf neben dem Bett, solange die Katze Hunger hat (nur ein stiller Hinweis)."""
+        if empty != self._bowl_empty:
+            self._bowl_empty = empty
+            self.update()
 
     def set_always_on_top(self, on: bool) -> None:
         """Passt die Always-on-Top Eigenschaft synchron zur Katze an."""
@@ -135,3 +142,11 @@ class PetBedWidget(QWidget):
         p.drawEllipse(QRectF(w / 2 - 11, h / 2 - 11, 6, 6))
         p.drawEllipse(QRectF(w / 2 - 3, h / 2 - 13, 6, 6))
         p.drawEllipse(QRectF(w / 2 + 5, h / 2 - 11, 6, 6))
+
+        if self._bowl_empty:        # leerer Napf (kein Futter), unten rechts am Bettrand
+            p.setBrush(QColor(236, 120, 140))
+            p.setPen(QPen(QColor(170, 80, 100), 1.2))
+            p.drawChord(QRectF(w - 40, h - 26, 26, 16), 180 * 16, 180 * 16)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(250, 235, 225))
+            p.drawEllipse(QRectF(w - 40, h - 20.5, 26, 5))

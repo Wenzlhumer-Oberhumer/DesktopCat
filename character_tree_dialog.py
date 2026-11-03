@@ -150,7 +150,7 @@ class CharacterTreeDialog(QDialog):
         sep.setStyleSheet("color: #3A3D46;")
         top_layout.addWidget(sep)
 
-        # Tamagotchi-Stats (Hunger, Sauberkeit, Laune)
+        # Tamagotchi-Stats (Hunger, Laune)
         stats_layout = QHBoxLayout()
         stats_layout.setSpacing(14)
 
@@ -164,17 +164,6 @@ class CharacterTreeDialog(QDialog):
         self.btn_feed.clicked.connect(self._on_feed_clicked)
         v_hunger.addWidget(self.btn_feed)
         stats_layout.addLayout(v_hunger)
-
-        # Sauberkeit
-        v_hygiene = QVBoxLayout()
-        v_hygiene.setSpacing(3)
-        v_hygiene.addWidget(QLabel("🧼  " + tr("care.hygiene")))
-        self.bar_hygiene = QProgressBar()
-        v_hygiene.addWidget(self.bar_hygiene)
-        self.btn_wash = QPushButton(tr("care.wash_btn"))
-        self.btn_wash.clicked.connect(self._on_wash_clicked)
-        v_hygiene.addWidget(self.btn_wash)
-        stats_layout.addLayout(v_hygiene)
 
         # Laune
         v_happy = QVBoxLayout()
@@ -269,7 +258,6 @@ class CharacterTreeDialog(QDialog):
 
         care = pet_care.get_care_stats(self.cfg)
         self._update_stat_bar(self.bar_hunger, care["hunger"])
-        self._update_stat_bar(self.bar_hygiene, care["hygiene"])
         self._update_stat_bar(self.bar_happy, care["happiness"])
 
         self._build_tree(lvl, current_fp)
@@ -528,12 +516,6 @@ class CharacterTreeDialog(QDialog):
             self.pet.give_treat()
         else:
             pet_care.feed_pet(self.cfg, self.store)
-        self.refresh_all()
-
-    def _on_wash_clicked(self) -> None:
-        pet_care.wash_pet(self.cfg, self.store)
-        if self.pet is not None:
-            self.pet.wash_pet(4.5)
         self.refresh_all()
 
     def _on_pet_clicked(self) -> None:

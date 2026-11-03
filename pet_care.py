@@ -2,10 +2,10 @@
 # Copyright (C) 2026 Florian Oberhumer und Stefan Wenzlhumer - Desktop Cat (siehe LICENSE)
 """Tamagotchi-Care & Charakter-Freischalt-Baum (Gamification).
 
-Verwaltet Beduerfnisse (Hunger, Hygiene, Laune) und die stufenweise
+Verwaltet Beduerfnisse (Hunger, Laune/Kuscheln) und die stufenweise
 Freischaltung aller Charaktere ueber das Freundschaftslevel.
 Die Katze kann NIEMALS sterben (unsterblich!), sondern wird bei
-Vernachlaessigung hungrig oder struppig und freut sich umso mehr ueber Zuwendung.
+Vernachlaessigung hungrig oder traurig (nur Mimik, kein Betteln) und freut sich umso mehr ueber Zuwendung.
 """
 from __future__ import annotations
 
@@ -76,9 +76,33 @@ def is_character_unlocked(char_id: str, store=None) -> tuple[bool, int, int]:
 
 
 # ======================================================================================
-#  Tamagotchi Beduerfnisse (Hunger, Hygiene, Laune)
+#  Tamagotchi Beduerfnisse (Hunger, Laune/Kuscheln)
 # ======================================================================================
-MIN_STAT = 15   # Unsterblich! Faellt niemals unter 15 %
+MIN_STAT = 30           # Unsterblich und nie "verhungert": faellt niemals unter 30 %
+OFFLINE_CAP_H = 8.0     # Zeit bei ausgeschaltetem PC zaehlt hoechstens so viele Stunden
+LOW_STAT = 40           # darunter: nur Mimik (Ohren, Blick, leerer Napf)
+
+
+def begin_session(cfg, now: Optional[float] = None) -> None:
+    """Beim Start: Offline-Zeit (seit dem letzten Herzschlag `last_seen`) auf OFFLINE_CAP_H deckeln.
+
+    Statt die Werte zu aendern, schiebt das den Zerfalls-Startpunkt `last_updated` nach vorn."""
+    now = time.time() if now is None else now
+    care = cfg.get("care", {}) if isinstance(cfg.get("care"), dict) else {}
+    last_updated = float(care.get("last_updated") or 0.0)
+    if not last_updated:
+        return
+    gap = max(0.0, now - float(care.get("last_seen") or last_updated))     # alte Configs: kein Herzschlag
+    forgiven = max(0.0, gap - OFFLINE_CAP_H * 3600.0)
+    if forgiven:
+        cfg.set("care.last_updated", min(now, last_updated + forgiven))
+
+
+def flush(cfg) -> None:
+    """Herzschlag + gebuendeltes Speichern (Aufruf alle ~60 s und beim Beenden, nie pro Streicheln)."""
+    cfg.set("care.last_seen", time.time())
+    cfg.save()
+
 
 def get_care_stats(cfg) -> dict[str, int]:
     """Berechnet aktuelle Beduerfnis-Werte (0-100) unter Beruecksichtigung des Zeitverlaufs."""
@@ -90,23 +114,20 @@ def get_care_stats(cfg) -> dict[str, int]:
     elapsed_hours = max(0.0, (now - last_update) / 3600.0)
 
     # Zerfall pro Stunde
-    hunger_decay = elapsed_hours * 5.0      # nach ~12h hungrig (< 40%)
-    hygiene_decay = elapsed_hours * 3.5     # nach ~16h schmutzig
-    happiness_decay = elapsed_hours * 4.0
-
-    raw_hunger = float(care.get("hunger", 100)) - hunger_decay
-    raw_hygiene = float(care.get("hygiene", 100)) - hygiene_decay
-    raw_happiness = float(care.get("happiness", 100)) - happiness_decay
-
-    hunger = int(max(MIN_STAT, min(100, round(raw_hunger))))
-    hygiene = int(max(MIN_STAT, min(100, round(raw_hygiene))))
-    happiness = int(max(MIN_STAT, min(100, round(raw_happiness))))
+    raw_hunger = float(care.get("hunger", 100)) - elapsed_hours * 5.0      # nach ~12h hungrig (< 40%)
+    raw_happiness = float(care.get("happiness", 100)) - elapsed_hours * 4.0
 
     return {
-        "hunger": hunger,
-        "hygiene": hygiene,
-        "happiness": happiness,
+        "hunger": int(max(MIN_STAT, min(100, round(raw_hunger)))),
+        "happiness": int(max(MIN_STAT, min(100, round(raw_happiness)))),
     }
+
+
+def _store_care(cfg, stats: dict[str, int], **extra) -> None:
+    """Werte merken (ohne Speichern; das macht flush gebuendelt)."""
+    cfg.set("care", {**stats, "last_updated": time.time(), "last_seen": time.time(),
+                     "last_fed": float((cfg.get("care") or {}).get("last_fed") or 0.0),
+                     "last_hint": str((cfg.get("care") or {}).get("last_hint") or ""), **extra})
 
 
 def feed_pet(cfg, store=None) -> tuple[dict[str, int], int]:
@@ -114,16 +135,8 @@ def feed_pet(cfg, store=None) -> tuple[dict[str, int], int]:
     stats = get_care_stats(cfg)
     stats["hunger"] = 100
     stats["happiness"] = min(100, stats["happiness"] + 15)
-
-    care = {
-        "hunger": stats["hunger"],
-        "hygiene": stats["hygiene"],
-        "happiness": stats["happiness"],
-        "last_updated": time.time(),
-        "last_fed": time.time(),
-    }
-    cfg.set("care", care)
-    cfg.save()
+    _store_care(cfg, stats, last_fed=time.time())
+    cfg.save()          # Fuettern ist selten -> sofort sichern
 
     pts = 0
     if store is not None:
@@ -134,41 +147,21 @@ def feed_pet(cfg, store=None) -> tuple[dict[str, int], int]:
     return stats, pts
 
 
-def wash_pet(cfg, store=None) -> tuple[dict[str, int], int]:
-    """Waescht & buerstet die Katze. Fuellt Hygiene auf 100 % und verzaubert mit Schaum."""
-    stats = get_care_stats(cfg)
-    stats["hygiene"] = 100
-    stats["happiness"] = min(100, stats["happiness"] + 15)
-
-    care = {
-        "hunger": stats["hunger"],
-        "hygiene": stats["hygiene"],
-        "happiness": stats["happiness"],
-        "last_updated": time.time(),
-        "last_washed": time.time(),
-    }
-    cfg.set("care", care)
-    cfg.save()
-
-    pts = 0
-    if store is not None:
-        try:
-            pts, _, _ = add_friendship_points(store, "wash")
-        except Exception:
-            pass
-    return stats, pts
-
-
 def pet_pet(cfg, store=None) -> dict[str, int]:
-    """Streicheln hebt die Laune der Katze sofort an."""
+    """Streicheln hebt die Laune sofort an (nur im Speicher, gespeichert wird gebuendelt)."""
     stats = get_care_stats(cfg)
     stats["happiness"] = min(100, stats["happiness"] + 20)
-    care = {
-        "hunger": stats["hunger"],
-        "hygiene": stats["hygiene"],
-        "happiness": stats["happiness"],
-        "last_updated": time.time(),
-    }
-    cfg.set("care", care)
-    cfg.save()
+    _store_care(cfg, stats)
     return stats
+
+
+def gentle_hint(cfg) -> Optional[str]:
+    """Hoechstens 1 sanfter Hinweis pro Tag: 'hungry' | 'sad' | None (kein Betteln, kein Wiederholen)."""
+    stats = get_care_stats(cfg)
+    today = datetime.date.today().isoformat()
+    if str(cfg.get("care.last_hint", "")) == today:
+        return None
+    kind = "hungry" if stats["hunger"] < LOW_STAT else "sad" if stats["happiness"] < LOW_STAT else None
+    if kind:
+        cfg.set("care.last_hint", today)
+    return kind

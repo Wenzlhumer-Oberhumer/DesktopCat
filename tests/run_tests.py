@@ -58,6 +58,7 @@ def main():
         "test_v321_usability",
         "test_v400_overhaul",
         "test_migrate_legacy",
+        "test_v500_calm_pet",
     ]
 
     total = 0

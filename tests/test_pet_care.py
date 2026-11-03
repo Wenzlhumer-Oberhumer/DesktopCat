@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Florian Oberhumer und Stefan Wenzlhumer - Desktop Cat (siehe LICENSE)
 """Tests fuer pet_care.py (Tamagotchi-Care & Charakter-Baum)."""
 import time
+from pathlib import Path
 from unittest.mock import MagicMock
 
 from config import Config
@@ -14,10 +15,19 @@ class DummyConfig:
         self._d = data or {}
 
     def get(self, key, default=None):
-        return self._d.get(key, default)
+        node = self._d
+        for part in key.split("."):
+            if not isinstance(node, dict) or part not in node:
+                return default
+            node = node[part]
+        return node
 
     def set(self, key, val):
-        self._d[key] = val
+        *parts, last = key.split(".")
+        node = self._d
+        for part in parts:
+            node = node.setdefault(part, {})
+        node[last] = val
 
     def save(self):
         pass
@@ -62,63 +72,68 @@ def test_tier_unlock_progression():
 
 
 def test_care_stats_immortal_clamped():
-    """Prueft, dass Werte selbst nach Monaten Abwesenheit niemals unter 15 % fallen (unsterblich!)."""
+    """Werte fallen selbst nach Monaten Abwesenheit nie unter MIN_STAT (30 %)."""
     old_time = time.time() - 3600 * 24 * 30  # 30 Tage her
-    cfg = DummyConfig({
-        "care": {
-            "hunger": 100,
-            "hygiene": 100,
-            "happiness": 100,
-            "last_updated": old_time,
-        }
-    })
+    cfg = DummyConfig({"care": {"hunger": 100, "happiness": 100, "last_updated": old_time}})
     stats = pet_care.get_care_stats(cfg)
-    assert stats["hunger"] == pet_care.MIN_STAT
-    assert stats["hygiene"] == pet_care.MIN_STAT
-    assert stats["happiness"] == pet_care.MIN_STAT
-    assert stats["hunger"] >= 15
+    assert set(stats) == {"hunger", "happiness"}        # keine Hygiene mehr
+    assert stats["hunger"] == stats["happiness"] == pet_care.MIN_STAT == 30
+
+
+def test_offline_time_is_capped_at_eight_hours():
+    now = time.time()
+    day = 24 * 3600
+    # 3 Tage aus (Herzschlag war vor 3 Tagen) -> nur 8 h zaehlen: Hunger 100 - 8*5 = 60
+    cfg = DummyConfig({"care": {"hunger": 100, "happiness": 100, "last_updated": now - 3 * day, "last_seen": now - 3 * day}})
+    pet_care.begin_session(cfg, now)
+    assert pet_care.get_care_stats(cfg)["hunger"] == 60
+    # alte Config ohne Herzschlag: gleiche Deckelung
+    cfg = DummyConfig({"care": {"hunger": 100, "happiness": 100, "last_updated": now - 3 * day}})
+    pet_care.begin_session(cfg, now)
+    assert pet_care.get_care_stats(cfg)["hunger"] == 60
+    # PC lief durch (frischer Herzschlag): volle 14 h zaehlen, nichts wird erlassen
+    cfg = DummyConfig({"care": {"hunger": 100, "happiness": 100, "last_updated": now - 14 * 3600, "last_seen": now - 30}})
+    pet_care.begin_session(cfg, now)
+    assert pet_care.get_care_stats(cfg)["hunger"] == 30
 
 
 def test_feed_pet():
-    cfg = DummyConfig({
-        "care": {
-            "hunger": 30,
-            "hygiene": 50,
-            "happiness": 40,
-            "last_updated": time.time(),
-        }
-    })
+    cfg = DummyConfig({"care": {"hunger": 30, "happiness": 40, "last_updated": time.time()}})
     stats, _ = pet_care.feed_pet(cfg)
     assert stats["hunger"] == 100
     assert stats["happiness"] == 55
-    saved_care = cfg.get("care")
-    assert saved_care["hunger"] == 100
-
-
-def test_wash_pet():
-    cfg = DummyConfig({
-        "care": {
-            "hunger": 80,
-            "hygiene": 25,
-            "happiness": 40,
-            "last_updated": time.time(),
-        }
-    })
-    stats, _ = pet_care.wash_pet(cfg)
-    assert stats["hygiene"] == 100
-    assert stats["happiness"] == 55
-    saved_care = cfg.get("care")
-    assert saved_care["hygiene"] == 100
+    assert cfg.get("care")["hunger"] == 100
 
 
 def test_pet_pet():
-    cfg = DummyConfig({
-        "care": {
-            "hunger": 70,
-            "hygiene": 70,
-            "happiness": 50,
-            "last_updated": time.time(),
-        }
-    })
+    cfg = DummyConfig({"care": {"hunger": 70, "happiness": 50, "last_updated": time.time()}})
     stats = pet_care.pet_pet(cfg)
     assert stats["happiness"] == 70
+
+
+def test_petting_never_saves_and_flush_bundles():
+    class Counting(DummyConfig):
+        saves = 0
+
+        def save(self):
+            self.saves += 1
+
+    cfg = Counting({"care": {"hunger": 70, "happiness": 50, "last_updated": time.time()}})
+    for _ in range(50):                     # Hover-Streicheln
+        pet_care.pet_pet(cfg)
+    assert cfg.saves == 0
+    pet_care.flush(cfg)
+    assert cfg.saves == 1 and cfg.get("care.last_seen")
+
+
+def test_low_values_give_at_most_one_gentle_hint_per_day():
+    cfg = DummyConfig({"care": {"hunger": 100, "happiness": 100, "last_updated": time.time() - 3600 * 14}})
+    assert pet_care.gentle_hint(cfg) == "hungry"
+    assert pet_care.gentle_hint(cfg) is None            # kein Betteln: heute schon erwaehnt
+    ok = DummyConfig({"care": {"hunger": 100, "happiness": 100, "last_updated": time.time()}})
+    assert pet_care.gentle_hint(ok) is None
+
+
+def test_chatter_has_no_begging_loop():
+    src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
+    assert "_last_care_nag" not in src and "hygiene" not in src and "wash" not in src.lower()

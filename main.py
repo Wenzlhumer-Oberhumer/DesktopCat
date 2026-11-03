@@ -204,7 +204,6 @@ class Buddy(QObject):
         self.pet.friendship_requested.connect(self.open_friendship_dialog)
         self.pet.photobox_requested.connect(self.start_photobox)
         self.pet.onboarding_requested.connect(lambda: self._open_onboarding(is_update=True))
-        self.pet.wash_requested.connect(self._on_wash)
         self.pet.character_tree_requested.connect(self.open_character_tree)
         self.pet.yarn_game_requested.connect(self.start_yarn_game)
         self.pet.laser_requested.connect(self.toggle_laser_game)
@@ -232,6 +231,12 @@ class Buddy(QObject):
         self.pet_bed.bed_moved.connect(self.pet.on_bed_moved)
         self.pet_bed.hide_requested.connect(lambda: self.toggle_pet_bed(False))
         self.pet_bed.bed_moved.connect(lambda *_: self.pet.raise_())
+        import pet_care
+        pet_care.begin_session(cfg)             # Offline-Zeit des Zerfalls deckeln
+        self._care_timer = QTimer(self)         # gebuendeltes Speichern + Napf-Anzeige, max. 1x/60 s
+        self._care_timer.timeout.connect(self._care_tick)
+        self._care_timer.start(60 * 1000)
+        self._care_tick()
         if bool(cfg.get("furniture.bed_visible", True)):
             self.pet_bed.show()
             self.pet.raise_()
@@ -407,6 +412,8 @@ class Buddy(QObject):
         self._say(tr("about.text", version=__version__), 6000)
 
     def quit(self) -> None:
+        import pet_care
+        pet_care.flush(self.cfg)
         self.yarn.stop()
         self.laser_mgr.stop()
         self._dismiss_interaction()
@@ -675,6 +682,7 @@ class Buddy(QObject):
         except Exception:
             store = None
         pet_care.feed_pet(self.cfg, None)       # Punkte vergibt _award_friendship (sonst doppelt + kein Level-up-Jubel)
+        self.pet_bed.set_bowl_empty(False)
         n = int(self.cfg.get("treats", 0))
         ci = self.char_info()
         self._say(tr("say.treat_thanks", sound=ci.get('sound', 'Mjam!'), name=self.user_name(), n=n), 4000)
@@ -684,26 +692,10 @@ class Buddy(QObject):
         record_achievement_event(store, "treats_given", 1)
         record_quest_event(store, "quest_hl_treats", 1)
 
-    def _on_wash(self) -> None:
+    def _care_tick(self) -> None:
         import pet_care
-        from memory_store import get_memory_store
-        try:
-            store = get_memory_store()
-        except Exception:
-            store = None
-        pet_care.wash_pet(self.cfg, None)       # Punkte vergibt _award_friendship (sonst doppelt)
-        self.pet.wash_pet(4.5)
-        from achievements import record_achievement_event
-        from seasonal_events import record_quest_event
-        record_achievement_event(store, "washes_given", 1)
-        record_quest_event(store, "quest_sp_washes", 1)
-        cname = self.char_info().get("name", "Kylie")
-        lines = [
-            f"Bubbly fresh! 🫧 {cname} glänzt wieder wie neu!",
-            f"Ooh wie das herrlich duftet! 🧼 Danke {self.user_name()}!",
-        ]
-        self._say(random.choice(lines), 4500)
-        self._award_friendship("wash")
+        pet_care.flush(self.cfg)
+        self.pet_bed.set_bowl_empty(pet_care.get_care_stats(self.cfg)["hunger"] < pet_care.LOW_STAT)
 
     def _on_petted(self) -> None:
         if self.chat_busy:
@@ -1226,15 +1218,9 @@ class Buddy(QObject):
             return
         if self.pet.state == PetState.IDLE and not self.chat_busy and not self.input.isVisible() and not self.bubble.isVisible():
             import pet_care
-            care_stats = pet_care.get_care_stats(self.cfg)
-            # hoechstens alle 30 Min. betteln
-            can_nag = time.monotonic() - getattr(self, "_last_care_nag", -1e9) > 1800
-            if can_nag and care_stats["hunger"] < 35 and random.random() < 0.6:
-                self._last_care_nag = time.monotonic()
-                self._say(tr("say.care_hungry", name=self.user_name()), 6000)
-            elif can_nag and care_stats["hygiene"] < 35 and random.random() < 0.6:
-                self._last_care_nag = time.monotonic()
-                self._say(tr("say.care_dirty"), 6000)
+            hint = pet_care.gentle_hint(self.cfg)       # hoechstens 1 sanfter Hinweis pro Tag, kein Betteln
+            if hint:
+                self._say(tr("say.care_hungry" if hint == "hungry" else "say.care_sad", name=self.user_name()), 6000)
             else:
                 self._say(random.choice(self.char_info().get("ambient_lines") or CHATTER_LINES))
         self._schedule_chatter()

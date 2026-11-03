@@ -7,7 +7,7 @@ import math
 import random
 import time
 from collections import deque
-from dataclasses import replace
+from dataclasses import fields, replace
 from enum import Enum
 from pathlib import Path
 from typing import Optional
@@ -69,6 +69,13 @@ INTERVALS = {
     PetState.FALLING: 16,
     PetState.PUSH: 16,
 }
+
+# Quantisierung der Pose-Signatur (siehe PetWindow._signature); Standard = 20 Stufen pro Einheit
+_SIG_K = {**dict.fromkeys(("dx", "dy", "rot", "head_dx", "head_dy", "head_rot", "paw_l", "paw_r", "paw_lx",
+                           "paw_rx", "hind_l", "hind_r", "ear_l", "ear_r", "wave_angle", "pounce_wiggle"), 2),
+          "sx": 60, "sy": 60, "tail": 10, "bell": 3, "head_dy": 1, "head_rot": 1,
+          **dict.fromkeys(("zzz", "dots", "sparkles", "confetti", "hearts", "music_notes", "glint", "tear",
+                           "water", "crumbs", "bubbles"), 12)}
 
 THROW_MAX = 3200.0          # px/s, damit ein wilder Wurf nicht durch die Wand tunnelt
 AIR_DRAG = 0.35             # Anteil Geschwindigkeit, der pro Sekunde in der Luft verloren geht
@@ -148,7 +155,6 @@ class PetWindow(QWidget):
     onboarding_requested = pyqtSignal()
     hide_requested = pyqtSignal()
     focus_mode_requested = pyqtSignal()
-    wash_requested = pyqtSignal()
     character_tree_requested = pyqtSignal()
     yarn_game_requested = pyqtSignal()
     pet_bed_requested = pyqtSignal()
@@ -211,11 +217,10 @@ class PetWindow(QWidget):
         self._water_t: Optional[float] = None
         self._crumbs_until = 0.0
         self._crumbs_t: Optional[float] = None
-        self._bubbles_until = 0.0
-        self._bubbles_t: Optional[float] = None
         self._bounced = False
         self._pose = None
         self._last_sig = None
+        self._last_paint = 0.0
         self.pet_bed = None
         self._going_to_bed = False
         self._sleep_on_landing = False
@@ -365,20 +370,6 @@ class PetWindow(QWidget):
         self._anim_timer.start(16)
         self.update()
 
-    def wash_pet(self, seconds: float = 4.5) -> None:
-        """Laesst die Katze genussvoll ein Schaumbad nehmen mit schwebenden Seifenblasen."""
-        self.wake()
-        sound_effects.play_sound("pop", self.cfg)
-        now = time.monotonic()
-        self._bubbles_t = now
-        self._bubbles_until = now + seconds
-        self._hearts_t = now
-        self._happy_until = now + seconds
-        self._restart_timer()
-        self._anim_timer.start(16)
-        self.update()
-
-    # -- Zubehoer & Fliegen (Phase 4) --------------------------------------------------
     def set_accessory(self, name: str, on: bool, until: Optional[float] = None) -> None:
         """Aktiviert oder deaktiviert ein Accessoire (optional mit Ablaufzeit)."""
         if on:
@@ -708,9 +699,10 @@ class PetWindow(QWidget):
             self._schedule_wander()
             return
         r = random.random()
+        bed = self._bed_zone() is not None
 
-        # 1. Schlafen: Bevorzugt im Katzenbett (zu Fuss hingehen statt Teleport)
-        if (is_night(self.cfg) and r < 0.6) or (r < 0.28):
+        # 1. Schlafen: Bevorzugt im Katzenbett (zu Fuss hingehen statt Teleport); mit Bett oefter
+        if r < ((0.7 if bed else 0.6) if is_night(self.cfg) else (0.40 if bed else 0.28)):
             self.go_to_sleep()
             return
 
@@ -724,20 +716,37 @@ class PetWindow(QWidget):
                 self._schedule_wander(random.uniform(6, 12))
                 return
 
-        # 3. Stehen bleiben oder horizontal laufen
-        if r < 0.70:
+        # 3. Stehen bleiben oder horizontal laufen (am Bett noch gemuetlicher)
+        if r < (0.80 if bed else 0.70):
             self.wake()
             self._schedule_wander()
         else:
             self._start_walk()
             self._schedule_wander()
 
-    def _start_walk(self) -> None:
+    def _bed_zone(self) -> Optional[tuple[float, float]]:
+        """Bei sichtbarem Bett: erlaubter x-Bereich (Radius 250 px, skaliert) um das Bett, sonst None."""
+        bed = getattr(self, "pet_bed", None)
+        if not (bed and bed.isVisible()):
+            return None
         lo, hi = self._x_bounds()
+        r = 250.0 * self.scale
+        bx = bed.get_dock_position()[0]
+        return max(lo, min(hi, bx - r)), max(lo, min(hi, bx + r))
+
+    def _wander_bounds(self) -> tuple[float, float]:
+        return self._bed_zone() or self._x_bounds()
+
+    def _start_walk(self) -> None:
+        lo, hi = self._wander_bounds()
         direction = random.choice((-1, 1))
         if self._px - lo < 80:
             direction = 1
         elif hi - self._px < 80:
+            direction = -1
+        if self._px < lo:           # ausserhalb der Bett-Zone: gemuetlich zurueck
+            direction = 1
+        elif self._px > hi:
             direction = -1
         target = self._px + direction * random.uniform(70, 280)
         self._walk_target = max(lo, min(hi, target))
@@ -814,16 +823,33 @@ class PetWindow(QWidget):
             self.update()
             return
         pose = self._build_pose(now)
-        sig = self._signature(pose)
+        sig = (self._signature(pose), self.facing, round(self._display_facing * 10),
+               int(now * 12) if self._is_listening else 0)
         self._pose = pose
-        if sig != self._last_sig:             # nur neu zeichnen, wenn man wirklich etwas sieht
-            self._last_sig = sig
+        # Leerlauf/Schlaf: Atmen und Schwanzwedeln reichen mit ~11 Bildern/s, Blinzeln bleibt flott
+        calm = s in (PetState.IDLE, PetState.SLEEP) and not pose.blink_amount
+        if sig != self._last_sig and (not calm or now - self._last_paint >= 0.09):
+            self._last_sig = sig                # nur neu zeichnen, wenn man wirklich etwas sieht
+            self._last_paint = now
             self.update()
 
     @staticmethod
     def _signature(p) -> tuple:
-        """Grob quantisierte Pose: gleiche Signatur = fuers Auge identisches Bild."""
-        return (object(),)
+        """Grob quantisierte Pose: gleiche Signatur = fuers Auge identisches Bild.
+
+        px/Grad-Felder auf 0,5, Skalierung auf 1/80, sonstige Anteile auf 1/20, Effekt-Zeiten
+        (zzz, herzen ...) auf ~12 Bilder/s gerundet; Rig-Ergebnisse (head_xform, tail_path) und
+        die Uhr `t` zaehlen nicht."""
+        def q(v, k):
+            if isinstance(v, (bool, str)) or v is None:
+                return v
+            if isinstance(v, (int, float)):
+                return round(v * k)
+            if isinstance(v, (tuple, list)):
+                return tuple(q(x, k) for x in v)
+            return v
+        return tuple(q(getattr(p, f.name), _SIG_K.get(f.name, 20)) for f in fields(p)
+                     if f.name not in ("t", "head_xform", "tail_path"))
 
     def _walk(self, dt: float) -> None:
         if self._going_to_bed:
@@ -917,7 +943,7 @@ class PetWindow(QWidget):
     def _walk_after_landing(self, direction: int) -> None:
         if self.state != PetState.IDLE or self._dragging or self.frozen:
             return
-        lo, hi = self._x_bounds()
+        lo, hi = self._wander_bounds()
         if (direction > 0 and hi - self._px < 80) or (direction < 0 and self._px - lo < 80):
             direction = -direction
         self._walk_target = max(lo, min(hi, self._px + direction * random.uniform(160, 360)))
@@ -1019,11 +1045,19 @@ class PetWindow(QWidget):
             pose.crumbs = now - self._crumbs_t
             pose.mouth = "smile"
             pose.eyes = "happy"
-        if now < self._bubbles_until and self._bubbles_t is not None:
-            pose.bubbles = now - self._bubbles_t
-            pose.mouth = "smile"
-            pose.eyes = "happy"
+        if self.state == PetState.IDLE and now >= self._happy_until and self._petting_glow < 0.1 and self._care_low(now):
+            pose.ear_l, pose.ear_r = -11, 11        # nur Mimik: haengende Ohren, trauriger Blick
+            if pose.eyes == "open":
+                pose.eyes = "sad"
         return pose
+
+    def _care_low(self, now: float) -> bool:
+        """Hunger oder Laune niedrig? Nur alle 10 s neu berechnet."""
+        if now - getattr(self, "_care_checked", -1e9) > 10.0:
+            import pet_care
+            self._care_checked = now
+            self._care_is_low = min(pet_care.get_care_stats(self.cfg).values()) < pet_care.LOW_STAT
+        return self._care_is_low
 
     def paintEvent(self, _event) -> None:
         now = time.monotonic()
@@ -1238,7 +1272,6 @@ class PetWindow(QWidget):
         menu.addAction(tr("menu.input")).triggered.connect(self.input_requested.emit)
         menu.addAction('🐾  Time together' if i18n.lang() == 'en' else '🐾  Zeit miteinander').triggered.connect(self.interaction_requested.emit)
         menu.addAction(tr("menu.feed_pet", name=cname)).triggered.connect(self.give_treat)
-        menu.addAction(tr("menu.wash_pet", name=cname)).triggered.connect(self.wash_requested.emit)
         menu.addAction(tr("menu.hide_pet", name=cname)).triggered.connect(self.hide_requested.emit)
         menu.addAction(tr("menu.focus_mode")).triggered.connect(self.focus_mode_requested.emit)
         menu.addSeparator()
@@ -1295,7 +1328,6 @@ class PetWindow(QWidget):
         tricks.addAction(tr("menu.chase")).triggered.connect(lambda: self.chase_mouse(15.0))
         tricks.addAction(tr("menu.laser")).triggered.connect(self.laser_requested.emit)
         tricks.addAction(tr("menu.treat")).triggered.connect(self.give_treat)
-        tricks.addAction(tr("menu.wash_pet", name=name)).triggered.connect(self.wash_requested.emit)
         tricks.addAction(tr("menu.sleep")).triggered.connect(self.go_to_sleep)
         tricks.addAction(tr("menu.wake")).triggered.connect(self.wake)
 

@@ -32,10 +32,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "de": "🐟  {name} füttern (Leckerli)",
         "en": "🐟  Feed {name} (Treat)",
     },
-    "menu.wash_pet": {
-        "de": "🧼  {name} waschen & bürsten",
-        "en": "🧼  Wash & groom {name}",
-    },
     "menu.character_tree": {
         "de": "🌳  Charakter-Baum & Tamagotchi",
         "en": "🌳  Character Tree & Tamagotchi",
@@ -52,10 +48,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "de": "Hunger & Appetit",
         "en": "Hunger & Appetite",
     },
-    "care.hygiene": {
-        "de": "Sauberkeit & Fellpflege",
-        "en": "Hygiene & Grooming",
-    },
     "care.happiness": {
         "de": "Laune & Zufriedenheit",
         "en": "Happiness & Mood",
@@ -63,10 +55,6 @@ STRINGS: dict[str, dict[str, str]] = {
     "care.feed_btn": {
         "de": "🥣  Füttern",
         "en": "🥣  Feed",
-    },
-    "care.wash_btn": {
-        "de": "🧼  Waschen",
-        "en": "🧼  Wash",
     },
     "care.pet_btn": {
         "de": "💖  Streicheln",
@@ -95,18 +83,6 @@ STRINGS: dict[str, dict[str, str]] = {
     "care.tree_subtitle": {
         "de": "Pflege deine Katze, sammle Freundschaftspunkte und schalte alle 17 Gefährten frei!",
         "en": "Care for your pet, earn friendship points, and unlock all 17 companions!",
-    },
-    "care.status_hungry": {
-        "de": "Ich habe ganz doll Hunger! 🐟",
-        "en": "I'm super hungry! 🐟",
-    },
-    "care.status_dirty": {
-        "de": "Mein Fell ist struppig... Magst du mich waschen? 🧼",
-        "en": "My fur is a bit scruffy... Would you wash me? 🧼",
-    },
-    "care.status_happy": {
-        "de": "Mir geht es wunderbar! Schnurr... 💖",
-        "en": "I'm feeling wonderful! Purr... 💖",
     },
     "care.tab_tree": {
         "de": "🌳  Charakter-Baum",
@@ -1504,9 +1480,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "de": "Mein Bäuchlein knurrt ganz schön, {name}... Hast du ein kleines Leckerli für mich? 🥣🐟",
         "en": "My tummy is rumbling, {name}... do you have a little treat for me? 🥣🐟",
     },
-    "say.care_dirty": {
-        "de": "Puh, mein Fell ist ganz staubig vom vielen Herumtollen! Magst du mich waschen & bürsten? 🧼✨",
-        "en": "Phew, my fur is all dusty from playing around! Would you wash and brush me? 🧼✨",
+    "say.care_sad": {
+        "de": "Ich hätte so gern ein paar Streicheleinheiten, {name}... 💖",
+        "en": "I'd love a few cuddles, {name}... 💖",
     },
     "say.voice_needs_ai": {
         "de": "🎙️ Zum Sprechen brauche ich die KI (Gemini-Key in den Einstellungen) 🔑",
