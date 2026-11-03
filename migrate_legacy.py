@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Florian Oberhumer und Stefan Wenzlhumer - Desktop Cat (siehe LICENSE)
-"""Lively Wallpaper Integration (v2.4.0).
+"""Einmalige Migration von Desktop Cat 4.x auf 5.x.
 
-Erkennt die laufende Lively Wallpaper Installation, wendet das
-dynamische HTML5-Katzenzimmer (assets/lively_room) als Live-Hintergrund an
-und stellt beim Beenden automatisch das vorherige Wallpaper wieder her.
+Bereinigt alte Config-Werte und stellt den Windows-Hintergrund wieder her, falls das (entfernte)
+Lively-Katzenzimmer in 4.x noch aktiv war. Die Lively-Rueckstell-Logik stammt aus dem
+frueheren Modul lively_wallpaper.py und bleibt defensiv (nie ein Absturz beim Start).
 """
 from __future__ import annotations
 
@@ -16,8 +16,6 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from achievements import record_achievement_event
-from paths import APP_DIR, DATA_DIR
 
 LIVELY_CANDIDATES = [
     Path("C:/Program Files/Lively Wallpaper/Lively.exe"),
@@ -86,15 +84,6 @@ def _wait_for_room(room: str, monitor: int, present: bool) -> bool:
         time.sleep(0.1)
 
 
-def is_lively_installed() -> bool:
-    return find_lively_exe() is not None
-
-
-def get_room_package_dir() -> Path:
-    """Gibt den Pfad zum assets/lively_room Verzeichnis zurueck."""
-    return APP_DIR / "assets" / "lively_room"
-
-
 def get_lively_library_wallpapers_dir() -> Optional[Path]:
     """Ermittelt das Wallpaper-Library-Verzeichnis von Lively Wallpaper."""
     settings_file = get_lively_data_dir() / 'Settings.json'
@@ -119,33 +108,6 @@ def get_lively_library_wallpapers_dir() -> Optional[Path]:
     except Exception:
         pass
     return None
-
-
-def deploy_room_to_lively_library() -> Optional[Path]:
-    """Kopiert oder aktualisiert das Cozy-Room-Paket in die Lively Wallpaper Library.
-
-    Lively verlangt zwingend, dass Ordner-basierte Wallpaper innerhalb des
-    Lively-eigenen Library-Verzeichnisses liegen, andernfalls wird setwp ignoriert.
-    """
-    wallpapers_dir = get_lively_library_wallpapers_dir()
-    if not wallpapers_dir:
-        return None
-
-    target_dir = wallpapers_dir / "mochi_cozy_room"
-    src_dir = get_room_package_dir()
-    if not src_dir.is_dir():
-        return None
-
-    try:
-        target_dir.mkdir(parents=True, exist_ok=True)
-        for item in src_dir.iterdir():
-            if item.is_file():
-                dest = target_dir / item.name
-                if not dest.is_file() or dest.stat().st_mtime < item.stat().st_mtime or dest.stat().st_size != item.stat().st_size:
-                    shutil.copy2(item, dest)
-        return target_dir
-    except Exception:
-        return None
 
 
 def _find_fuzzy_existing_file(cand: str) -> Optional[str]:
@@ -254,60 +216,6 @@ def close_lively_wallpaper(monitor: int = 1) -> bool:
         return False
 
 
-def apply_lively_wallpaper(cfg=None, store=None) -> tuple[bool, str]:
-    """Activate the room and verify Lively's persisted display layout."""
-    lively_exe = find_lively_exe()
-    if not lively_exe:
-        return False, "Lively Wallpaper wurde nicht gefunden. Bitte Lively zuerst starten."
-    try:
-        layout = _read_layout()
-        settings_path = get_lively_data_dir() / 'Settings.json'
-        settings = json.loads(settings_path.read_text(encoding='utf-8-sig')) if settings_path.is_file() else {}
-        if settings.get('WallpaperArrangement', 0) != 0:
-            return False, 'Bitte in Lively die Anordnung „Pro Bildschirm“ wählen, damit andere Monitore unverändert bleiben.'
-        monitor = next((int(item['LivelyScreen']['Index']) for item in layout
-                        if item.get('LivelyScreen', {}).get('IsPrimary')), 1)
-        room_dir = deploy_room_to_lively_library()
-        if not room_dir or not (room_dir / 'LivelyInfo.json').is_file():
-            return False, 'Das Katzenzimmer konnte nicht in die Lively-Bibliothek kopiert werden.'
-        room = str(room_dir.resolve())
-        already_ours = any(_same_path(item.get('LivelyInfoPath', ''), room)
-                           and int(item.get('LivelyScreen', {}).get('Index', 1)) == monitor for item in layout)
-        if cfg is not None and not already_ours:
-            original = get_current_windows_wallpaper()
-            # Windows can overwrite TranscodedWallpaper while a live wallpaper runs.
-            if original and Path(original).name.lower() == 'transcodedwallpaper':
-                backup = DATA_DIR / 'wallpaper-original.jpg'
-                shutil.copy2(original, backup)
-                original = str(backup)
-            cfg.set('lively.prev_wallpaper', original)
-            previous = next((item.get('LivelyInfoPath', '') for item in layout
-                             if int(item.get('LivelyScreen', {}).get('Index', 1)) == monitor), '')
-            cfg.set('lively.prev_lively', previous)
-        if cfg is not None:
-            # Persist ownership before sending the command, for crash recovery.
-            cfg.set('lively.room_path', room)
-            cfg.set('lively.monitor', monitor)
-            cfg.set('lively.active', True)
-            cfg.save()
-        result = subprocess.run(
-            [str(lively_exe), 'setwp', '--file', room, '--monitor', str(monitor)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), timeout=8)
-        if result.returncode != 0 or not _wait_for_room(room, monitor, True):
-            # Keep ownership if Lively did change the layout despite a command error.
-            if cfg is not None:
-                owned = any(_same_path(item.get('LivelyInfoPath', ''), room) for item in _read_layout())
-                cfg.set('lively.active', owned)
-                cfg.save()
-            return False, 'Lively hat das Katzenzimmer nicht bestätigt. Bitte Lively öffnen und den Hintergrund prüfen.'
-        if store is not None:
-            record_achievement_event(store, 'wallpaper_activated', 1)
-        return True, 'Katzenzimmer in Lively aktiviert! 🖼️✨'
-    except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
-        return False, f'Katzenzimmer konnte nicht aktiviert werden: {exc}'
-
-
 def restore_original_wallpaper(cfg, force: bool = False) -> bool:
     """Restore only our room. A manual Lively selection always takes precedence."""
     if cfg is None or not (cfg.get('lively.active', False) or force):
@@ -350,3 +258,37 @@ def restore_original_wallpaper(cfg, force: bool = False) -> bool:
         return True
     except (OSError, ValueError, TypeError, subprocess.SubprocessError):
         return False
+
+
+def migrate_config(cfg) -> None:
+    """Macht eine alte Config 5.x-tauglich: unbekannte Figur/Kleidung/Fragenhaeufigkeit -> gueltige Werte."""
+    try:
+        from accessories import ACCESSORY_NAMES
+        from pet_sprites import CHARACTERS
+        if str(cfg.get("pet.character", "cat_mochi")) not in CHARACTERS:
+            cfg.set("pet.character", "cat_mochi")
+        worn = cfg.get("fun.worn", "")
+        if worn and worn not in ACCESSORY_NAMES and worn not in ("gold_sparkle", "cozy_set"):
+            cfg.set("fun.worn", "")
+        if str(cfg.get("daily.interaction_frequency", "normal")) not in ("calm", "normal", "often"):
+            cfg.set("daily.interaction_frequency", "calm")
+        cfg.save()
+    except Exception as exc:
+        print(f"[migrate] Config-Bereinigung uebersprungen: {exc}")
+
+
+def migrate_lively(cfg) -> None:
+    """War das Lively-Zimmer aktiv, den alten Hintergrund einmalig zurueckholen und das Flag loeschen."""
+    try:
+        if not cfg.get("lively.active", False):
+            return
+        restore_original_wallpaper(cfg)
+        cfg.set("lively.active", False)       # auch wenn Lively fehlt: nie wieder versuchen
+        cfg.save()
+    except Exception as exc:
+        print(f"[migrate] Lively-Rueckstellung uebersprungen: {exc}")
+
+
+def run_migrations(cfg) -> None:
+    migrate_config(cfg)
+    migrate_lively(cfg)

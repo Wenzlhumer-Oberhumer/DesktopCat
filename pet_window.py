@@ -13,15 +13,13 @@ from pathlib import Path
 from typing import Optional
 
 from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QCursor, QFont, QGuiApplication, QPainter, QRegion
+from PyQt6.QtGui import QColor, QCursor, QFont, QGuiApplication, QPainter
 from PyQt6.QtWidgets import QApplication, QMenu, QWidget
 
 from i18n import tr
 import i18n
 import sound_effects
-import tools
 
-from accessories import fly_position
 from pet_sprites import (
     BASE, FLOOR, PAD, PoseContext, SpriteLibrary, _draw_effects, compute_pose, draw_cat,
 )
@@ -52,7 +50,6 @@ class PetState(Enum):
     DANCE = "dance"
     COOL = "cool"
     PUSH = "push"
-    FLY = "fly"
 
 
 WALKING = (PetState.WALK_LEFT, PetState.WALK_RIGHT)
@@ -71,7 +68,6 @@ INTERVALS = {
     PetState.DRAGGED: 16,
     PetState.FALLING: 16,
     PetState.PUSH: 16,
-    PetState.FLY: 16,
 }
 
 THROW_MAX = 3200.0          # px/s, damit ein wilder Wurf nicht durch die Wand tunnelt
@@ -141,35 +137,21 @@ def style_menu(menu: QMenu) -> QMenu:
 class PetWindow(QWidget):
     input_requested = pyqtSignal()
     interaction_requested = pyqtSignal()
-    chats_requested = pyqtSignal()
-    data_requested = pyqtSignal()
-    command_requested = pyqtSignal(str)
     settings_requested = pyqtSignal()
     quit_requested = pyqtSignal()
     petted = pyqtSignal()        # einfacher Klick
     moved = pyqtSignal()         # Position hat sich geaendert (Sprechblase folgt)
     character_changed = pyqtSignal(str)
     treat_given = pyqtSignal()
-    arrived = pyqtSignal()
-    error_doctor_requested = pyqtSignal()
     friendship_requested = pyqtSignal()
-    focus_stats_requested = pyqtSignal()
-    flashcards_requested = pyqtSignal()
     photobox_requested = pyqtSignal()
-    new_note_requested = pyqtSignal()
     onboarding_requested = pyqtSignal()
     hide_requested = pyqtSignal()
     focus_mode_requested = pyqtSignal()
     wash_requested = pyqtSignal()
     character_tree_requested = pyqtSignal()
-    bubble_game_requested = pyqtSignal()
     yarn_game_requested = pyqtSignal()
-    play_requested = pyqtSignal()
-    wallpaper_requested = pyqtSignal()
     pet_bed_requested = pyqtSignal()
-    scripts_requested = pyqtSignal()
-    home_mode_toggled = pyqtSignal(bool)
-    restore_wallpaper_requested = pyqtSignal()
     laser_requested = pyqtSignal()
     ghost_mode_toggled = pyqtSignal(bool)
 
@@ -242,11 +224,9 @@ class PetWindow(QWidget):
         self._is_speaking = False
         self._is_listening = False
 
-        # Zubehoer & Fliegen (Phase 4)
+        # Zubehoer (Phase 4)
         self._accessories: set[str] = set()
         self._accessory_until: dict[str, float] = {}
-        self._fly_target: Optional[QPointF] = None
-        self._arrived_emitted: bool = False
 
         self._pressed = False
         self._dragging = False
@@ -411,67 +391,6 @@ class PetWindow(QWidget):
             self._accessories.discard(name)
             self._accessory_until.pop(name, None)
         self.update()
-
-    def fly_to(self, x: float, y: float) -> None:
-        """Fliegt auf der Wolke sanft zu den Desktop-Koordinaten (x, y) und stoppt daneben."""
-        self.wake()
-        screen_rect = self._avail()
-        fx, fy = fly_position((x, y), (self.width(), self.height()), screen_rect)
-        self._fly_target = QPointF(fx, fy)
-        self._arrived_emitted = False
-        self.set_accessory("cloud", True)
-        if fx > self._px + 10:
-            self.facing = 1
-        elif fx < self._px - 10:
-            self.facing = -1
-        self.set_state(PetState.FLY)
-
-    def land(self) -> None:
-        """Kehrt auf den Boden zurueck; die Wolke loest sich auf."""
-        self.set_accessory("cloud", False)
-        self._fly_target = None
-        self._arrived_emitted = False
-        self._vx = 0.0
-        self._vy = 0.0
-        if self._py < self._ground_y() - 2.0:
-            self.set_state(PetState.FALLING)
-        else:
-            self.set_state(PetState.IDLE)
-
-    def _fly(self, dt: float) -> None:
-        if self._fly_target is None:
-            return
-        tx, ty = self._fly_target.x(), self._fly_target.y()
-        dx = tx - self._px
-        dy = ty - self._py
-        dist = math.hypot(dx, dy)
-
-        if dist < 4.0:
-            self._px = tx
-            self._py = ty
-            self._apply_pos()
-            if not self._arrived_emitted:
-                self._arrived_emitted = True
-                self.arrived.emit()
-            return
-
-        speed = max(100.0, min(600.0, dist * 3.6))
-        step = speed * dt
-        if step >= dist:
-            self._px = tx
-            self._py = ty
-            self._apply_pos()
-            if not self._arrived_emitted:
-                self._arrived_emitted = True
-                self.arrived.emit()
-        else:
-            self._px += (dx / dist) * step
-            self._py += (dy / dist) * step
-            self._apply_pos()
-            if dx > 10:
-                self.facing = 1
-            elif dx < -10:
-                self.facing = -1
 
     def _screen_for_x(self, cx: float):
         screens = QGuiApplication.screens()
@@ -853,8 +772,6 @@ class PetWindow(QWidget):
             self._walk(dt)
         elif s == PetState.FALLING:
             self._fall(dt)
-        elif s == PetState.FLY:                 # IT-Guide, Fehler-Doktor, Haftnotiz: Flug auf der Wolke
-            self._fly(dt)
         elif s != PetState.DRAGGED and not self._dragging:
             closest = self._closest_perch_y(self._py, self._px)
             if self._py < closest - 15:
@@ -870,11 +787,7 @@ class PetWindow(QWidget):
             self._hearts_t = None
 
         # Blickrichtung zur Maus oder Ziel
-        if s == PetState.FLY and self._fly_target is not None:
-            dx = self._fly_target.x() - self._px
-            dy = self._fly_target.y() - self._py
-            tx, ty = max(-1.0, min(1.0, dx / 200.0)), max(-1.0, min(1.0, dy / 200.0))
-        elif s in (PetState.IDLE, PetState.WALK_LEFT, PetState.WALK_RIGHT):
+        if s in (PetState.IDLE, PetState.WALK_LEFT, PetState.WALK_RIGHT):
             c = QCursor.pos()
             hx = self._px + self.width() / 2
             hy = self._py + (76 + PAD) * self.scale
@@ -1091,8 +1004,6 @@ class PetWindow(QWidget):
         pose.accessories = tuple(sorted(active_accs))
         if "fan" in active_accs:
             pose.sweat = True
-        if self.state == PetState.FLY:
-            pose.dy += math.sin((now - self._state_since) * 3.5) * 4.0
         if now < self._confetti_until and self._confetti_t is not None:
             pose.confetti = now - self._confetti_t
             pose.sparkles = now - self._confetti_t
@@ -1246,9 +1157,6 @@ class PetWindow(QWidget):
             self._click_timer.stop()
             self.wake()
             self._vx = self._vy = 0.0
-            if self.state == PetState.FLY:
-                self.set_accessory("cloud", False)
-                self._fly_target = None
             self.set_state(PetState.DRAGGED)
         target = gp - self._grab_off
         vr = self._virtual_rect()
@@ -1320,7 +1228,6 @@ class PetWindow(QWidget):
 
     def build_menu(self) -> QMenu:
         menu = style_menu(QMenu(self))
-        cmd = self.command_requested.emit
         cname = self.char_info().get("name", "Kylie")
 
         import gemini
@@ -1336,24 +1243,13 @@ class PetWindow(QWidget):
         menu.addAction(tr("menu.focus_mode")).triggered.connect(self.focus_mode_requested.emit)
         menu.addSeparator()
 
-        # Freundschaft & Lernen Untermenü
-        learn_menu = menu.addMenu(tr("menu.sub_learn"))
-        style_menu(learn_menu)
-        learn_menu.addAction(tr("menu.character_tree")).triggered.connect(self.character_tree_requested.emit)
-        learn_menu.addAction(tr("menu.friendship")).triggered.connect(self.friendship_requested.emit)
-        learn_menu.addAction(tr("menu.focus_stats")).triggered.connect(self.focus_stats_requested.emit)
-        learn_menu.addAction(tr("menu.flashcards")).triggered.connect(self.flashcards_requested.emit)
-        learn_menu.addAction(tr("menu.photo", name=cname)).triggered.connect(self.photobox_requested.emit)
-
-        # Notizen & Hilfe Untermenü
-        tools_sub = menu.addMenu(tr("menu.sub_tools"))
-        style_menu(tools_sub)
-        tools_sub.addAction(tr("menu.new_note")).triggered.connect(self.new_note_requested.emit)
-        tools_sub.addAction(tr("menu.error_doctor")).triggered.connect(self.error_doctor_requested.emit)
-        tools_sub.addAction(tr("menu.chats")).triggered.connect(self.chats_requested.emit)
-        tools_sub.addAction(tr("menu.data")).triggered.connect(self.data_requested.emit)
-        tools_sub.addAction(tr("menu.scripts")).triggered.connect(self.scripts_requested.emit)
-        tools_sub.addAction(tr("menu.onboarding")).triggered.connect(self.onboarding_requested.emit)
+        # Freundschaft, Freischalt-Baum & Fotobox
+        friend_menu = menu.addMenu(tr("menu.sub_learn"))
+        style_menu(friend_menu)
+        friend_menu.addAction(tr("menu.character_tree")).triggered.connect(self.character_tree_requested.emit)
+        friend_menu.addAction(tr("menu.friendship")).triggered.connect(self.friendship_requested.emit)
+        friend_menu.addAction(tr("menu.photo", name=cname)).triggered.connect(self.photobox_requested.emit)
+        menu.addAction(tr("menu.onboarding")).triggered.connect(self.onboarding_requested.emit)
         menu.addSeparator()
 
         # Charakter-Auswahl (Live-Wechsel mit Freischalt-Prüfung)
@@ -1383,6 +1279,7 @@ class PetWindow(QWidget):
         menu.addAction(tr('menu.hide_bed' if bed_visible else 'menu.show_bed')).triggered.connect(self.pet_bed_requested.emit)
 
         menu.addAction(tr("menu.laser")).triggered.connect(self.laser_requested.emit)
+        menu.addAction(tr("menu.yarn_game")).triggered.connect(self.yarn_game_requested.emit)
         ghost_act = menu.addAction(tr("menu.ghost_mode"))
         ghost_act.setCheckable(True)
         ghost_act.setChecked(self._ghost_mode)
@@ -1399,65 +1296,8 @@ class PetWindow(QWidget):
         tricks.addAction(tr("menu.laser")).triggered.connect(self.laser_requested.emit)
         tricks.addAction(tr("menu.treat")).triggered.connect(self.give_treat)
         tricks.addAction(tr("menu.wash_pet", name=name)).triggered.connect(self.wash_requested.emit)
-        tricks.addAction(tr("menu.bubble_game")).triggered.connect(self.bubble_game_requested.emit)
-        tricks.addAction(tr("menu.yarn_game")).triggered.connect(self.yarn_game_requested.emit)
-        tricks.addAction('🎮  Play…' if i18n.lang() == 'en' else '🎮  Spielen…').triggered.connect(self.play_requested.emit)
-        tricks.addAction(tr("menu.lively_wallpaper")).triggered.connect(self.wallpaper_requested.emit)
-        tricks.addAction("🖼️  Hintergrund wiederherstellen").triggered.connect(self.restore_wallpaper_requested.emit)
-        is_home = bool(self.cfg.get("pet.is_at_home", False))
-        home_action_text = tr("home.outside") if is_home else tr("home.at_home")
-        tricks.addAction(home_action_text).triggered.connect(lambda: self.home_mode_toggled.emit(not is_home))
         tricks.addAction(tr("menu.sleep")).triggered.connect(self.go_to_sleep)
         tricks.addAction(tr("menu.wake")).triggered.connect(self.wake)
-
-        # Schnelle Tools
-        tools_menu = menu.addMenu(tr("menu.quick_tools"))
-        style_menu(tools_menu)
-        slide_menu = tools_menu.addMenu(tr("menu.push_windows"))
-        style_menu(slide_menu)
-        try:
-            wins = tools.get_open_windows()
-        except Exception:       # Tool-Funktion fehlt oder Windows-API-Fehler
-            wins = []
-        for ow in wins[:10]:
-            title = ow["title"]
-            short = title[:28] + ("..." if len(title) > 28 else "")
-            slide_menu.addAction(f"❌  {short}").triggered.connect(
-                lambda _=False, t=title: cmd(f"schließe {t}"))
-        if not wins:
-            slide_menu.addAction(tr("menu.no_windows")).setEnabled(False)
-        tools_menu.addSeparator()
-        for key, c in (
-            ("menu.pomodoro_25", "pomodoro starten"),
-            ("menu.pause_5", "timer 5 minuten"),
-            ("menu.live_weather", "wie ist das wetter"),
-            ("menu.clean_pc", "leere den papierkorb"),
-            ("menu.network_ip", "wie ist meine ip"),
-        ):
-            tools_menu.addAction(tr(key)).triggered.connect(lambda _=False, c=c: cmd(c))
-        tools_menu.addSeparator()
-        for key, c in (
-            ("menu.watch_screen", "was mache ich gerade"),
-            ("menu.create_word", "erstelle ein word dokument am desktop"),
-            ("menu.create_ppt", "erstelle eine powerpoint am desktop"),
-            ("menu.screenshot", "screenshot"),
-            ("menu.tidy_desktop", "desktop aufraeumen"),
-            ("menu.datetime", "wie spaet ist es"),
-            ("menu.systeminfo", "systeminfo"),
-            ("menu.vol_up", "lauter"),
-            ("menu.vol_down", "leiser"),
-            ("menu.mute", "stumm"),
-            ("menu.play_pause", "pause"),
-        ):
-            tools_menu.addAction(tr(key)).triggered.connect(lambda _=False, c=c: cmd(c))
-
-        # Ordner
-        folders_menu = menu.addMenu(tr("menu.folders"))
-        style_menu(folders_menu)
-        folders_menu.addAction(tr("menu.folder_downloads")).triggered.connect(lambda: self.command_requested.emit("oeffne downloads"))
-        folders_menu.addAction(tr("menu.folder_docs")).triggered.connect(lambda: self.command_requested.emit("oeffne dokumente"))
-        folders_menu.addAction(tr("menu.folder_desktop")).triggered.connect(lambda: self.command_requested.emit("oeffne desktop"))
-        folders_menu.addAction(tr("menu.folder_trash")).triggered.connect(lambda: self.command_requested.emit("oeffne papierkorb"))
 
         menu.addSeparator()
         menu.addAction(tr("menu.reset_taskbar")).triggered.connect(self.reset_to_taskbar)
