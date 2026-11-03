@@ -53,6 +53,25 @@ def test_idle_signature_is_stable_and_ignores_clock_and_rig():
     assert PetWindow._signature(a) != PetWindow._signature(Pose(accessories=("wizard_hat",)))
 
 
+def test_settings_offers_only_accessories_that_fit_the_figure():
+    from accessories import allowed_accessories
+    from settings_dialog import NEW_ACCESSORIES
+    from test_cozy_cosmetics import _appearance_dialog, _PreviewConfig
+
+    cfg = _PreviewConfig()
+    cfg.values.update({"pet.character": "cat_mochi", "fun.worn": "wizard_hat"})
+    dialog = _appearance_dialog(cfg)
+    try:
+        offered = {dialog.worn_combo.itemData(i) for i in range(dialog.worn_combo.count())}
+        assert set(NEW_ACCESSORIES) <= offered and dialog.worn_combo.currentData() == "wizard_hat"
+        dialog.char_combo.setCurrentIndex(dialog.char_combo.findData("fantasy_spooky"))     # Spooky: eigener Hut
+        offered = {dialog.worn_combo.itemData(i) for i in range(dialog.worn_combo.count())}
+        assert "wizard_hat" not in offered and dialog.worn_combo.currentData() == ""        # abgelegt
+        assert offered - {"", "gold_sparkle", "cozy_set"} <= set(allowed_accessories("fantasy_spooky"))
+    finally:
+        dialog.close()
+
+
 def test_no_wash_left_in_pet_window():
     src = (Path(__file__).resolve().parent.parent / "pet_window.py").read_text(encoding="utf-8")
     assert "wash" not in src.lower()

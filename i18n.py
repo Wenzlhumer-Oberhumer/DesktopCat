@@ -486,6 +486,46 @@ STRINGS: dict[str, dict[str, str]] = {
         "de": "Sprechblasen-Dauer:",
         "en": "Speech bubble duration:",
     },
+    "acc.flower_crown": {
+        "de": "🌸  Blumenkranz",
+        "en": "🌸  Flower crown",
+    },
+    "acc.headphones": {
+        "de": "🎧  Mini-Kopfhörer",
+        "en": "🎧  Mini headphones",
+    },
+    "acc.tail_bow": {
+        "de": "🎀  Schwanzschleife",
+        "en": "🎀  Tail bow",
+    },
+    "acc.bell_collar": {
+        "de": "🔔  Glöckchen-Halsband",
+        "en": "🔔  Bell collar",
+    },
+    "acc.mini_backpack": {
+        "de": "🎒  Mini-Rucksack",
+        "en": "🎒  Mini backpack",
+    },
+    "acc.strawberry_hat": {
+        "de": "🍓  Erdbeermütze",
+        "en": "🍓  Strawberry hat",
+    },
+    "acc.heart_glasses": {
+        "de": "💖  Herzbrille",
+        "en": "💖  Heart glasses",
+    },
+    "acc.bat_wings": {
+        "de": "🦇  Fledermausflügel",
+        "en": "🦇  Bat wings",
+    },
+    "acc.teacup": {
+        "de": "🍵  Teetasse",
+        "en": "🍵  Teacup",
+    },
+    "acc.wizard_hat": {
+        "de": "🧙  Zauberhut",
+        "en": "🧙  Wizard hat",
+    },
     "settings.worn_accessory": {
         "de": "Outfit / Accessoire:",
         "en": "Outfit / Accessory:",

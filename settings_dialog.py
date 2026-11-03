@@ -25,6 +25,9 @@ except ImportError:
     def get_character_info(cid):
         return {"name": cid, "species": "", "desc": "", "sound": "Miau~", "emoji": "🐾"}
 
+NEW_ACCESSORIES = ("flower_crown", "headphones", "tail_bow", "bell_collar", "mini_backpack",
+                   "strawberry_hat", "heart_glasses", "bat_wings", "teacup", "wizard_hat")
+
 STYLE = """
 QDialog {
     background-color: #202226;
@@ -358,13 +361,14 @@ class SettingsDialog(QDialog):
             ("nightcap", "🌙  Schlafmütze"),
             ("beanie", "🧢  Beanie-Mütze"),
             ("umbrella", "☂️  Regenschirm"),
+            *((aid, i18n.tr(_key)) for aid in NEW_ACCESSORIES for _key in (f"acc.{aid}",)),
             ("gold_sparkle", "✨  Goldener Glanz"),
         ]
-        cur_worn = str(self.cfg.get("fun.worn", "")).strip()
-        for wid, wlabel in outfit_options:
-            self.worn_combo.addItem(wlabel, wid)
-        idx = self.worn_combo.findData(cur_worn)
-        self.worn_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self._outfit_options = outfit_options
+        self._fill_worn_combo(str(cur_char), str(self.cfg.get("fun.worn", "")).strip())
+        self.char_combo.currentIndexChanged.connect(lambda *_: (self._fill_worn_combo(
+            str(self.char_combo.currentData() or ""), str(self.worn_combo.currentData() or "")),
+            self._update_character_preview()))
         self.worn_combo.currentIndexChanged.connect(self._update_character_preview)
         form.addRow(i18n.tr("settings.worn_accessory"), self.worn_combo)
 
@@ -433,6 +437,21 @@ class SettingsDialog(QDialog):
         card_vis_lay.addLayout(form_vis)
         lay.addWidget(card_vis)
         lay.addStretch(1)
+
+    def _fill_worn_combo(self, char_id: str, current: str) -> None:
+        """Nur Zubehoer anbieten, das zur Figur passt; ein nicht erlaubtes getragenes Stueck faellt weg."""
+        from accessories import allowed_accessories
+        allowed = set(allowed_accessories(char_id))
+        keep = {"", "gold_sparkle"}
+        parts = {"cozy_set": {"knitted_cardigan", "cozy_scarf", "earmuffs"}}
+        self.worn_combo.blockSignals(True)
+        self.worn_combo.clear()
+        for wid, wlabel in self._outfit_options:
+            if wid in keep or wid in allowed or (wid in parts and parts[wid] <= allowed):
+                self.worn_combo.addItem(wlabel, wid)
+        idx = self.worn_combo.findData(current)
+        self.worn_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self.worn_combo.blockSignals(False)
 
     def _update_character_preview(self) -> None:
         cid = self.char_combo.currentData()

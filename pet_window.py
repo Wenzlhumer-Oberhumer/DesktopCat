@@ -302,6 +302,10 @@ class PetWindow(QWidget):
 
             self.character = char_id
             self.cfg.set("pet.character", char_id)
+            from accessories import ACCESSORY_NAMES, allowed_accessories
+            worn = str(self.cfg.get("fun.worn", "")).strip()
+            if worn in ACCESSORY_NAMES and worn not in allowed_accessories(char_id):
+                self.cfg.set("fun.worn", "")        # passt nicht zur neuen Figur
             self.cfg.save()
             self.character_changed.emit(char_id)
             self.react_happy()
