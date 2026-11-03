@@ -4,6 +4,7 @@
 eine niedliche Kawaii-Katze per QPainter (komplett prozedural animiert, keine Bilddateien noetig)."""
 from __future__ import annotations
 
+import datetime
 import math
 from copy import deepcopy
 from functools import partial
@@ -14,7 +15,12 @@ from typing import Optional
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import (
     QBrush, QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
-    QPixmap, QPolygonF, QRadialGradient,
+    QPixmap, QPolygonF, QRadialGradient, QTransform,
+)
+
+from accessories import (
+    ACCESSORY_NAMES, BACK_SLOT_PRIORITY, BODY_SLOT_PRIORITY, EYES_SLOT_PRIORITY, HEAD_SLOT_PRIORITY, HELD_SLOT_PRIORITY,
+    NECK_SLOT_PRIORITY, TAIL_SLOT_PRIORITY, allowed_accessories,
 )
 
 from paths import DATA_DIR
@@ -213,6 +219,9 @@ class Pose:
     push_power: float = 0.0
     t: float = 0.0
     accessories: tuple[str, ...] = ()
+    # Von den Zeichnern gemerkt (nur zum Platzieren der Accessoires): Kopf-/Schwanz-Rig der Figur
+    head_xform: Optional[QTransform] = None     # Ruhe-Weltkoordinaten -> aktueller Kopf (inkl. Koerper)
+    tail_path: Optional[QPainterPath] = None    # Schwanz-Mittellinie in Koerper-Koordinaten
 
 
 
@@ -229,6 +238,11 @@ class PoseContext:
     speaking: bool = False       # Mundbewegung beim Sprechen (v3.0.0 Lip-Sync)
     wave_angle: Optional[float] = None
     petting_glow: float = 0.0
+
+
+def _mark_head(p: QPainter, pose: Pose, ox: float = 0.0, oy: float = 0.0):
+    """Merkt die aktuelle Kopf-Transformation; (ox, oy) = Kopfmitte im lokalen Kopf-Koordinatensystem (Ruhepose)."""
+    pose.head_xform = QTransform.fromTranslate(-ox, -oy) * p.transform()
 
 
 def _clamp(v, lo, hi):
@@ -638,6 +652,7 @@ def _draw_tail(p: QPainter, pose: Pose):
         path = QPainterPath(QPointF(58, 132))
         path.cubicTo(QPointF(24, 140), QPointF(6 - 8 * a, 104), QPointF(26 - 13 * a, 72 - 8 * abs(a)))
 
+    pose.tail_path = path
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(_pen(OUTLINE, 14.5))
     p.drawPath(path)
@@ -703,6 +718,7 @@ def _draw_head(p: QPainter, pose: Pose):
     p.translate(80 + pose.head_dx, 76 + pose.head_dy + 37)
     p.rotate(pose.head_rot)
     p.translate(0, -37)
+    _mark_head(p, pose, 80, 76)
 
     _draw_ear(p, -1, pose.ear_l)
     _draw_ear(p, +1, pose.ear_r)
@@ -1272,6 +1288,7 @@ def _draw_luna_head(p: QPainter, pose: Pose):
     p.translate(80 + pose.head_dx, 76 + pose.head_dy + 37)
     p.rotate(pose.head_rot)
     p.translate(0, -37)
+    _mark_head(p, pose, 80, 76)
 
     # Ohren
     for sign, rot in ((-1, pose.ear_l), (1, pose.ear_r)):
@@ -1399,6 +1416,7 @@ def draw_cat_luna(p: QPainter, pose: Pose):
         a = pose.tail
         path = QPainterPath(QPointF(58, 132))
         path.cubicTo(QPointF(24, 140), QPointF(6 - 8 * a, 104), QPointF(26 - 13 * a, 72 - 8 * abs(a)))
+        pose.tail_path = path
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(_pen(LUNA_OUTLINE, 14.5))
         p.drawPath(path)
@@ -1485,6 +1503,7 @@ def _draw_shiba_head(p: QPainter, pose: Pose):
     p.translate(80 + pose.head_dx, 76 + pose.head_dy + 37)
     p.rotate(pose.head_rot)
     p.translate(0, -37)
+    _mark_head(p, pose, 80, 76)
 
     # Aufrechte Shiba-Dreiecksohren mit Plüsch
     for sign, rot in ((-1, pose.ear_l), (1, pose.ear_r)):
@@ -1664,6 +1683,7 @@ def _draw_balu_head(p: QPainter, pose: Pose):
     p.translate(80 + pose.head_dx, 76 + pose.head_dy + 37)
     p.rotate(pose.head_rot)
     p.translate(0, -37)
+    _mark_head(p, pose, 80, 76)
 
     # Kopfrundung
     grad = QRadialGradient(QPointF(-12, -20), 72)
@@ -1744,6 +1764,7 @@ def draw_dog_balu(p: QPainter, pose: Pose):
     wag = math.sin(pose.t * 16) * 0.9 if pose.tail == 0 else pose.tail
     tail_path = QPainterPath(QPointF(56, 134))
     tail_path.cubicTo(QPointF(26, 142), QPointF(12 - 10 * wag, 108), QPointF(20 - 14 * wag, 84))
+    pose.tail_path = tail_path
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(_pen(BALU_OUTLINE, 14.0))
     p.drawPath(tail_path)
@@ -1822,6 +1843,7 @@ def _draw_drago_head(p: QPainter, pose: Pose):
     p.translate(80 + pose.head_dx, 76 + pose.head_dy + 37)
     p.rotate(pose.head_rot)
     p.translate(0, -37)
+    _mark_head(p, pose, 80, 76)
 
     # Goldene Drachenhoerner
     for sign in (-1, 1):
@@ -1920,6 +1942,7 @@ def draw_fantasy_drago(p: QPainter, pose: Pose):
     a = pose.tail
     tail = QPainterPath(QPointF(58, 132))
     tail.cubicTo(QPointF(24, 140), QPointF(6 - 8 * a, 104), QPointF(24 - 13 * a, 76))
+    pose.tail_path = tail
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(_pen(DRAGO_OUTLINE, 14.5))
     p.drawPath(tail)
@@ -1988,6 +2011,7 @@ def _draw_byte_head(p: QPainter, pose: Pose):
     p.translate(80 + pose.head_dx, 76 + pose.head_dy + 37)
     p.rotate(pose.head_rot)
     p.translate(0, -37)
+    _mark_head(p, pose, 80, 76)
 
     # Roboter-Antenne
     p.setPen(_pen(BYTE_OUTLINE, 2.5))
@@ -2130,7 +2154,7 @@ def draw_fantasy_spooky(p: QPainter, pose: Pose):
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
     # Sanftes Schweben (Levitation)
-    float_y = math.sin(pose.t * 3.5) * 6.5
+    float_y = _spooky_float(pose)
     _draw_shadow(p, pose, hover_offset=float_y + 8, width=64.0)
 
     p.save()
@@ -2140,6 +2164,10 @@ def draw_fantasy_spooky(p: QPainter, pose: Pose):
     p.rotate(pose.rot * 0.7)
     p.scale(pose.sx, pose.sy)
     p.translate(-px, -py)
+    p.save()
+    p.translate(pose.head_dx, pose.head_dy)
+    _mark_head(p, pose)
+    p.restore()
 
     # Umkreisende Irrlichter (Spirit Wisp Orbs)
     for i, col in enumerate([QColor("#70A1FF"), QColor("#FF7675")]):
@@ -2257,6 +2285,7 @@ def _draw_axolotl_head(p: QPainter, pose: Pose):
     p.translate(80 + pose.head_dx, 76 + pose.head_dy + 37)
     p.rotate(pose.head_rot)
     p.translate(0, -37)
+    _mark_head(p, pose, 80, 76)
 
     # 3 wippende Federkiemen links und rechts
     for sign in (-1, 1):
@@ -2357,6 +2386,7 @@ def draw_fantasy_axolotl(p: QPainter, pose: Pose):
     wag = math.sin(pose.t * 14) * 0.8 if pose.tail == 0 else pose.tail
     fin = QPainterPath(QPointF(54, 132))
     fin.cubicTo(QPointF(24, 144), QPointF(10 - 12 * wag, 112), QPointF(18 - 16 * wag, 84))
+    pose.tail_path = QPainterPath(fin)
     fin.cubicTo(QPointF(32 - 10 * wag, 88), QPointF(42, 118), QPointF(58, 126))
     p.setPen(_pen(AXO_OUTLINE, 2.0))
     p.setBrush(AXO_FIN)
@@ -2445,6 +2475,7 @@ def _draw_pingu_head(p: QPainter, pose: Pose):
     p.translate(80 + pose.head_dx, 76 + pose.head_dy + 37)
     p.rotate(pose.head_rot)
     p.translate(0, -37)
+    _mark_head(p, pose, 80, 76)
 
     # Pinguinkopf Rundung
     grad = QRadialGradient(QPointF(-10, -20), 72)
@@ -2610,6 +2641,7 @@ def draw_animal_bunny(p: QPainter, pose: Pose, *, palette: tuple[str, str, str] 
     # Kopf
     p.save()
     p.translate(pose.head_dx, pose.head_dy)
+    _mark_head(p, pose)
     p.drawEllipse(QRectF(54, 52, 54, 48))
 
     # Schlappohren (schwingen dynamisch)
@@ -2684,6 +2716,7 @@ def draw_animal_fox(p: QPainter, pose: Pose, *, palette: tuple[str, str, str, st
     p.setBrush(FUR_ORANGE)
     tail_path = QPainterPath(QPointF(58, 124))
     tail_path.cubicTo(QPointF(20, 130), QPointF(15 + tail_wave, 80), QPointF(35 + tail_wave, 62))
+    pose.tail_path = QPainterPath(tail_path)
     tail_path.cubicTo(QPointF(52 + tail_wave, 70), QPointF(48, 110), QPointF(68, 126))
     tail_path.closeSubpath()
     p.drawPath(tail_path)
@@ -2708,6 +2741,7 @@ def draw_animal_fox(p: QPainter, pose: Pose, *, palette: tuple[str, str, str, st
     # Kopf
     p.save()
     p.translate(pose.head_dx, pose.head_dy)
+    _mark_head(p, pose)
     for ox, side in ((62, -1), (98, 1)):
         p.setPen(_pen(OUTLINE_FOX, 2.2))
         p.setBrush(DARK_FOX)
@@ -2784,6 +2818,7 @@ def draw_animal_panda(p: QPainter, pose: Pose):
     p.setBrush(RUST_RED)
     tail = QPainterPath(QPointF(58, 126))
     tail.cubicTo(QPointF(25, 134), QPointF(12 + sw, 94), QPointF(28 + sw, 78))
+    pose.tail_path = QPainterPath(tail)
     tail.cubicTo(QPointF(42 + sw, 84), QPointF(44, 114), QPointF(68, 128))
     tail.closeSubpath()
     p.drawPath(tail)
@@ -2802,6 +2837,7 @@ def draw_animal_panda(p: QPainter, pose: Pose):
 
     p.save()
     p.translate(pose.head_dx, pose.head_dy)
+    _mark_head(p, pose)
     for ox, side in ((60, -1), (100, 1)):
         p.setPen(_pen(OUTLINE_PANDA, 2.0))
         p.setBrush(DARK_PANDA)
@@ -2852,6 +2888,7 @@ def draw_animal_hamster(p: QPainter, pose: Pose):
     p.rotate(pose.rot)
     p.scale(pose.sx, pose.sy)
     p.translate(-px, -py)
+    _mark_head(p, pose)     # Kopf = Ball, keine eigene Kopfbewegung
 
     OUTLINE_HAM = QColor("#3E2723")
     GOLD_FUR = QColor("#FFA000")
@@ -2945,6 +2982,7 @@ def draw_animal_raccoon(p: QPainter, pose: Pose):
     p.setBrush(GRAY_FUR)
     tail = QPainterPath(QPointF(58, 126))
     tail.cubicTo(QPointF(24, 134), QPointF(14 + sw, 96), QPointF(30 + sw, 80))
+    pose.tail_path = QPainterPath(tail)
     tail.cubicTo(QPointF(44 + sw, 86), QPointF(46, 116), QPointF(68, 128))
     tail.closeSubpath()
     p.drawPath(tail)
@@ -2963,6 +3001,7 @@ def draw_animal_raccoon(p: QPainter, pose: Pose):
 
     p.save()
     p.translate(pose.head_dx, pose.head_dy)
+    _mark_head(p, pose)
     for ox in (60, 100):
         p.setPen(_pen(OUTLINE_RAC, 2.0))
         p.setBrush(GRAY_FUR)
@@ -3038,6 +3077,7 @@ def draw_animal_frog(p: QPainter, pose: Pose):
 
     p.save()
     p.translate(pose.head_dx, pose.head_dy)
+    _mark_head(p, pose)
     for ox in (62, 98):
         p.setPen(_pen(OUTLINE_FROG, 2.2))
         p.setBrush(GREEN_FROG)
@@ -3307,7 +3347,7 @@ CHARACTERS: dict[str, dict] = {
         "species": "Cyber-Bot",
         "emoji": "🤖",
         "desc": "Futuristischer Roboter mit animiertem LED-Visier & Antenne",
-        "anchors": {"head_top": (80.0, 40.0), "eyes": (80.0, 76.0), "eye_dx": 18.0, "neck": (80.0, 110.0), "paw_r": (98.0, 140.0)},
+        "anchors": {"head_top": (80.0, 40.0), "eyes": (80.0, 76.0), "eye_dx": 18.0, "neck": (80.0, 110.0), "paw_r": (98.0, 140.0), "back": (62.0, 126.0)},
         "drawer": draw_fantasy_byte,
         "sound": "Biep boop!",
         "pet_sounds": [
@@ -3354,7 +3394,7 @@ CHARACTERS: dict[str, dict] = {
         "species": "Geist-Slime",
         "emoji": "👻",
         "desc": "Magischer schwebender Geist mit umkreisenden Irrlichtern",
-        "anchors": {"head_top": (80.0, 44.0), "eyes": (80.0, 82.0), "eye_dx": 18.0, "neck": (80.0, 112.0), "paw_r": (110.0, 120.0)},
+        "anchors": {"head_top": (80.0, 58.0), "eyes": (80.0, 82.0), "eye_dx": 18.0, "neck": (80.0, 112.0), "paw_r": (110.0, 120.0)},
         "drawer": draw_fantasy_spooky,
         "sound": "Huuu~",
         "pet_sounds": [
@@ -3444,7 +3484,7 @@ CHARACTERS: dict[str, dict] = {
         "species": "Kaiser-Pinguin",
         "emoji": "🐧",
         "desc": "Putziger Pinguin mit rotem Kuschelschal, Watschelflossen & orangefarbenen Füßchen",
-        "anchors": {"head_top": (80.0, 42.0), "eyes": (80.0, 80.0), "eye_dx": 16.0, "neck": (80.0, 108.0), "paw_r": (106.0, 128.0)},
+        "anchors": {"head_top": (80.0, 42.0), "eyes": (80.0, 80.0), "eye_dx": 16.0, "neck": (80.0, 108.0), "paw_r": (106.0, 128.0), "glass_s": 0.8, "back": (50.0, 118.0)},
         "drawer": draw_animal_penguin,
         "sound": "Noot noot!",
         "pet_sounds": [
@@ -3489,7 +3529,7 @@ CHARACTERS: dict[str, dict] = {
         "species": "Schlappohr-Häschen",
         "emoji": "🐰",
         "desc": "Schneeweißes Flausch-Häschen mit wippenden Schlappohren, rosa Näschen und Knusper-Möhrchen",
-        "anchors": {"head_top": (80.0, 48.0), "eyes": (80.0, 74.0), "eye_dx": 17.0, "neck": (80.0, 100.0), "paw_r": (96.0, 138.0)},
+        "anchors": {"head_top": (80.0, 56.0), "eyes": (80.0, 73.0), "eye_dx": 11.0, "neck": (80.0, 100.0), "paw_r": (96.0, 140.0), "hat_s": 0.85, "glass_s": 0.65, "neck_w": 18.0, "back": (52.0, 124.0), "muff_dx": 24.0, "muff_y": 74.0, "crown_w": 17.0, "wing_dx": 18.0},
         "drawer": draw_animal_bunny,
         "sound": "Mümmel~ 🥕",
         "pet_sounds": [
@@ -3533,7 +3573,7 @@ CHARACTERS: dict[str, dict] = {
         "species": "Rotfuchs",
         "emoji": "🦊",
         "desc": "Eleganter Rotfuchs mit buschigem Schweif mit weißer Spitze, spitzen Ohren und Bernsteinaugen",
-        "anchors": {"head_top": (80.0, 46.0), "eyes": (80.0, 76.0), "eye_dx": 18.0, "neck": (80.0, 104.0), "paw_r": (96.0, 140.0)},
+        "anchors": {"head_top": (80.0, 56.0), "eyes": (80.0, 72.0), "eye_dx": 13.0, "neck": (80.0, 100.0), "paw_r": (96.0, 142.0), "hat_s": 0.9, "glass_s": 0.75, "neck_w": 18.0, "back": (54.0, 122.0), "muff_dx": 24.0, "muff_y": 76.0, "tail_bow_at": 0.8, "wing_dx": 18.0},
         "drawer": draw_animal_fox,
         "sound": "Yap! 🐾",
         "pet_sounds": [
@@ -3577,7 +3617,7 @@ CHARACTERS: dict[str, dict] = {
         "species": "Kleiner Roter Panda",
         "emoji": "🐼",
         "desc": "Kuscheliger Roter Panda mit Kringelschwanz, weißen Bäckchen und runden Bärenöhrchen",
-        "anchors": {"head_top": (80.0, 48.0), "eyes": (80.0, 78.0), "eye_dx": 18.0, "neck": (80.0, 106.0), "paw_r": (96.0, 140.0)},
+        "anchors": {"head_top": (80.0, 56.0), "eyes": (80.0, 73.0), "eye_dx": 12.0, "neck": (80.0, 100.0), "paw_r": (96.0, 142.0), "hat_s": 0.9, "glass_s": 0.75, "neck_w": 18.0, "back": (54.0, 122.0), "muff_dx": 27.0, "muff_y": 74.0, "tail_bow_at": 0.8, "wing_dx": 18.0},
         "drawer": draw_animal_panda,
         "sound": "Squeak! ✨",
         "pet_sounds": [
@@ -3620,7 +3660,7 @@ CHARACTERS: dict[str, dict] = {
         "species": "Goldhamster",
         "emoji": "🐹",
         "desc": "Pausbäckiger, kugelrunder Goldhamster mit winzigen Pfötchen und Knusper-Sonnenblumenkern",
-        "anchors": {"head_top": (80.0, 52.0), "eyes": (80.0, 78.0), "eye_dx": 19.0, "neck": (80.0, 102.0), "paw_r": (96.0, 136.0)},
+        "anchors": {"head_top": (80.0, 74.0), "eyes": (80.0, 78.0), "eye_dx": 12.0, "neck": (80.0, 102.0), "paw_r": (96.0, 142.0), "hat_s": 0.85, "glass_s": 0.75, "neck_w": 24.0, "back": (46.0, 118.0), "muff_dx": 26.0, "muff_y": 72.0, "crown_w": 16.0, "wing_dx": 26.0, "wing_dy": 0.0},
         "drawer": draw_animal_hamster,
         "sound": "Knusper~ 🌻",
         "pet_sounds": [
@@ -3663,7 +3703,7 @@ CHARACTERS: dict[str, dict] = {
         "species": "Kleiner Waschbär",
         "emoji": "🦝",
         "desc": "Cleverer kleiner Waschbär mit schwarzer Bandit-Maske, gestreiftem Schwanz und geschickten Pfötchen",
-        "anchors": {"head_top": (80.0, 48.0), "eyes": (80.0, 76.0), "eye_dx": 18.0, "neck": (80.0, 104.0), "paw_r": (96.0, 140.0)},
+        "anchors": {"head_top": (80.0, 56.0), "eyes": (80.0, 74.0), "eye_dx": 12.0, "neck": (80.0, 100.0), "paw_r": (96.0, 142.0), "hat_s": 0.9, "glass_s": 0.75, "neck_w": 18.0, "back": (54.0, 122.0), "muff_dx": 27.0, "muff_y": 74.0, "tail_bow_at": 0.8, "wing_dx": 18.0},
         "drawer": draw_animal_raccoon,
         "sound": "Chitter! 🦝",
         "pet_sounds": [
@@ -3706,7 +3746,7 @@ CHARACTERS: dict[str, dict] = {
         "species": "Laubfrosch",
         "emoji": "🐸",
         "desc": "Smaragdgrüner Laubfrosch mit goldenen Kulleraugen, Saugnapf-Zehen und tiefer Zen-Gelassenheit",
-        "anchors": {"head_top": (80.0, 50.0), "eyes": (80.0, 68.0), "eye_dx": 22.0, "neck": (80.0, 102.0), "paw_r": (96.0, 138.0)},
+        "anchors": {"head_top": (80.0, 53.0), "eyes": (80.0, 56.0), "eye_dx": 18.0, "neck": (80.0, 102.0), "paw_r": (96.0, 138.0), "hat_s": 0.8, "glass_s": 0.85, "back": (52.0, 122.0)},
         "drawer": draw_animal_frog,
         "sound": "Ribbit~ 🍃",
         "pet_sounds": [
@@ -3804,32 +3844,28 @@ DEFAULT_ANCHORS = {
     "paw_r": (98.0, 140.0),
 }
 
-HEAD_SLOT_PRIORITY = (
-    "hacker_glasses",
-    "nightcap",
-    "earmuffs",
-    "party_hat",
-    "sunglasses",
-    "beanie",
-    "pumpkin_hat",
-    "santa_hat",
-    "new_year",
-    "crown",
-)
+def _spooky_float(pose: Pose) -> float:
+    """Schwebehoehe des Geistes (Koerper UND Accessoires folgen ihr)."""
+    return math.sin(pose.t * 3.5) * 6.5
 
-BODY_SLOT_PRIORITY = ("knitted_cardigan",)
 
-NECK_SLOT_PRIORITY = (
-    "cozy_scarf",
-    "scarf",
-    "bandana",
-    "bow",
-)
+def _flipped(p: QPainter) -> bool:
+    """True, wenn die Figur gerade gespiegelt gezeichnet wird (schaut nach links)."""
+    return p.worldTransform().determinant() < 0
 
-HAND_SLOT_PRIORITY = (
-    "fan",
-    "umbrella",
-)
+
+def _draw_text_upright(p: QPainter, rect: QRectF, text: str, flags=Qt.AlignmentFlag.AlignCenter):
+    """Text, der auch in der gespiegelten Figur lesbar bleibt (Glyphen werden zurueckgespiegelt)."""
+    if not _flipped(p):
+        p.drawText(rect, flags, text)
+        return
+    c = rect.center()
+    p.save()
+    p.translate(c.x(), c.y())
+    p.scale(-1, 1)
+    p.translate(-c.x(), -c.y())
+    p.drawText(rect, flags, text)
+    p.restore()
 
 
 def _draw_acc_cloud(p: QPainter, pose: Pose, char_id: str = "cat_mochi", layer: str = "all"):
@@ -3915,7 +3951,8 @@ def _draw_acc_hacker_glasses(p: QPainter, pose: Pose, anchors: dict):
     dx = anchors.get("eye_dx", 19.0)
     t = getattr(pose, "t", 0.0)
 
-    gw, gh = 24.0, 14.0
+    gs = anchors.get("glass_s", 1.0)
+    gw, gh = 24.0 * gs, 14.0 * gs
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
@@ -3945,8 +3982,8 @@ def _draw_acc_hacker_glasses(p: QPainter, pose: Pose, anchors: dict):
     # Steg & Bügel
     p.setPen(_pen(QColor("#0D1A10"), 2.2))
     p.drawLine(QPointF(ex - dx + gw / 2, ey - 2), QPointF(ex + dx - gw / 2, ey - 2))
-    p.drawLine(QPointF(ex - dx - gw / 2, ey - 2), QPointF(ex - dx - gw / 2 - 12, ey - 5))
-    p.drawLine(QPointF(ex + dx + gw / 2, ey - 2), QPointF(ex + dx + gw / 2 + 12, ey - 5))
+    p.drawLine(QPointF(ex - dx - gw / 2, ey - 2), QPointF(ex - dx - gw / 2 - 12 * gs, ey - 5))
+    p.drawLine(QPointF(ex + dx + gw / 2, ey - 2), QPointF(ex + dx + gw / 2 + 12 * gs, ey - 5))
 
     # Schwebende Code-Partikel (</> und 01)
     f = QFont("Segoe UI", 8, QFont.Weight.Bold)
@@ -3958,7 +3995,7 @@ def _draw_acc_hacker_glasses(p: QPainter, pose: Pose, anchors: dict):
         py = ey - 10 - age * 30
         alpha = int(240 * math.sin(math.pi * age))
         p.setPen(QColor(57, 255, 20, alpha))
-        p.drawText(QPointF(px - 8, py), sym)
+        _draw_text_upright(p, QRectF(px - 16, py - 11, 32, 14), sym)
 
     p.restore()
 
@@ -3967,7 +4004,8 @@ def _draw_acc_sunglasses(p: QPainter, pose: Pose, anchors: dict):
     """Coole schwarze Sonnenbrille mit Goldsteg."""
     ex, ey = anchors.get("eyes", (80.0, 80.0))
     dx = anchors.get("eye_dx", 19.0)
-    gw, gh = 26.0, 17.0
+    gs = anchors.get("glass_s", 1.0)
+    gw, gh = 26.0 * gs, 17.0 * gs
 
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -3994,8 +4032,8 @@ def _draw_acc_sunglasses(p: QPainter, pose: Pose, anchors: dict):
     # Goldsteg & Bügel
     p.setPen(_pen(QColor("#FFD24D"), 2.4))
     p.drawLine(QPointF(ex - dx + gw / 2, ey - gh / 2 + 2), QPointF(ex + dx - gw / 2, ey - gh / 2 + 2))
-    p.drawLine(QPointF(ex - dx - gw / 2, ey - gh / 2 + 2), QPointF(ex - dx - gw / 2 - 12, ey - gh / 2 - 1))
-    p.drawLine(QPointF(ex + dx + gw / 2, ey - gh / 2 + 2), QPointF(ex + dx + gw / 2 + 12, ey - gh / 2 - 1))
+    p.drawLine(QPointF(ex - dx - gw / 2, ey - gh / 2 + 2), QPointF(ex - dx - gw / 2 - 12 * gs, ey - gh / 2 - 1))
+    p.drawLine(QPointF(ex + dx + gw / 2, ey - gh / 2 + 2), QPointF(ex + dx + gw / 2 + 12 * gs, ey - gh / 2 - 1))
     p.restore()
 
 
@@ -4010,11 +4048,13 @@ def _draw_acc_new_year(p: QPainter, pose: Pose, anchors: dict):
     f = QFont("Segoe UI", 11, QFont.Weight.Black)
     p.setFont(f)
 
-    # 2026 Brille in Gold
+    # Jahreszahl-Brille in Gold (aktuelles Jahr; gespiegelt: Hälften tauschen, damit sie lesbar bleibt)
+    year = str(datetime.date.today().year)
+    left, right = (year[2:], year[:2]) if _flipped(p) else (year[:2], year[2:])
     p.setPen(_pen(QColor("#9A6E00"), 2.0))
     p.setBrush(QColor("#FFD700"))
-    p.drawText(QRectF(ex - dx - 16, ey - 12, 32, 24), Qt.AlignmentFlag.AlignCenter, "20")
-    p.drawText(QRectF(ex + dx - 16, ey - 12, 32, 24), Qt.AlignmentFlag.AlignCenter, "26")
+    _draw_text_upright(p, QRectF(ex - dx - 16, ey - 12, 32, 24), left)
+    _draw_text_upright(p, QRectF(ex + dx - 16, ey - 12, 32, 24), right)
 
     # Steg
     p.setPen(_pen(QColor("#FFD700"), 3.0))
@@ -4324,7 +4364,7 @@ def _draw_acc_umbrella(p: QPainter, pose: Pose, anchors: dict):
     # J-Griff in der Pfote
     p.drawArc(QRectF(px - 3, py - 2, 6, 8), 0, 180 * 16)
     # Stock schräg nach oben
-    top_x, top_y = px + 6, py - 46
+    top_x, top_y = px + 15, py - 44
     p.drawLine(QPointF(px, py), QPointF(top_x, top_y))
     # Schirmspitze oben
     p.drawLine(QPointF(top_x, top_y), QPointF(top_x + 1, top_y - 6))
@@ -4455,113 +4495,345 @@ def _draw_acc_cozy_scarf(p: QPainter, pose: Pose, anchors: dict):
     p.drawLine(QPointF(x - 17, y - 1), QPointF(x + 17, y - 1))
 
 
+def _draw_acc_flower_crown(p: QPainter, pose: Pose, anchors: dict):
+    """Blumenkranz: Blattband ueber dem Kopf mit bunten Bluemchen."""
+    hx, hy = anchors.get("head_top", DEFAULT_ANCHORS["head_top"])
+    w = anchors.get("crown_w", 21.0)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    band = QPainterPath(QPointF(hx - w, hy + 9))
+    band.quadTo(QPointF(hx, hy - 10), QPointF(hx + w, hy + 9))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(_pen(QColor("#3F7D4E"), 5.6))
+    p.drawPath(band)
+    p.setPen(_pen(QColor("#74C77F"), 3.2))
+    p.drawPath(band)
+    cols = (QColor("#FF8FB1"), QColor("#FFFFFF"), QColor("#FFD93D"), QColor("#B79CFF"), QColor("#FF8FB1"))
+    for i, col in enumerate(cols):
+        pt = band.pointAtPercent(0.08 + i * 0.21)
+        p.setPen(_pen(QColor("#8A4B6B"), 1.0))
+        p.setBrush(col)
+        for k in range(5):
+            a = k * 2 * math.pi / 5 - math.pi / 2
+            p.drawEllipse(QPointF(pt.x() + math.cos(a) * 3.1, pt.y() + math.sin(a) * 3.1), 2.3, 2.3)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#FFB020") if i != 2 else QColor("#E67E22"))
+        p.drawEllipse(pt, 1.9, 1.9)
+
+
+def _draw_note(p: QPainter, x: float, y: float, col: QColor, s: float = 1.0):
+    """Kleine Achtelnote als Pfad (keine Schrift noetig, daher nie gespiegelt)."""
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(col)
+    p.drawEllipse(QPointF(x, y), 2.6 * s, 2.0 * s)
+    p.setPen(_pen(col, 1.4 * s))
+    p.drawLine(QPointF(x + 2.3 * s, y), QPointF(x + 2.3 * s, y - 8 * s))
+    p.drawLine(QPointF(x + 2.3 * s, y - 8 * s), QPointF(x + 6 * s, y - 5.5 * s))
+
+
+def _draw_acc_headphones(p: QPainter, pose: Pose, anchors: dict):
+    """Mini-Kopfhoerer mit Minzmuscheln und kleinen schwebenden Noten."""
+    ex, ey = anchors.get("eyes", DEFAULT_ANCHORS["eyes"])
+    top = anchors.get("head_top", DEFAULT_ANCHORS["head_top"])[1]
+    spread = anchors.get("muff_dx", anchors.get("eye_dx", 19.0) + 9.0)
+    cy = anchors.get("muff_y", ey - 2)
+    t = getattr(pose, "t", 0.0)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    band = QPainterPath(QPointF(ex - spread, cy - 2))
+    band.cubicTo(ex - spread - 2, top - 9, ex + spread + 2, top - 9, ex + spread, cy - 2)
+    p.setPen(_pen(QColor("#2F3A4A"), 5.2))
+    p.drawPath(band)
+    p.setPen(_pen(QColor("#5B6B82"), 2.4))
+    p.drawPath(band)
+    for side in (-1, 1):
+        r = QRectF(ex + side * spread - 5.5, cy - 9, 11, 17)
+        p.setPen(_pen(QColor("#2F3A4A"), 1.8))
+        p.setBrush(QColor("#7FE0C3"))
+        p.drawRoundedRect(r, 5, 5)
+        p.setBrush(QColor("#B6F2DF"))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(r.center(), 2.6, 4.2)
+    for i in range(2):
+        age = (t * 0.6 + i * 0.5) % 1.0
+        al = int(230 * math.sin(math.pi * age))
+        _draw_note(p, ex + (spread - 2 + age * 5) * (1 if i else -1) + math.sin(t * 3 + i) * 1.5,
+                   top - 4 - age * 12, QColor(255, 143, 177, al), 0.9)
+
+
+def _draw_acc_tail_bow(p: QPainter, pose: Pose, anchors: dict):
+    """Schleife am Schwanzende (pointAtPercent des Schwanzpfads)."""
+    path = pose.tail_path
+    if path is None:
+        return
+    pt = path.pointAtPercent(anchors.get("tail_bow_at", 0.88))
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.translate(pt)
+    p.scale(1.4, 1.4)
+    p.setPen(_pen(QColor("#9E2A5B"), 1.6))
+    p.setBrush(QColor("#FF6B8B"))
+    for s in (-1, 1):
+        loop = QPainterPath(QPointF(0, 0))
+        loop.cubicTo(QPointF(s * 9, -8), QPointF(s * 12, 5), QPointF(0, 0))
+        p.drawPath(loop)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#FF477E"))
+    p.drawEllipse(QPointF(0, 0), 2.6, 2.6)
+
+
+def _draw_acc_bell_collar(p: QPainter, pose: Pose, anchors: dict):
+    """Halsband mit Gloeckchen, das leicht hin und her schwingt."""
+    nx, ny = anchors.get("neck", DEFAULT_ANCHORS["neck"])
+    w = anchors.get("neck_w", 20.0)
+    t = getattr(pose, "t", 0.0)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    band = QPainterPath(QPointF(nx - w, ny - 7))
+    band.quadTo(QPointF(nx, ny + 12), QPointF(nx + w, ny - 7))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(_pen(QColor("#8E2740"), 6.4))
+    p.drawPath(band)
+    p.setPen(_pen(QColor("#E8546F"), 4.0))
+    p.drawPath(band)
+    p.save()
+    p.translate(nx, ny + 5.5)
+    p.rotate(math.sin(t * 6.0 + pose.bell * 4.0) * 9.0)
+    p.setPen(_pen(QColor("#A66F00"), 1.4))
+    p.setBrush(QColor("#FFD24D"))
+    p.drawEllipse(QPointF(0, 4.5), 5.4, 5.4)
+    p.setPen(_pen(QColor("#A66F00"), 1.2))
+    p.drawLine(QPointF(-4.5, 3.4), QPointF(4.5, 3.4))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#7A4E00"))
+    p.drawEllipse(QPointF(0, 7.4), 1.3, 1.3)
+    p.restore()
+
+
+def _draw_acc_mini_backpack_back(p: QPainter, pose: Pose, anchors: dict):
+    """Rucksack hinter dem Koerper (Figur schaut nach rechts, Rucksack steht links heraus)."""
+    bx, by = anchors.get("back", (50.0, 120.0))
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(_pen(QColor("#7A4A22"), 2.0))
+    p.setBrush(QColor("#E39A4E"))
+    p.drawRoundedRect(QRectF(bx - 17, by - 17, 24, 32), 8, 8)
+    p.setBrush(QColor("#F2B877"))
+    p.drawRoundedRect(QRectF(bx - 14, by - 3, 15, 13), 4, 4)
+    p.setPen(_pen(QColor("#7A4A22"), 1.6))
+    p.drawLine(QPointF(bx - 11, by + 1), QPointF(bx - 3, by + 1))
+
+
+def _draw_acc_mini_backpack(p: QPainter, pose: Pose, anchors: dict):
+    """Rucksackgurt ueber der Brust (der Sack selbst liegt hinten, siehe _draw_acc_mini_backpack_back)."""
+    nx, ny = anchors.get("neck", DEFAULT_ANCHORS["neck"])
+    bx, by = anchors.get("back", (50.0, 120.0))
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    strap = QPainterPath(QPointF(nx - 14, ny - 5))
+    strap.quadTo(QPointF(nx - 22, ny + 6), QPointF(bx + 3, by - 4))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(_pen(QColor("#7A4A22"), 5.0))
+    p.drawPath(strap)
+    p.setPen(_pen(QColor("#F2B877"), 2.6))
+    p.drawPath(strap)
+
+
+def _draw_acc_strawberry_hat(p: QPainter, pose: Pose, anchors: dict):
+    """Erdbeermuetze mit Kernchen und gruenem Blaettchen-Kranz."""
+    hx, hy = anchors.get("head_top", DEFAULT_ANCHORS["head_top"])
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    berry = QPainterPath(QPointF(hx - 16, hy + 3))
+    berry.cubicTo(QPointF(hx - 19, hy - 14), QPointF(hx - 8, hy - 22), QPointF(hx, hy - 22))
+    berry.cubicTo(QPointF(hx + 8, hy - 22), QPointF(hx + 19, hy - 14), QPointF(hx + 16, hy + 3))
+    berry.quadTo(QPointF(hx, hy + 8), QPointF(hx - 16, hy + 3))
+    p.setPen(_pen(QColor("#9C1C2E"), 2.2))
+    p.setBrush(QColor("#F0475B"))
+    p.drawPath(berry)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#FFE7A3"))
+    for sx, sy in ((-8, -6), (0, -12), (8, -6), (-4, 0), (5, 0), (-11, 0), (11, 0)):
+        p.drawEllipse(QPointF(hx + sx, hy + sy), 1.1, 1.6)
+    p.setPen(_pen(QColor("#2E7D45"), 1.6))
+    p.setBrush(QColor("#4FB86A"))
+    for ang in (-60, -25, 25, 60):
+        p.save()
+        p.translate(hx, hy - 21)
+        p.rotate(ang)
+        leaf = QPainterPath(QPointF(0, 0))
+        leaf.quadTo(QPointF(-4.5, -5.5), QPointF(0, -9))
+        leaf.quadTo(QPointF(4.5, -5.5), QPointF(0, 0))
+        p.drawPath(leaf)
+        p.restore()
+
+
+def _draw_acc_heart_glasses(p: QPainter, pose: Pose, anchors: dict):
+    """Rosa Herzbrille mit weissem Glanzpunkt."""
+    ex, ey = anchors.get("eyes", DEFAULT_ANCHORS["eyes"])
+    dx = anchors.get("eye_dx", 19.0)
+    gs = anchors.get("glass_s", 1.0)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(_pen(QColor("#B0305F"), 1.8))
+    p.setBrush(QColor("#FF6B94"))
+    for s in (-1, 1):
+        p.drawPath(_heart_path(ex + s * dx, ey - 1.5 * gs, 7.6 * gs))
+    p.setPen(_pen(QColor("#B0305F"), 2.0 * gs))
+    p.drawLine(QPointF(ex - dx + 8 * gs, ey - 3 * gs), QPointF(ex + dx - 8 * gs, ey - 3 * gs))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, 190))
+    for s in (-1, 1):
+        p.drawEllipse(QPointF(ex + s * dx - 4.2 * gs, ey - 6 * gs), 1.7 * gs, 1.3 * gs)
+
+
+def _draw_acc_bat_wings(p: QPainter, pose: Pose, anchors: dict):
+    """Fledermausfluegel hinter dem Koerper (Halloween), schlagen sanft."""
+    nx, ny = anchors.get("neck", DEFAULT_ANCHORS["neck"])
+    ny += anchors.get("wing_dy", 6.0)
+    spread = anchors.get("wing_dx", 22.0)
+    flap = math.sin(getattr(pose, "t", 0.0) * 5.0) * 7.0
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for s in (-1, 1):
+        p.save()
+        p.translate(nx + s * spread, ny)
+        p.rotate(s * flap)
+        w = QPainterPath(QPointF(0, 0))
+        w.cubicTo(QPointF(s * 10, -22), QPointF(s * 30, -34), QPointF(s * 44, -26))
+        w.quadTo(QPointF(s * 38, -17), QPointF(s * 41, -9))
+        w.quadTo(QPointF(s * 33, -12), QPointF(s * 30, -3))
+        w.quadTo(QPointF(s * 24, -9), QPointF(s * 18, 2))
+        w.quadTo(QPointF(s * 10, -2), QPointF(0, 6))
+        w.closeSubpath()
+        p.setPen(_pen(QColor("#2A1740"), 2.0))
+        p.setBrush(QColor("#5B3A8C"))
+        p.drawPath(w)
+        p.setPen(_pen(QColor("#2A1740"), 1.2))
+        p.drawLine(QPointF(0, 0), QPointF(s * 41, -26))
+        p.drawLine(QPointF(0, 0), QPointF(s * 30, -3))
+        p.restore()
+
+
+def _draw_acc_teacup(p: QPainter, pose: Pose, anchors: dict):
+    """Teetasse mit Untertasse in der Pfote, Daempfchen steigen auf."""
+    px, py = anchors.get("paw_r", DEFAULT_ANCHORS["paw_r"])
+    py -= pose.paw_r
+    t = getattr(pose, "t", 0.0)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(_pen(QColor("#5B7BA3"), 1.8))
+    p.setBrush(QColor("#FFFFFF"))
+    p.drawEllipse(QRectF(px - 12, py - 3, 24, 7))                 # Untertasse
+    cup = QPainterPath(QPointF(px - 8, py - 15))
+    cup.lineTo(QPointF(px + 8, py - 15))
+    cup.quadTo(QPointF(px + 8, py - 1), QPointF(px, py - 1))
+    cup.quadTo(QPointF(px - 8, py - 1), QPointF(px - 8, py - 15))
+    p.drawPath(cup)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawArc(QRectF(px + 5, py - 13, 8, 8), -80 * 16, 170 * 16)  # Henkel
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#9DC3E6"))
+    p.drawRect(QRectF(px - 7.4, py - 10, 14.8, 2.4))
+    p.setBrush(QColor("#C98B5B"))
+    p.drawEllipse(QRectF(px - 7.5, py - 16.5, 15, 3.4))           # Tee
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    for i in range(2):
+        age = (t * 0.9 + i * 0.5) % 1.0
+        p.setPen(_pen(QColor(255, 255, 255, int(200 * math.sin(math.pi * age))), 1.6))
+        sx = px - 3 + i * 6 + math.sin(t * 3 + i * 2) * 1.5
+        sy = py - 19 - age * 12
+        steam = QPainterPath(QPointF(sx, sy + 5))
+        steam.quadTo(QPointF(sx + 3, sy + 2.5), QPointF(sx, sy))
+        p.drawPath(steam)
+
+
+def _draw_acc_wizard_hat(p: QPainter, pose: Pose, anchors: dict):
+    """Zauberhut mit krummer Spitze, Sternen und Krempe."""
+    hx, hy = anchors.get("head_top", DEFAULT_ANCHORS["head_top"])
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    cone = QPainterPath(QPointF(hx - 14, hy + 1))
+    cone.cubicTo(QPointF(hx - 10, hy - 14), QPointF(hx - 4, hy - 26), QPointF(hx + 10, hy - 38))
+    cone.cubicTo(QPointF(hx + 14, hy - 25), QPointF(hx + 13, hy - 12), QPointF(hx + 14, hy + 1))
+    cone.closeSubpath()
+    p.setPen(_pen(QColor("#241A5E"), 2.2))
+    p.setBrush(QColor("#4B3FB5"))
+    p.drawPath(cone)
+    p.setBrush(QColor("#FFD93D"))
+    p.setPen(_pen(QColor("#B58900"), 1.0))
+    p.drawPath(_star_path(hx - 1, hy - 14, 3.8))
+    p.drawPath(_star_path(hx + 6, hy - 24, 2.6))
+    p.setPen(_pen(QColor("#241A5E"), 2.2))
+    p.setBrush(QColor("#3A2F96"))
+    p.drawEllipse(QRectF(hx - 21, hy - 3, 42, 8))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#FFD93D"))
+    p.drawRect(QRectF(hx - 13, hy - 4, 26, 3))
+
+
+_ACC_DRAW = {n: globals()[f"_draw_acc_{n}"] for n in (*ACCESSORY_NAMES, "mini_backpack_back") if n != "cloud"}
+
+
+def _body_xform(pose: Pose, char_id: str) -> QTransform:
+    """Koerper-Transformation wie in den Zeichnern (Spooky: Schweben + halbe Drehung)."""
+    t = QTransform()
+    spooky = char_id == "fantasy_spooky"
+    t.translate(pose.dx, pose.dy + (_spooky_float(pose) if spooky else 0.0))
+    t.translate(*pose.pivot)
+    t.rotate(pose.rot * (0.7 if spooky else 1.0))
+    t.scale(pose.sx, pose.sy)
+    t.translate(-pose.pivot[0], -pose.pivot[1])
+    return t
+
+
+def _draw_in(p: QPainter, xf: QTransform, absolute: bool, name: str, pose: Pose, anchors: dict, scale_at=None):
+    """Zeichnet ein Accessoire im Rahmen xf (absolute = schon inkl. Painter-Transform), optional um einen Punkt skaliert."""
+    p.save()
+    p.setTransform(xf, not absolute)
+    if scale_at is not None:
+        (sx, sy), k = scale_at
+        p.translate(sx, sy)
+        p.scale(k, k)
+        p.translate(-sx, -sy)
+    _ACC_DRAW[name](p, pose, anchors)
+    p.restore()
+
+
 def draw_accessories(p: QPainter, pose: Pose, char_id: str = "cat_mochi", layer: str = "over"):
-    """Zeichnet Zubehör für die Figur."""
-    accs = set(getattr(pose, "accessories", ()))
+    """Zeichnet Zubehoer in festen Slots (back, hat, eyes, body, neck, tail, held); Unpassendes wird ignoriert."""
+    accs = set(getattr(pose, "accessories", ())) & set(allowed_accessories(char_id))
     if not accs:
         return
-
     info = get_character_info(char_id)
     anchors = info.get("anchors", DEFAULT_ANCHORS)
+    body = _body_xform(pose, char_id)
 
     if layer in ("under", "all"):
         if "cloud" in accs:
             _draw_acc_cloud(p, pose, char_id, layer="under")
+        back = _pick(accs, BACK_SLOT_PRIORITY)               # Fluegel/Rucksack liegen hinter dem Koerper
+        if back:
+            _draw_in(p, body, False, "mini_backpack_back" if back == "mini_backpack" else back, pose, anchors)
 
     if layer in ("over", "all"):
         if "cloud" in accs:
             _draw_acc_cloud(p, pose, char_id, layer="over")
-        # 1. Kopf-Slot filtern (höchste Priorität gewinnt)
-        active_head = None
-        for item in HEAD_SLOT_PRIORITY:
-            if item in accs:
-                active_head = item
-                break
+        if _pick(accs, BACK_SLOT_PRIORITY) == "mini_backpack":
+            _draw_in(p, body, False, "mini_backpack", pose, anchors)
+        # Kopf: eigene Kopf-Transformation der Figur (Fallback: Koerper)
+        head_abs = pose.head_xform is not None
+        head = pose.head_xform if head_abs else body
+        hat = _pick(accs, HEAD_SLOT_PRIORITY)
+        if hat:
+            _draw_in(p, head, head_abs, hat, pose, anchors,
+                     ((anchors.get("head_top", DEFAULT_ANCHORS["head_top"])), anchors.get("hat_s", 1.0)))
+        eyes = _pick(accs, EYES_SLOT_PRIORITY)
+        if eyes:
+            _draw_in(p, head, head_abs, eyes, pose, anchors)
+        for slot in (BODY_SLOT_PRIORITY, NECK_SLOT_PRIORITY):
+            name = _pick(accs, slot)
+            if name:
+                _draw_in(p, body, False, name, pose, anchors)
+        if pose.tail_path is not None and _pick(accs, TAIL_SLOT_PRIORITY):
+            _draw_in(p, body, False, "tail_bow", pose, anchors)
+        held = _pick(accs, HELD_SLOT_PRIORITY)
+        if held:
+            _draw_in(p, body, False, held, pose, anchors)
 
-        # 2. Hals-Slot filtern
-        active_neck = None
-        for item in NECK_SLOT_PRIORITY:
-            if item in accs:
-                active_neck = item
-                break
 
-        # 3. Pfoten-Slot filtern
-        active_hand = None
-        for item in HAND_SLOT_PRIORITY:
-            if item in accs:
-                active_hand = item
-                break
-
-        active_body = next((item for item in BODY_SLOT_PRIORITY if item in accs), None)
-
-        # A) Kopf-Accessoires zeichnen mit Kopf-Transformation
-        if active_head:
-            p.save()
-            p.translate(pose.dx, pose.dy)
-            px, py = pose.pivot
-            p.translate(px, py)
-            p.rotate(pose.rot)
-            p.scale(pose.sx, pose.sy)
-            p.translate(-px, -py)
-
-            if char_id == "fantasy_spooky":
-                p.translate(pose.head_dx, pose.head_dy)
-            else:
-                p.translate(80.0 + pose.head_dx, 76.0 + pose.head_dy + 37.0)
-                p.rotate(pose.head_rot)
-                p.translate(-80.0, -113.0)
-
-            if active_head == "hacker_glasses":
-                _draw_acc_hacker_glasses(p, pose, anchors)
-            elif active_head == "earmuffs":
-                _draw_acc_earmuffs(p, pose, anchors)
-            elif active_head == "sunglasses":
-                _draw_acc_sunglasses(p, pose, anchors)
-            elif active_head == "new_year":
-                _draw_acc_new_year(p, pose, anchors)
-            elif active_head == "party_hat":
-                _draw_acc_party_hat(p, pose, anchors)
-            elif active_head == "nightcap":
-                _draw_acc_nightcap(p, pose, anchors)
-            elif active_head == "pumpkin_hat":
-                _draw_acc_pumpkin_hat(p, pose, anchors)
-            elif active_head == "santa_hat":
-                _draw_acc_santa_hat(p, pose, anchors)
-            elif active_head == "beanie":
-                _draw_acc_beanie(p, pose, anchors)
-            elif active_head == "crown":
-                _draw_acc_crown(p, pose, anchors)
-
-            p.restore()
-
-        # B) Körper-/Hals-/Pfoten-Accessoires mit Körper-Transformation
-        if active_body or active_neck or active_hand:
-            p.save()
-            p.translate(pose.dx, pose.dy)
-            px, py = pose.pivot
-            p.translate(px, py)
-            p.rotate(pose.rot)
-            p.scale(pose.sx, pose.sy)
-            p.translate(-px, -py)
-
-            if active_body == "knitted_cardigan":
-                _draw_acc_knitted_cardigan(p, pose, anchors)
-
-            if active_neck == "cozy_scarf":
-                _draw_acc_cozy_scarf(p, pose, anchors)
-            elif active_neck == "scarf":
-                _draw_acc_scarf(p, pose, anchors)
-            elif active_neck == "bandana":
-                _draw_acc_bandana(p, pose, anchors)
-            elif active_neck == "bow":
-                _draw_acc_bow(p, pose, anchors)
-
-            if active_hand == "umbrella":
-                _draw_acc_umbrella(p, pose, anchors)
-            elif active_hand == "fan":
-                _draw_acc_fan(p, pose, anchors)
-
-            p.restore()
+def _pick(accs: set, priority: tuple) -> Optional[str]:
+    return next((a for a in priority if a in accs), None)
 
 
 def get_character_info(char_id: str) -> dict:

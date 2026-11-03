@@ -2,7 +2,7 @@
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QImage, QPainter
 
-from accessories import ACCESSORY_NAMES
+from accessories import ACCESSORY_NAMES, allowed_accessories
 from pet_care import UNLOCK_TIERS, get_unlocked_characters
 from pet_sprites import CHARACTERS, STATE_KEYS, Pose, PoseContext, compute_pose, draw_character
 
@@ -47,6 +47,9 @@ def test_cozy_items_actually_render_for_every_character():
     for item in COZY_ITEMS:
         assert item in ACCESSORY_NAMES
         for char_id in CHARACTERS:
+            if item not in allowed_accessories(char_id):     # z. B. Roboter ohne Schal: wird ignoriert
+                assert _render(char_id) == _render(char_id, Pose(accessories=(item,))), (char_id, item)
+                continue
             assert _render(char_id) != _render(char_id, Pose(accessories=(item,))), (char_id, item)
 
 

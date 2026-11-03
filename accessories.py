@@ -25,21 +25,64 @@ ACCESSORY_NAMES: tuple[str, ...] = (
     "bandana",
     "fan",
     "knitted_cardigan",
-    "earmuffs",
     "cozy_scarf",
+    # v5: neue Accessoires
+    "flower_crown",
+    "headphones",
+    "tail_bow",
+    "bell_collar",
+    "mini_backpack",
+    "strawberry_hat",
+    "heart_glasses",
+    "bat_wings",
+    "teacup",
+    "wizard_hat",
 )
 
+# Slots: pro Slot gewinnt das erste getragene Accessoire. Gezeichnet wird in fester Reihenfolge
+# (back, body, neck, tail, held, eyes, hat), damit sich nichts gegenseitig uebermalt.
 HEAD_SLOT_PRIORITY: tuple[str, ...] = (
-    "hacker_glasses",
-    "nightcap",
-    "party_hat",
-    "sunglasses",
-    "beanie",
-    "pumpkin_hat",
-    "santa_hat",
-    "new_year",
-    "crown",
+    "nightcap", "earmuffs", "party_hat", "beanie", "pumpkin_hat", "santa_hat",
+    "crown", "wizard_hat", "strawberry_hat", "headphones", "flower_crown",
 )
+EYES_SLOT_PRIORITY: tuple[str, ...] = ("hacker_glasses", "sunglasses", "heart_glasses", "new_year")
+NECK_SLOT_PRIORITY: tuple[str, ...] = ("cozy_scarf", "scarf", "bandana", "bow", "bell_collar")
+BODY_SLOT_PRIORITY: tuple[str, ...] = ("knitted_cardigan",)
+BACK_SLOT_PRIORITY: tuple[str, ...] = ("bat_wings", "mini_backpack")
+HELD_SLOT_PRIORITY: tuple[str, ...] = ("fan", "umbrella", "teacup")
+TAIL_SLOT_PRIORITY: tuple[str, ...] = ("tail_bow",)
+
+_ALL_FIGURES: tuple[str, ...] = (
+    "cat_mochi", "cat_luna", "dog_shiba", "dog_balu", "fantasy_drago", "fantasy_byte", "fantasy_spooky",
+    "fantasy_axolotl", "animal_penguin", "animal_bunny", "animal_fox", "animal_panda", "animal_hamster",
+    "animal_raccoon", "animal_frog", "animal_arctic_fox", "animal_cocoa_bunny",
+)
+
+# Was eine Figur NICHT traegt (eigener Hut/Schal/Fluegel, kein Hals, kein Schwanz ...).
+_NO_TAIL = {"tail_bow"}   # Figuren ohne Schwanzpfad (Stummel, Kugel, Geist, Roboter ...)
+_DENY: dict[str, frozenset] = {
+    "dog_shiba": frozenset(_NO_TAIL | {"bandana", "bow", "bell_collar"}),     # trägt schon ein rotes Halstuch
+    "fantasy_drago": frozenset({"nightcap", "santa_hat", "wizard_hat", "beanie", "bat_wings"}),   # Hörner + eigene Flügel
+    "fantasy_byte": frozenset(_NO_TAIL | {"cozy_scarf", "scarf", "bell_collar", "knitted_cardigan"}),   # Hals = Gelenk
+    "fantasy_spooky": frozenset(_NO_TAIL | set(HEAD_SLOT_PRIORITY) | {"mini_backpack", "bell_collar"}),  # eigener Zauberhut
+    "fantasy_axolotl": frozenset({"bell_collar"}),                            # eigenes Halsband
+    "animal_penguin": frozenset(_NO_TAIL | set(NECK_SLOT_PRIORITY)),         # eigener Schal
+    "animal_frog": frozenset(_NO_TAIL | {"nightcap", "beanie", "santa_hat", "earmuffs", "headphones", "flower_crown"}),
+    "animal_bunny": frozenset(_NO_TAIL),
+    "animal_cocoa_bunny": frozenset(_NO_TAIL),
+    "animal_hamster": frozenset(_NO_TAIL),
+}
+
+# Kompatibilitaetsmatrix: Figur -> erlaubte Accessoires (alles andere wird ignoriert und nicht angeboten).
+ACC_ALLOW: dict[str, frozenset] = {
+    cid: frozenset(ACCESSORY_NAMES) - _DENY.get(cid, frozenset()) for cid in _ALL_FIGURES
+}
+
+
+def allowed_accessories(char_id: str) -> tuple[str, ...]:
+    """Erlaubte Accessoires der Figur in ACCESSORY_NAMES-Reihenfolge (unbekannte Figur -> Katze Kylie)."""
+    allow = ACC_ALLOW.get(char_id) or ACC_ALLOW["cat_mochi"]
+    return tuple(a for a in ACCESSORY_NAMES if a in allow)
 
 
 def seasonal_accessory(d: Union[datetime.date, datetime.datetime]) -> Optional[str]:
