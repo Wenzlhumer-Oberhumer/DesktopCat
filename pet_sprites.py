@@ -2211,7 +2211,7 @@ def draw_fantasy_spooky(p: QPainter, pose: Pose):
 
     # Kleiner Magierhut / Zauberhut schraeg auf dem Kopf
     p.save()
-    p.translate(88, 45)
+    p.translate(87, 55)       # sitzt auf dem Kopf (Koerper-Oberkante y~53), schwebt nicht
     p.rotate(18)
     hat = QPainterPath(QPointF(-16, 0))
     hat.lineTo(16, 0)
@@ -3746,7 +3746,7 @@ CHARACTERS: dict[str, dict] = {
         "species": "Laubfrosch",
         "emoji": "🐸",
         "desc": "Smaragdgrüner Laubfrosch mit goldenen Kulleraugen, Saugnapf-Zehen und tiefer Zen-Gelassenheit",
-        "anchors": {"head_top": (80.0, 53.0), "eyes": (80.0, 56.0), "eye_dx": 18.0, "neck": (80.0, 102.0), "paw_r": (96.0, 138.0), "hat_s": 0.8, "glass_s": 0.85, "back": (52.0, 122.0)},
+        "anchors": {"head_top": (80.0, 58.0), "eyes": (80.0, 56.0), "eye_dx": 18.0, "neck": (80.0, 102.0), "paw_r": (96.0, 138.0), "hat_s": 0.8, "glass_s": 0.85, "back": (52.0, 122.0)},
         "drawer": draw_animal_frog,
         "sound": "Ribbit~ 🍃",
         "pet_sounds": [
