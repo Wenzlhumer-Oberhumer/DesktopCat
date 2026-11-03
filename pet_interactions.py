@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 import random
 
 
@@ -19,6 +21,11 @@ class Interaction:
     choices: tuple[Choice, ...] = ()
     reply: str = ''
     remember: bool = True
+    kind: str = ''          # 'checkin' | 'recall' | '' (dann either/free nach choices)
+
+    @property
+    def type(self) -> str:
+        return self.kind or ('either' if self.choices else 'free')
 
 
 def interactions_for(language: str = 'de') -> tuple[Interaction, ...]:
@@ -84,13 +91,169 @@ def interactions_for(language: str = 'de') -> tuple[Interaction, ...]:
         Interaction('pet_rest', t('Wollen wir eine Kuschelpause machen oder ein bisschen feiern?', 'Shall we have a cozy rest or a little celebration?'), (
             Choice(t('Kuschelpause', 'Cozy rest'), t('Dann rolle ich mich gemütlich ein. Du darfst auch kurz durchatmen.', 'Then I will curl up. You can take a little breather too.'), 'sleep'),
             Choice(t('Ein bisschen feiern', 'Celebrate a little'), t('Ein kleiner Konfettimoment für uns beide!', 'A tiny confetti moment for both of us!'), 'celebrate')), remember=False),
+
+        # -- Weitere Entweder-oder-Fragen --
+        Interaction('morning', t('Bist du eher Morgenmensch oder Nachteule?', 'Are you more of a morning person or a night owl?'), (
+            Choice(t('Morgenmensch', 'Morning person'), t('Dann begrüße ich die Sonne mit dir. Gähn, aber glücklich!', 'Then I will greet the sun with you. Yawn, but happy!')),
+            Choice(t('Nachteule', 'Night owl'), t('Ich halte die Pfoten warm, bis du fertig bist.', 'I will keep my paws warm until you are done.')))),
+        Interaction('light', t('Was ist gemütlicher: Kerzenschein oder eine kleine Lichterkette?', 'What is cozier: candlelight or tiny fairy lights?'), (
+            Choice(t('Kerzenschein', 'Candlelight'), t('Flackerndes Licht und ein Schnurr-Geräusch. Perfekt!', 'Flickering light and a purr. Perfect!')),
+            Choice(t('Lichterkette', 'Fairy lights'), t('Glitzerpünktchen im Fell, so mag ich das!', 'Sparkles on my fur, just how I like it!')))),
+        Interaction('winter', t('Winterfrage: Schneespaziergang oder Platz an der Heizung?', 'Winter question: snowy walk or a spot by the heater?'), (
+            Choice(t('Schneespaziergang', 'Snowy walk'), t('Knirsch, knirsch! Ich hüpfe in deine Fußstapfen.', 'Crunch, crunch! I will hop in your footprints.')),
+            Choice(t('An der Heizung', 'By the heater'), t('Der beste Platz der Welt. Rutsch mal, ich komme!', 'The best spot in the world. Scoot over, I am coming!')))),
+        Interaction('sweets', t('Kleine Naschfrage: Schokolade oder Gummibärchen?', 'Tiny snack question: chocolate or gummy bears?'), (
+            Choice(t('Schokolade', 'Chocolate'), t('Ich schnuppere nur und schwärme leise mit.', 'I will only sniff it and swoon quietly.')),
+            Choice(t('Gummibärchen', 'Gummy bears'), t('Bunt und quietschig! Das passt zu meiner Laune.', 'Colorful and squishy! That matches my mood.')))),
+        Interaction('colors', t('Welche Farben magst du lieber: sanfte Pastelltöne oder kräftige Farben?', 'Which colors do you like better: soft pastels or bold colors?'), (
+            Choice(t('Pastell', 'Pastel'), t('Zuckerwatte-Farben, wie in meinen Träumen.', 'Cotton-candy colors, like in my dreams.')),
+            Choice(t('Kräftig', 'Bold'), t('Mutig und bunt! Ich glänze mit.', 'Brave and bright! I will shine along.')))),
+        Interaction('hobby_pick', t('Was tust du lieber: etwas basteln oder draußen spazieren?', 'What do you prefer: crafting something or a walk outside?'), (
+            Choice(t('Basteln', 'Crafting'), t('Ich passe auf, dass kein Garn davonrollt. Pfote drauf!', 'I will make sure no yarn rolls away. Paw on it!')),
+            Choice(t('Spazieren', 'A walk'), t('Frische Luft und neue Gerüche. Ich schnuppere in Gedanken mit!', 'Fresh air and new smells. I will sniff along in spirit!')))),
+        Interaction('sounds', t('Welcher Klang beruhigt dich mehr: Regen oder knisterndes Kaminfeuer?', 'Which sound calms you more: rain or a crackling fireplace?'), (
+            Choice(t('Regen', 'Rain'), t('Pitsch, patsch… dazu ein Schläfchen. Wunderbar.', 'Pitter-patter… plus a nap. Wonderful.')),
+            Choice(t('Kaminfeuer', 'Fireplace'), t('Knister, knister. Ich liege schon auf dem Teppich!', 'Crackle, crackle. I am already on the rug!')))),
+        Interaction('planner', t('Bist du eher Listen-Fan oder spontan?', 'Are you more of a list lover or spontaneous?'), (
+            Choice(t('Listen-Fan', 'List lover'), t('Abhaken macht glücklich! Ich zähle die Pfötchen mit.', 'Checking things off is happy-making! I will count paws along.')),
+            Choice(t('Spontan', 'Spontaneous'), t('Dann ist jeder Tag eine kleine Überraschung!', 'Then every day is a little surprise!')))),
+
+        # -- Kennenlernen / Freitext --
+        Interaction('fav_food', t('Was isst du richtig gern? Verrate mir dein Lieblingsessen!', 'What do you really love to eat? Tell me your favorite food!'),
+                    reply=t('Mmh, das klingt lecker! Ich merke mir das mit der Nase.', 'Mmm, that sounds tasty! I will remember it with my nose.')),
+        Interaction('free_time', t('Was machst du in deiner Freizeit am liebsten?', 'What do you like to do in your free time most?'),
+                    reply=t('Spannend! So lerne ich dich Stück für Stück kennen.', 'How exciting! That is how I get to know you bit by bit.')),
+        Interaction('smile', t('Was bringt dich zuverlässig zum Lächeln?', 'What reliably makes you smile?'),
+                    reply=t('Das ist schön! Ich hoffe, ich zähle auch ein bisschen dazu.', 'That is lovely! I hope I count a little bit, too.')),
+        Interaction('wish', t('Hast du einen kleinen Wunsch für diese Woche?', 'Do you have a tiny wish for this week?'),
+                    reply=t('Ich drücke dir ganz fest die Pfoten dafür!', 'I am crossing my paws for you!')),
+        Interaction('fav_place', t('Wo bist du am allerliebsten, wenn du dich ausruhst?', 'Where do you like to be most when you rest?'),
+                    reply=t('Klingt nach einem Wohlfühlort. Danke fürs Teilen!', 'Sounds like a comfort spot. Thanks for sharing!')),
+
+        # -- Tages-Check-in (3 Emojis) --
+        Interaction('checkin_mood', t('Wie fühlst du dich gerade?', 'How are you feeling right now?'), (
+            Choice(t('😊 Gut', '😊 Good'), t('Das freut mich! Dann strahlen wir zusammen.', 'I am glad! Then we can glow together.')),
+            Choice(t('😐 Geht so', '😐 So-so'), t('Das ist okay. Ich bleibe einfach bei dir.', 'That is okay. I will just stay with you.')),
+            Choice(t('😴 Müde', '😴 Tired'), t('Dann gönn dir gleich eine kleine Pause, ja?', 'Then treat yourself to a little break soon, okay?'), 'sleep')),
+                    remember=False, kind='checkin'),
+        Interaction('checkin_day', t('Wie läuft dein Tag bisher?', 'How is your day going so far?'), (
+            Choice(t('🌞 Sonnig', '🌞 Sunny'), t('Wunderbar! Ich genieße deine gute Laune mit.', 'Wonderful! I am enjoying your good mood.')),
+            Choice(t('⛅ Wechselhaft', '⛅ Mixed'), t('Mal so, mal so. Ich halte dir die Pfoten.', 'Some of this, some of that. Paws crossed for you.')),
+            Choice(t('🌧️ Regnerisch', '🌧️ Rainy'), t('Komm, wir kuscheln den Regen weg.', 'Come on, let us cuddle the rain away.'))),
+                    remember=False, kind='checkin'),
+        Interaction('checkin_energy', t('Wie voll ist dein Energie-Akku?', 'How full is your energy battery?'), (
+            Choice(t('🔋 Voll', '🔋 Full'), t('Super! Dann los, ich feuere dich an.', 'Great! Go for it, I am cheering you on.'), 'dance'),
+            Choice(t('🪫 Halb', '🪫 Half'), t('Halb voll ist auch voll. Kleine Schritte!', 'Half full counts, too. Tiny steps!')),
+            Choice(t('😮‍💨 Fast leer', '😮‍💨 Almost empty'), t('Kurz durchatmen. Ich passe auf dich auf.', 'Breathe for a moment. I will watch over you.'), 'sleep')),
+                    remember=False, kind='checkin'),
+        Interaction('checkin_water', t('Hast du heute schon genug getrunken?', 'Have you had enough to drink today?'), (
+            Choice(t('💧 Ja!', '💧 Yes!'), t('Prima, brav gemacht!', 'Great, well done!')),
+            Choice(t('☕ Nur Kaffee', '☕ Only coffee'), t('Ein Schlückchen Wasser dazu wäre fein.', 'A sip of water on the side would be nice.')),
+            Choice(t('🙈 Oje, nein', '🙈 Oops, no'), t('Dann hol dir gleich ein Glas. Ich warte hier.', 'Then grab a glass now. I will wait here.'))),
+                    remember=False, kind='checkin'),
     )
 
 
-def choose_interaction(recent: list[str], language: str = 'de') -> Interaction:
+def recall_for(facts, language: str = 'de') -> Interaction | None:
+    """„Erinnerst du dich?“ aus einem gespeicherten Kennenlern-Fakt; None ohne passenden Fakt."""
+    def t(de, en):
+        return en if language == 'en' else de
+
+    usable = [f for f in facts or () if f.get('kind', 'fact') == 'fact' and not f.get('due_date')
+              and ' → ' in str(f.get('text', ''))]
+    if not usable:
+        return None
+    fact = random.choice(usable)
+    q, a = (part.strip()[:100] for part in str(fact['text']).split(' → ', 1))
+    question = (t('Ich erinnere mich: „{q}“ – du sagtest „{a}“. Stimmt das noch?',
+                  'I remember: “{q}” – you said “{a}”. Is that still true?'),
+                t('Ich habe mir gemerkt: {a}. (Auf „{q}“.) Ist das noch so?',
+                  'I made a note: {a}. (For “{q}”.) Is that still so?'))[int(fact.get('id', 0)) % 2]
+    return Interaction(f"recall{fact.get('id', 0)}", question.format(q=q, a=a), (
+        Choice(t('Ja, genau!', 'Yes, exactly!'), t('Yay, ich habe gut aufgepasst!', 'Yay, I paid good attention!')),
+        Choice(t('Hat sich geändert', 'It changed'), t('Danke, dass du mich auf dem Laufenden hältst!', 'Thanks for keeping me up to date!'))),
+        remember=False, kind='recall')
+
+
+def gem_id(text: str) -> str:
+    return 'gem' + hashlib.sha1(text.encode('utf-8')).hexdigest()[:8]
+
+
+def cached_interaction(entry: dict, language: str = 'de') -> Interaction:
+    """Gecachte (bereits validierte) Gemini-Frage als Interaction."""
+    def t(de, en):
+        return en if language == 'en' else de
+
+    reply = t('Schön, das merke ich mir! Danke fürs Verraten.', 'Lovely, I will remember that! Thanks for telling me.')
+    return Interaction(gem_id(entry['text']), entry['text'],
+                       tuple(Choice(o, reply) for o in entry.get('options') or ()), reply)
+
+
+def choose_interaction(recent: list[str], language: str = 'de', facts=(), cached=()) -> Interaction:
+    """Lokaler Pool als Basis; gecachte Gemini-Fragen und „Erinnerst du dich?“ werden untergemischt."""
+    skip = recent[-6:]
+    fresh = [c for c in (cached_interaction(e, language) for e in parse_batch(json.dumps(list(cached or ())))) if c.id not in skip]
+    if fresh and random.random() < 0.5:
+        return random.choice(fresh)
+    recall = recall_for(facts, language)
+    if recall and recall.id not in skip and random.random() < 0.15:
+        return recall
     items = interactions_for(language)
-    available = [item for item in items if item.id not in recent[-6:]]
-    return random.choice(available or items)
+    return random.choice([item for item in items if item.id not in skip] or items)
+
+
+def build_batch_prompt(info: dict, user: str, facts: list[str], language: str = 'de') -> str:
+    lang = 'English' if language == 'en' else 'Deutsch'
+    known = ' | '.join(facts[:5]) or '-'
+    return (f"Du bist {info.get('name', 'Kylie')}, ein suesser Desktop-Begleiter von {user}. "
+            f"Bekannt ueber {user}: {known}\n"
+            f"Erfinde 5 neue, kurze, liebevolle Fragen ({lang}) an {user}. "
+            'Antworte NUR mit JSON: [{"type":"either","text":"...","options":["A","B"]},{"type":"free","text":"..."}]. '
+            '"either" hat genau 2 kurze Optionen, "free" keine. Text hoechstens 120 Zeichen, keine Links, nichts zum PC-Steuern.')
+
+
+def build_reaction_prompt(item: Interaction, answer: str, info: dict, user: str, facts: list[str]) -> str:
+    known = ' | '.join(facts[:5]) or '-'
+    return (f"Du bist {info.get('name', 'Kylie')} ({info.get('species', 'Katze')} {info.get('emoji', '')}). "
+            f"{info.get('ai_persona', '')} Typischer Laut: {info.get('sound', '')}. Bekannt ueber {user}: {known}\n"
+            f'Du hast gefragt: "{item.question}"\n{user} antwortet: "{answer}"\n'
+            'Reagiere in der Stimme deiner Figur in 1-2 kurzen Saetzen, hoechstens 1 Emoji, stelle keine neue Frage.')
+
+
+def parse_batch(text: str) -> list[dict]:
+    """Strikte Validierung der Gemini-Antwort; kaputtes JSON oder Unfug -> []."""
+    try:
+        raw = (text or '').strip()
+        if raw.startswith('```'):
+            raw = raw.strip('`').removeprefix('json').strip()
+        data = json.loads(raw)
+        if isinstance(data, dict):
+            data = data.get('questions')
+        if not isinstance(data, list):
+            return []
+    except (ValueError, TypeError):
+        return []
+    out, seen = [], set()
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        kind, q, opts = entry.get('type'), entry.get('text'), entry.get('options') or []
+        if kind not in ('either', 'free') or not isinstance(q, str) or not 8 <= len(q.strip()) <= 140:
+            continue
+        q = ' '.join(q.split())
+        if kind == 'either':
+            if (not isinstance(opts, list) or len(opts) != 2
+                    or not all(isinstance(o, str) and 1 <= len(o.strip()) <= 30 for o in opts)
+                    or opts[0].strip() == opts[1].strip()):
+                continue
+            opts = [o.strip() for o in opts]
+        elif opts:
+            continue
+        if q in seen:
+            continue
+        seen.add(q)
+        out.append({'type': kind, 'text': q, 'options': opts if kind == 'either' else []})
+    return out[:5]
 
 
 def reaction_for(item: Interaction, answer, character: str, name: str, language: str = 'de'):

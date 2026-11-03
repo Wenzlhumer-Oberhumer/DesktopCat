@@ -1088,6 +1088,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "de": "Gemini-Fehler {code}: {msg}",
         "en": "Gemini error {code}: {msg}",
     },
+    "gemini.daily_limit": {
+        "de": "Für heute habe ich genug geplaudert – morgen wieder! 🐾",
+        "en": "I have chatted enough for today – see you tomorrow! 🐾",
+    },
 
     # -- Tools -------------------------------------------------------------------------
     "tools.current_time": {

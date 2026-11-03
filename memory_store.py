@@ -47,6 +47,9 @@ PLAY_GAMES = frozenset(('ball', 'bubbles', 'yarn', 'bubble', 'cups', 'memory', '
 PLAY_BADGES = frozenset(('first_ball', 'spurnase', 'merkmeister', 'highfive', 'adventurer', 'playmates'))
 
 
+MAX_FACTS = 30
+
+
 class MemoryStore:
     """Thread-sicherer lokaler Speicher basierend auf SQLite."""
 
@@ -187,6 +190,9 @@ class MemoryStore:
                 "INSERT INTO facts(ts, text, due_date, kind) VALUES (?, ?, ?, ?)",
                 (now, clean, due_date, kind),
             )
+            # aelteste Fakten fallen raus (hoechstens MAX_FACTS)
+            db.execute("DELETE FROM facts WHERE id NOT IN (SELECT id FROM facts ORDER BY ts DESC, id DESC LIMIT ?)",
+                       (MAX_FACTS,))
             return int(cur.lastrowid or 0)
 
     def facts(self) -> list[dict]:

@@ -58,3 +58,23 @@ class ChatWorker(QThread):
         except Exception:
             pass
         self.answered.emit(offline_reply(info, user), False)
+
+
+class PromptWorker(QThread):
+    """Ein einzelner Gemini-Aufruf im Hintergrund; `answered(text, online)` kommt immer an (offline: '', False)."""
+
+    answered = pyqtSignal(str, bool)
+
+    def __init__(self, prompt: str, timeout_s: float = 30.0):
+        super().__init__()
+        self._prompt, self._timeout = prompt, timeout_s
+
+    def run(self) -> None:
+        try:
+            reply = gemini.ask(self._prompt, timeout_s=self._timeout).strip()
+            if reply:
+                self.answered.emit(reply, True)
+                return
+        except Exception:
+            pass
+        self.answered.emit('', False)

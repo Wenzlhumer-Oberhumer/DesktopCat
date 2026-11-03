@@ -162,3 +162,16 @@ def test_stats_get_and_set():
 
 
 
+
+
+def test_facts_are_capped_and_oldest_fall_out():
+    import tempfile
+    from pathlib import Path
+    from memory_store import MAX_FACTS, MemoryStore
+    with tempfile.TemporaryDirectory() as td:
+        store = MemoryStore(Path(td) / "memory.db")
+        for i in range(MAX_FACTS + 5):
+            store.add_fact(f"Fakt {i}")
+        texts = [f["text"] for f in store.facts()]
+        assert len(texts) == MAX_FACTS
+        assert texts[0] == f"Fakt {MAX_FACTS + 4}" and "Fakt 0" not in texts and "Fakt 4" not in texts
