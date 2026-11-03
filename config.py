@@ -63,8 +63,13 @@ DEFAULTS: dict[str, Any] = {
         "briefing": True,
         "bedtime": "23:00",
         "curious": True,
-        "interaction_frequency": "normal",
+        "interaction_frequency": "calm",
         "interaction_pause_until": 0,
+        "gemini_date": "",       # Tagesbudget fuer Gemini-Anfragen (siehe gemini.py)
+        "gemini_calls": 0,
+        "gemini_blocked": "",    # Datum der Tages-Sperre nach 429/403
+        "batch_date": "",        # Tag, an dem zuletzt eine Frage-Batch angefragt wurde
+        "question_cache": [],    # gecachte Gemini-Fragen [{type, text, options}]
     },
     "fun": {
         "weather_outfits": True,

@@ -23,7 +23,7 @@ def should_ask_curious(now: datetime.datetime, stats: dict, cfg: dict) -> bool:
 
     interval, daily_limit = {
         'calm': (5400, 4), 'normal': (2700, 12), 'often': (1200, 24),
-    }.get(daily_cfg.get('interaction_frequency', 'normal'), (2700, 12))
+    }.get(daily_cfg.get('interaction_frequency', 'calm'), (5400, 4))
 
     # Nachtruhe
     if now.hour >= 23 or now.hour < 7:

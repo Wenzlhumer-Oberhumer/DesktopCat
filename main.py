@@ -156,6 +156,11 @@ def _is_fullscreen_foreground() -> bool:
 
 
 
+def _ai_ready(cfg) -> bool:
+    """Gemini darf angefragt werden: aktiviert, Key vorhanden, Tagesbudget/-sperre frei."""
+    return bool(cfg.get('ai.enabled', True)) and gemini.budget_left() > 0 and gemini.has_key()
+
+
 class Buddy(QObject):
     """Verdrahtet alle Module miteinander."""
 
@@ -173,7 +178,10 @@ class Buddy(QObject):
         self.interaction_card = InteractionCard()
         self._active_interaction = None
         self._interaction_manual = False
-        self._interaction_ready_at = time.time() + 180
+        gemini.set_budget_config(cfg)       # Tagesbudget + Tages-Sperre liegen in der Config
+        # calm (Standard): erste Frage erst nach ~20 min, sonst nach 3 min
+        self._interaction_ready_at = time.time() + (1200 if cfg.get('daily.interaction_frequency', 'calm') == 'calm' else 180)
+        self._prompt_workers: list = []
         self._interaction_watchdog = QTimer(self)
         self._interaction_watchdog.timeout.connect(self._check_active_interaction)
         self._chat_worker: Optional[chat.ChatWorker] = None
@@ -711,7 +719,45 @@ class Buddy(QObject):
 
     # -- Neugier-Fragen & Schlafenszeit ------------------------------------------------
     def _on_curious_check(self) -> None:
+        self._maybe_fetch_batch()
         self._start_pet_interaction(manual=False)
+
+    def _recent_fact_texts(self) -> list[str]:
+        """Die 5 neuesten Fakten als Prompt-Kontext - nur bei aktivem „Merken“."""
+        if not self.cfg.get('privacy.remember', True):
+            return []
+        from memory_store import get_memory_store
+        return [f['text'] for f in get_memory_store().facts()[:5]]
+
+    def _start_prompt_worker(self, prompt: str, callback, timeout_s: float = 30.0) -> None:
+        worker = chat.PromptWorker(prompt, timeout_s)
+        worker.answered.connect(callback)
+        worker.finished.connect(lambda w=worker: (self._prompt_workers.remove(w) if w in self._prompt_workers else None, w.deleteLater()))
+        self._prompt_workers.append(worker)
+        worker.start()
+
+    def _maybe_fetch_batch(self) -> None:
+        """Hoechstens 1 Gemini-Anfrage pro Tag fuer ~5 neue Fragen auf Vorrat (Datum wird VOR der Anfrage gesetzt)."""
+        today = datetime.date.today().isoformat()
+        if (time.time() < self._interaction_ready_at or is_night(self.cfg) or not self.cfg.get('daily.curious', True)
+                or self.cfg.get('daily.batch_date', '') == today or not _ai_ready(self.cfg)):
+            return
+        self.cfg.set('daily.batch_date', today)
+        self.cfg.save()
+        try:
+            from pet_interactions import build_batch_prompt
+            prompt = build_batch_prompt(self.char_info(), self.user_name(), self._recent_fact_texts(), i18n.lang())
+        except Exception as exc:
+            print(f'[pet] Fragen-Batch nicht vorbereitet: {exc}')
+            return
+        self._start_prompt_worker(prompt, self._on_batch_answer, 40.0)
+
+    def _on_batch_answer(self, text: str, online: bool) -> None:
+        from pet_interactions import parse_batch
+        items = parse_batch(text) if online else []
+        if items:                               # kaputte Antwort -> ignorieren, lokaler Pool bleibt
+            self.cfg.set('daily.question_cache', items)
+            self.cfg.save()
 
     def start_pet_interaction(self) -> None:
         if self._focus_mode:
@@ -758,7 +804,13 @@ class Buddy(QObject):
                     recent = []
             except (ValueError, TypeError):
                 recent = []
-            item = choose_interaction(recent, i18n.lang())
+            cache = self.cfg.get('daily.question_cache', [])
+            item = choose_interaction(recent, i18n.lang(),
+                                      store.facts() if self.cfg.get('privacy.remember', True) else [], cache)
+            if item.id.startswith('gem'):       # gecachte Frage verbraucht
+                from pet_interactions import gem_id
+                self.cfg.set('daily.question_cache', [e for e in cache if gem_id(str(e.get('text', ''))) != item.id])
+                self.cfg.save()
             try:
                 count = int(stats['curious_count']) if stats['curious_date'] == now.date().isoformat() else 0
             except (ValueError, TypeError):
@@ -841,7 +893,15 @@ class Buddy(QObject):
         added, level_up, _ = self._award_friendship('curious')
         if not level_up:
             points = (f'  +{added} friendship' if i18n.lang() == 'en' else f'  +{added} Freundschaft') if added else ''
-            self._say(reply + points, 9000)
+            if not item.choices and _ai_ready(self.cfg):
+                # Freitext: 1-2 Saetze Katzenstimme von Gemini (zaehlt zum Tagesbudget), sonst lokale Reaktion
+                from pet_interactions import build_reaction_prompt
+                name = self.char_info().get('name', 'Kylie')
+                prompt = build_reaction_prompt(item, answer.strip(), self.char_info(), self.user_name(), self._recent_fact_texts())
+                self._start_prompt_worker(
+                    prompt, lambda text, online: self._say((f'{name}: {text[:300]}' if online else reply) + points, 9000), 20.0)
+            else:
+                self._say(reply + points, 9000)
 
     def _on_bedtime_check(self) -> None:
         try:

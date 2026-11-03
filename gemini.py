@@ -7,6 +7,8 @@ Der Key liegt in der Windows-Anmeldeinformationsverwaltung (nicht im Klartext in
 from __future__ import annotations
 
 import base64
+import datetime
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -17,9 +19,10 @@ from i18n import tr
 
 KEY_URL = "https://aistudio.google.com/app/apikey"
 
-# Schnelle Lite-Modelle zuerst (Free Tier); *-latest-Aliase ueberleben Modellwechsel.
-# Das volle Flash-Modell nur als Reserve, falls die Lite-Modelle ueberlastet sind.
-MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest"]
+# Es wird nur MODELS[0] benutzt (*-latest-Alias ueberlebt Modellwechsel). Kein Durchprobieren weiterer
+# Modelle: bei 429/403 gilt eine Tages-Sperre, damit nie ein Retry-Sturm oder Kosten entstehen.
+MODELS = ["gemini-flash-lite-latest"]
+DAILY_LIMIT = 5      # Annahme (Free-Tier-Limits unverifiziert): hoechstens 5 Anfragen/Tag insgesamt
 _API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 _CRED_TARGET = "Mochi/GeminiApiKey"
 
@@ -54,6 +57,52 @@ def validate_key(key: str) -> None:
         raise LLMError(tr("gemini.no_internet"))
     if not resp.ok:
         raise LLMError(_error_text(resp))
+
+
+# -- Tagesbudget (Zaehler + Sperre liegen in der Config unter daily.*) ----------------
+_budget_cfg = None
+_budget_lock = threading.Lock()
+
+
+def set_budget_config(cfg) -> None:
+    global _budget_cfg
+    _budget_cfg = cfg
+
+
+def _today() -> str:
+    return datetime.date.today().isoformat()
+
+
+def budget_left() -> int:
+    """Verbleibende Anfragen heute; 0 bei Tages-Sperre. Ohne Config unbegrenzt (Tests/CLI)."""
+    cfg = _budget_cfg
+    if cfg is None:
+        return DAILY_LIMIT
+    today = _today()
+    if cfg.get("daily.gemini_blocked", "") == today:
+        return 0
+    used = int(cfg.get("daily.gemini_calls", 0) or 0) if cfg.get("daily.gemini_date", "") == today else 0
+    return max(0, DAILY_LIMIT - used)
+
+
+def _spend() -> None:
+    cfg = _budget_cfg
+    if cfg is None:
+        return
+    with _budget_lock:
+        if budget_left() <= 0:
+            raise LLMError(tr("gemini.daily_limit"))
+        today = _today()
+        used = int(cfg.get("daily.gemini_calls", 0) or 0) if cfg.get("daily.gemini_date", "") == today else 0
+        cfg.set("daily.gemini_date", today)
+        cfg.set("daily.gemini_calls", used + 1)
+        cfg.save()
+
+
+def block_today() -> None:
+    if _budget_cfg is not None:
+        _budget_cfg.set("daily.gemini_blocked", _today())
+        _budget_cfg.save()
 
 
 # -- Anfrage --------------------------------------------------------------------------
@@ -97,32 +146,26 @@ def ask(prompt: str, timeout_s: float = 60.0, model: Optional[str] = None,
     payload = {"contents": [{"role": "user", "parts": parts}],
                "generationConfig": {"thinkingConfig": {"thinkingLevel": "minimal"}}}
 
-    models = [m for m in [model, *MODELS] if m]
-    last = tr("gemini.unreachable")
-    for m in dict.fromkeys(models):
-        try:
-            resp = requests.post(_API.format(model=m), json=payload, timeout=(6, timeout_s),
-                                 headers=headers)
-        except requests.Timeout:
-            last = tr("gemini.timeout")
-            continue
-        except requests.RequestException:
-            raise LLMError(tr("gemini.no_internet"))
-        # Modell weg (404), gesperrt (403), Kontingent pro Modell (429) oder ueberlastet (5xx) -> naechstes
-        if not _key_invalid(resp) and resp.status_code in (403, 404, 429, 500, 503):
-            last = _error_text(resp)
-            continue
-        if not resp.ok:
-            raise LLMError(_error_text(resp))
-        data = resp.json()
-        cands = data.get("candidates") or []
-        if not cands:
-            reason = (data.get("promptFeedback") or {}).get("blockReason")
-            blocked_msg = tr("gemini.blocked") + (f" ({reason})" if reason else "")
-            raise LLMError(blocked_msg)
-        out = cands[0].get("content", {}).get("parts") or []
-        return "".join(p.get("text", "") for p in out if not p.get("thought")).strip()
-    raise LLMError(last)
+    _spend()
+    try:
+        resp = requests.post(_API.format(model=model or MODELS[0]), json=payload, timeout=(6, timeout_s),
+                             headers=headers)
+    except requests.Timeout:
+        raise LLMError(tr("gemini.timeout"))
+    except requests.RequestException:
+        raise LLMError(tr("gemini.no_internet"))
+    if not _key_invalid(resp) and resp.status_code in (403, 429):
+        block_today()                      # kein zweiter Versuch, kein anderes Modell: bis morgen lokal weiter
+    if not resp.ok:
+        raise LLMError(_error_text(resp))
+    data = resp.json()
+    cands = data.get("candidates") or []
+    if not cands:
+        reason = (data.get("promptFeedback") or {}).get("blockReason")
+        blocked_msg = tr("gemini.blocked") + (f" ({reason})" if reason else "")
+        raise LLMError(blocked_msg)
+    out = cands[0].get("content", {}).get("parts") or []
+    return "".join(p.get("text", "") for p in out if not p.get("thought")).strip()
 
 
 def ask_audio(audio_source: str | bytes | Path, prompt: Optional[str] = None,

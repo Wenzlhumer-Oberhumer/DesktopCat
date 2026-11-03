@@ -14,10 +14,12 @@ def test_catalog_variety_and_no_recent_repeats():
     from pet_interactions import interactions_for, choose_interaction
     for lang in ('de', 'en'):
         items = interactions_for(lang)
-        assert len(items) >= 18
+        assert len(items) >= 36
         assert len({i.id for i in items}) == len(items)
-        assert sum(bool(i.choices) for i in items) >= 10
-        assert sum(not i.choices for i in items) >= 4
+        assert {i.type for i in items} == {'either', 'free', 'checkin'}
+        assert all(len(i.choices) == 3 for i in items if i.type == 'checkin')
+        assert all(len(i.choices) == 2 for i in items if i.type == 'either')
+        assert sum(not i.choices for i in items) >= 8
         recent = []
         for _ in range(12):
             item = choose_interaction(recent, lang)
@@ -43,8 +45,8 @@ def test_reactions_are_character_specific_and_choices_validated():
 def test_questions_work_without_memory_and_frequency_is_respected():
     from daily import should_ask_curious
     now = datetime.datetime(2026, 10, 15, 14)
-    for frequency, seconds in [('calm', 5400), ('normal', 2700), ('often', 1200)]:
-        cfg = {'daily': {'curious': True, 'interaction_frequency': frequency},
+    for frequency, seconds in [('calm', 5400), ('normal', 2700), ('often', 1200), (None, 5400)]:
+        cfg = {'daily': {'curious': True, **({'interaction_frequency': frequency} if frequency else {})},
                'privacy': {'remember': False}}
         assert should_ask_curious(now, {}, cfg)
         stats = {'curious_last_ts': str(now.timestamp()-seconds+1)}
@@ -130,8 +132,8 @@ def test_answer_completion_is_local_and_cannot_execute_free_text():
     from pet_interactions import interactions_for
     from tests.test_v307_fixes import Settings
     item = next(i for i in interactions_for('de') if not i.choices)
-    buddy = SimpleNamespace(_active_interaction=item, pet=MagicMock(),
-        cfg=Settings({'privacy.remember': False, 'privacy.save_chats': False}),
+    buddy = SimpleNamespace(_active_interaction=item, pet=MagicMock(), _recent_fact_texts=lambda: [],
+        cfg=Settings({'privacy.remember': False, 'privacy.save_chats': False, 'ai.enabled': False}),
         _dismiss_interaction=MagicMock(), _say=MagicMock(),
         _award_friendship=MagicMock(return_value=(3, False, 1)),
         user_name=lambda: 'Boss', char_info=lambda: {'name': 'Kylie'})
@@ -203,3 +205,110 @@ def test_treat_choice_has_one_reward_and_preserves_level_up_message():
     buddy.pet.eat_treat.assert_called_once()
     buddy._award_friendship.assert_called_once_with('curious')
     buddy._say.assert_not_called()  # Keep the level-up celebration from the award.
+
+
+def test_recall_needs_a_stored_fact_and_all_four_types_exist():
+    from pet_interactions import choose_interaction, recall_for
+    assert recall_for([]) is None
+    assert recall_for([{'id': 1, 'text': 'Termin', 'kind': 'fact'}]) is None          # kein Kennenlern-Fakt
+    facts = [{'id': 7, 'text': 'Kaffee oder Tee? → Tee', 'kind': 'fact', 'due_date': None}]
+    item = recall_for(facts, 'de')
+    assert item.type == 'recall' and 'Tee' in item.question and len(item.choices) == 2
+    assert item.id == 'recall7'
+    assert 'recall' in {choose_interaction([], 'de', facts).type for _ in range(400)}
+    assert all(choose_interaction([], 'de').type != 'recall' for _ in range(200))
+
+
+def test_gemini_batch_is_validated_strictly_and_broken_json_is_ignored():
+    import json
+    from pet_interactions import parse_batch, choose_interaction
+    good = {'type': 'either', 'text': 'Tee oder Kaffee heute Abend?', 'options': ['Tee', 'Kaffee']}
+    free = {'type': 'free', 'text': 'Was war heute schön?'}
+    assert parse_batch(json.dumps([good, free])) == [
+        {'type': 'either', 'text': good['text'], 'options': ['Tee', 'Kaffee']},
+        {'type': 'free', 'text': free['text'], 'options': []}]
+    assert parse_batch('```json\n' + json.dumps({'questions': [good]}) + '\n```')[0]['text'] == good['text']
+    for broken in ('', 'kein json', '{"a": 1}', '[1, "x"]',
+                   json.dumps([{'type': 'either', 'text': 'Nur eine Option?', 'options': ['A']}]),
+                   json.dumps([{'type': 'either', 'text': 'Gleiche Optionen?', 'options': ['A', 'A']}]),
+                   json.dumps([{'type': 'free', 'text': 'Frei mit Optionen?', 'options': ['A', 'B']}]),
+                   json.dumps([{'type': 'shell', 'text': 'Starte etwas auf dem PC'}]),
+                   json.dumps([{'type': 'free', 'text': 'x' * 200}]), json.dumps([{'type': 'free', 'text': 5}])):
+        assert parse_batch(broken) == []
+    assert len(parse_batch(json.dumps([{'type': 'free', 'text': f'Frage Nummer {i} an dich?'} for i in range(9)]))) == 5
+    cached = parse_batch(json.dumps([good]))
+    assert any(choose_interaction([], 'de', cached=cached).id.startswith('gem') for _ in range(100))
+    assert choose_interaction([], 'de', cached=[{'type': 'bad'}]).id          # kaputter Cache stoert nicht
+
+
+def test_batch_runs_at_most_once_per_day_and_answers_are_cached():
+    import datetime
+    from main import Buddy
+    from tests.test_v307_fixes import Settings
+    buddy = SimpleNamespace(_interaction_ready_at=0, cfg=Settings(), _start_prompt_worker=MagicMock(),
+                            char_info=lambda: {'name': 'Kylie'}, user_name=lambda: 'Boss',
+                            _recent_fact_texts=lambda: [], _on_batch_answer=None)
+    with patch('main.is_night', return_value=False), patch('main._ai_ready', return_value=True):
+        Buddy._maybe_fetch_batch(buddy)
+        Buddy._maybe_fetch_batch(buddy)                                  # zweiter Versuch am selben Tag
+        assert buddy._start_prompt_worker.call_count == 1
+        assert buddy.cfg.get('daily.batch_date') == datetime.date.today().isoformat()
+        buddy.cfg.set('daily.batch_date', '2000-01-01')
+        Buddy._maybe_fetch_batch(buddy)
+        assert buddy._start_prompt_worker.call_count == 2
+    Buddy._on_batch_answer(buddy, 'kaputt {', True)
+    assert buddy.cfg.get('daily.question_cache') is None
+    Buddy._on_batch_answer(buddy, '[{"type":"free","text":"Was war heute schön?"}]', True)
+    assert len(buddy.cfg.get('daily.question_cache')) == 1
+
+
+def test_batch_is_skipped_at_night_and_without_ai():
+    from main import Buddy
+    from tests.test_v307_fixes import Settings
+    buddy = SimpleNamespace(_interaction_ready_at=0, cfg=Settings(), _start_prompt_worker=MagicMock())
+    with patch('main.is_night', return_value=True), patch('main._ai_ready', return_value=True):
+        Buddy._maybe_fetch_batch(buddy)
+    with patch('main.is_night', return_value=False), patch('main._ai_ready', return_value=False):
+        Buddy._maybe_fetch_batch(buddy)
+    buddy._start_prompt_worker.assert_not_called()
+
+
+def test_auto_interactions_are_blocked_by_night_fullscreen_and_open_bubble():
+    from main import Buddy
+    from tests.test_v307_fixes import Settings
+    buddy = SimpleNamespace(_focus_mode=False, cfg=Settings(), _settings_open=False, chat_busy=False,
+        input=MagicMock(), pet=MagicMock(), interaction_card=MagicMock(), bubble=MagicMock(), update_prompt=MagicMock())
+    buddy.pet.isVisible.return_value, buddy.pet.frozen, buddy.pet._dragging = True, False, False
+    for widget in (buddy.input, buddy.interaction_card, buddy.bubble, buddy.update_prompt):
+        widget.isVisible.return_value = False
+    with patch('main.is_night', return_value=False), patch('main._is_fullscreen_foreground', return_value=False):
+        assert Buddy._can_offer_interaction(buddy)
+        buddy.bubble.isVisible.return_value = True
+        assert not Buddy._can_offer_interaction(buddy)
+        buddy.bubble.isVisible.return_value = False
+    with patch('main.is_night', return_value=True), patch('main._is_fullscreen_foreground', return_value=False):
+        assert not Buddy._can_offer_interaction(buddy)
+    with patch('main.is_night', return_value=False), patch('main._is_fullscreen_foreground', return_value=True):
+        assert not Buddy._can_offer_interaction(buddy)
+
+
+def test_free_text_reaction_uses_gemini_only_with_budget_and_falls_back_locally():
+    from main import Buddy
+    from pet_interactions import interactions_for
+    from tests.test_v307_fixes import Settings
+    item = next(i for i in interactions_for('de') if not i.choices)
+    buddy = SimpleNamespace(_active_interaction=item, pet=MagicMock(), _recent_fact_texts=lambda: ['a'],
+        cfg=Settings({'privacy.remember': False, 'privacy.save_chats': False}),
+        _dismiss_interaction=MagicMock(), _say=MagicMock(), _start_prompt_worker=MagicMock(),
+        _award_friendship=MagicMock(return_value=(0, False, 1)),
+        user_name=lambda: 'Boss', char_info=lambda: {'name': 'Kylie'})
+    buddy.pet.character = 'cat_mochi'
+    with patch('memory_store.get_memory_store'), patch('main._ai_ready', return_value=True):
+        Buddy._complete_interaction(buddy, item.id, 'Pizza')
+    buddy._start_prompt_worker.assert_called_once()
+    buddy._say.assert_not_called()
+    callback = buddy._start_prompt_worker.call_args.args[1]
+    callback('', False)                                   # offline/Budget leer -> lokale Reaktion
+    assert item.reply in buddy._say.call_args.args[0]
+    callback('Mjam, Pizza!', True)
+    assert 'Mjam, Pizza!' in buddy._say.call_args.args[0]
