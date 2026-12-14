@@ -1,53 +1,22 @@
-================================================================================
-THIRD-PARTY LICENSES / DRITTANBIETER-LIZENZEN
-================================================================================
+Desktop Cat — Third-Party Licenses & Notices
+==============================================
 
-Desktop Cat verwendet folgende Open-Source-Bibliotheken und -Komponenten:
+Desktop Cat is licensed under GPL-3.0-or-later (see LICENSE).
 
-1. PyQt6
-   Lizenz: GNU General Public License v3.0 (GPLv3)
-   Copyright (c) Riverbank Computing Limited.
-   Hinweis: Desktop Cat nutzt PyQt6 und steht selbst unter der GPLv3 (siehe LICENSE).
-   Vollständiger Lizenztext: https://www.gnu.org/licenses/gpl-3.0.html
+Bundled Rust Crates:
+- windows-rs / windows-sys (MIT OR Apache-2.0) — Microsoft Windows API bindings
+- tiny-skia (BSD-3-Clause) — 2D software vector rasterizer
+- fontdue (MIT OR Apache-2.0 OR Zlib) — TrueType font rasterization
+- eframe / egui / winit (MIT OR Apache-2.0) — Immediate-mode native GUI dialogs
+- rusqlite (MIT, with bundled SQLite in Public Domain) — Local memory database
+- serde / serde_json (MIT OR Apache-2.0) — Configuration serialization
+- chrono (MIT OR Apache-2.0) — Date/time handling
+- rand (MIT OR Apache-2.0) — Random number generation
+- ureq (MIT OR Apache-2.0) — HTTP client
+- sha2 / sha1 / base64 (MIT OR Apache-2.0) — Hashing & encoding
+- zip (MIT) — Zip archive extraction
+- image (MIT OR Apache-2.0) — Optional custom sprite decoding (PNG/GIF/WebP/ICO)
 
-2. Pillow (PIL)
-   Lizenz: HPND License (Historical Permission Notice and Disclaimer)
-   Copyright (c) 2010-2024 by Alex Clark and contributors
-   Copyright (c) 1997-2011 by Secret Labs AB
-   Copyright (c) 1995-2011 by Fredrik Lundh
-   Permission to use, copy, modify, and distribute this software and its
-   documentation for any purpose and without fee is hereby granted, provided
-   that the above copyright notice appear in all copies and that both that
-   copyright notice and this permission notice appear in supporting documentation.
-
-3. pywin32
-   Lizenz: Python Software Foundation License (PSF) / Mark Hammond License
-   Copyright (c) 1994-2008, Mark Hammond and contributors
-   Permission is hereby granted, free of charge, to any person obtaining a copy
-   of this software and associated documentation files (the "Software"), to deal
-   in the Software without restriction.
-
-4. python-docx
-   Lizenz: MIT License
-   Copyright (c) 2013 Steve Canny, https://github.com/scanny
-   Permission is hereby granted, free of charge, to any person obtaining a copy
-   of this software and associated documentation files.
-
-5. python-pptx
-   Lizenz: MIT License
-   Copyright (c) 2013 Steve Canny, https://github.com/scanny
-   Permission is hereby granted, free of charge, to any person obtaining a copy
-   of this software and associated documentation files.
-
-6. wttr.in (Wetter-Dienst, nur Online-Abfrage, keine Bibliothek)
-   Desktop Cat ruft fuer das Werkzeug "Wetter" den kostenlosen Dienst https://wttr.in ab.
-   Es wird kein API-Key benoetigt und keine Software von wttr.in ausgeliefert.
-   Die Wetterdaten stammen laut wttr.in aus dessen angegebenen Quellen (dort
-   genannt, z. B. Open-Meteo bzw. World Weather Online). Es gelten die
-   Nutzungsbedingungen von wttr.in; die aktuellen Quellenangaben stehen auf wttr.in.
-
-7. edge-tts (optionale Online-Stimme)
-   Lizenz: GNU Lesser General Public License v3 (LGPLv3), https://github.com/rany2/edge-tts
-   Hinweis: Nur wenn in den Einstellungen "Natürliche Online-Stimme" eingeschaltet ist, wird der
-   vorzulesende Text an den (inoffiziellen) Vorlese-Dienst von Microsoft Edge gesendet.
-   Standard ist die eingebaute Windows-Stimme (SAPI) – dabei verlässt kein Text den PC.
+Optional Local AI Sidecar (Downloaded on User Action in Settings):
+- llama.cpp / llama-server (MIT License — https://github.com/ggml-org/llama.cpp)
+- Qwen 3.5 4B GGUF weights (Apache-2.0 License)

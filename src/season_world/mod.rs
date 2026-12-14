@@ -1,0 +1,526 @@
+pub mod overlay;
+pub mod props;
+pub mod surfaces;
+
+use std::time::{Duration, Instant};
+
+use chrono::{Datelike, Local, NaiveDate};
+use serde_json::Value;
+
+use crate::gfx::layered_window::{all_monitors, fullscreen_monitor_indices, WinEvent};
+use overlay::OverlayRenderer;
+use props::{PropKind, PropManager};
+use surfaces::SurfaceTracker;
+
+#[derive(Debug, Clone)]
+pub struct SeasonWorldConfig {
+    pub mode: String,
+    pub theme: String,
+    pub intensity: String,
+    pub particles: bool,
+    pub window_ledges: bool,
+    pub string_lights: bool,
+    pub patrol_clearer: bool,
+    pub interactive_props: bool,
+}
+
+impl SeasonWorldConfig {
+    pub fn from_config_value(v: &Value) -> Self {
+        let sw = v.get("season_world").and_then(|x| x.as_object());
+        let get_str = |k: &str, def: &str| -> String {
+            sw.and_then(|o| o.get(k))
+                .and_then(|x| x.as_str())
+                .unwrap_or(def)
+                .to_string()
+        };
+        let get_bool = |k: &str, def: bool| -> bool {
+            sw.and_then(|o| o.get(k)).and_then(|x| x.as_bool()).unwrap_or(def)
+        };
+        Self {
+            mode: get_str("mode", "cat_and_world"),
+            theme: get_str("theme", "auto"),
+            intensity: get_str("intensity", "normal"),
+            particles: get_bool("particles", true),
+            window_ledges: get_bool("snow_pileup", true),
+            string_lights: get_bool("window_lights", true),
+            patrol_clearer: get_bool("patrol_events", true),
+            interactive_props: get_bool("interactive_props", true),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorldMode {
+    CatAndWorld,
+    WorldOnly,
+    CatOnly,
+}
+
+impl WorldMode {
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "world_only" => Self::WorldOnly,
+            "cat_only" => Self::CatOnly,
+            _ => Self::CatAndWorld,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::CatAndWorld => "cat_and_world",
+            Self::WorldOnly => "world_only",
+            Self::CatOnly => "cat_only",
+        }
+    }
+
+    pub fn shows_cat(self) -> bool {
+        matches!(self, Self::CatAndWorld | Self::CatOnly)
+    }
+
+    pub fn shows_world(self) -> bool {
+        matches!(self, Self::CatAndWorld | Self::WorldOnly)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeasonTheme {
+    Auto,
+    Winter,
+    Spring,
+    Summer,
+    Autumn,
+    Halloween,
+    NewYear,
+    StarryNight,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ActiveTheme {
+    Winter,
+    Spring,
+    Summer,
+    Autumn,
+    Halloween,
+    NewYear,
+    StarryNight,
+}
+
+impl SeasonTheme {
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "winter" => Self::Winter,
+            "spring" => Self::Spring,
+            "summer" => Self::Summer,
+            "autumn" => Self::Autumn,
+            "halloween" => Self::Halloween,
+            "new_year" => Self::NewYear,
+            "starry_night" => Self::StarryNight,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Winter => "winter",
+            Self::Spring => "spring",
+            Self::Summer => "summer",
+            Self::Autumn => "autumn",
+            Self::Halloween => "halloween",
+            Self::NewYear => "new_year",
+            Self::StarryNight => "starry_night",
+        }
+    }
+
+    pub fn resolve_for_date(self, date: NaiveDate) -> ActiveTheme {
+        match self {
+            Self::Winter => ActiveTheme::Winter,
+            Self::Spring => ActiveTheme::Spring,
+            Self::Summer => ActiveTheme::Summer,
+            Self::Autumn => ActiveTheme::Autumn,
+            Self::Halloween => ActiveTheme::Halloween,
+            Self::NewYear => ActiveTheme::NewYear,
+            Self::StarryNight => ActiveTheme::StarryNight,
+            Self::Auto => {
+                let m = date.month();
+                let d = date.day();
+                if (m == 12 && d >= 30) || (m == 1 && d <= 2) {
+                    ActiveTheme::NewYear
+                } else if (m == 10 && d >= 24) || (m == 11 && d <= 2) {
+                    ActiveTheme::Halloween
+                } else if m == 12 || m <= 2 {
+                    ActiveTheme::Winter
+                } else if (3..=5).contains(&m) {
+                    ActiveTheme::Spring
+                } else if (6..=8).contains(&m) {
+                    ActiveTheme::Summer
+                } else {
+                    ActiveTheme::Autumn
+                }
+            }
+        }
+    }
+
+    pub fn resolve_now(self) -> ActiveTheme {
+        self.resolve_for_date(Local::now().date_naive())
+    }
+}
+
+impl ActiveTheme {
+    pub fn prop_kind(self) -> PropKind {
+        match self {
+            Self::Winter => PropKind::Snowman,
+            Self::Spring => PropKind::SakuraBonsai,
+            Self::Summer => PropKind::Sandcastle,
+            Self::Autumn => PropKind::PumpkinLantern,
+            Self::Halloween => PropKind::JackOLanternTotem,
+            Self::NewYear => PropKind::FireworkLauncher,
+            Self::StarryNight => PropKind::StarWishJar,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Intensity {
+    Low,
+    Medium,
+    High,
+}
+
+impl Intensity {
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "low" => Self::Low,
+            "high" => Self::High,
+            _ => Self::Medium, // handles "normal" and "medium"
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "normal",
+            Self::High => "high",
+        }
+    }
+
+    pub fn scale_factor(self) -> f32 {
+        match self {
+            Self::Low => 0.55,
+            Self::Medium => 1.0,
+            Self::High => 1.65,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum SeasonWorldEvent {
+    PropCompleted(PropKind),
+    FireworkLaunched,
+    WishJarActivated,
+    PatrolClearerSpawned(ActiveTheme),
+}
+
+pub struct SeasonWorldEngine {
+    pub mode: WorldMode,
+    pub theme_setting: SeasonTheme,
+    pub active_theme: ActiveTheme,
+    pub intensity: Intensity,
+    pub particles_enabled: bool,
+    pub ledges_enabled: bool,
+    pub lights_enabled: bool,
+    pub patrol_enabled: bool,
+    pub props_enabled: bool,
+    pub always_on_top: bool,
+    pub paused_fullscreen: bool,
+    fullscreen_monitors: Vec<usize>,
+    last_fs_check: Instant,
+    pub surfaces: SurfaceTracker,
+    pub overlay: OverlayRenderer,
+    pub props: PropManager,
+}
+
+impl SeasonWorldEngine {
+    pub fn new(cfg: &SeasonWorldConfig, always_on_top: bool) -> Self {
+        let mode = WorldMode::from_str(&cfg.mode);
+        let theme_setting = SeasonTheme::from_str(&cfg.theme);
+        let active_theme = theme_setting.resolve_now();
+        let intensity = Intensity::from_str(&cfg.intensity);
+        Self {
+            mode,
+            theme_setting,
+            active_theme,
+            intensity,
+            particles_enabled: cfg.particles,
+            ledges_enabled: cfg.window_ledges,
+            lights_enabled: cfg.string_lights,
+            patrol_enabled: cfg.patrol_clearer,
+            props_enabled: cfg.interactive_props,
+            always_on_top,
+            paused_fullscreen: false,
+            fullscreen_monitors: Vec::new(),
+            last_fs_check: Instant::now() - Duration::from_secs(1),
+            surfaces: SurfaceTracker::new(),
+            overlay: OverlayRenderer::new(always_on_top),
+            props: PropManager::new(always_on_top),
+        }
+    }
+
+    pub fn apply_config(&mut self, cfg: &SeasonWorldConfig, always_on_top: bool) {
+        self.mode = WorldMode::from_str(&cfg.mode);
+        self.theme_setting = SeasonTheme::from_str(&cfg.theme);
+        let new_active = self.theme_setting.resolve_now();
+        if new_active != self.active_theme {
+            self.active_theme = new_active;
+            self.surfaces.clear_all_heights();
+            self.overlay.reset_particles();
+        }
+        self.intensity = Intensity::from_str(&cfg.intensity);
+        self.particles_enabled = cfg.particles;
+        self.ledges_enabled = cfg.window_ledges;
+        self.lights_enabled = cfg.string_lights;
+        self.patrol_enabled = cfg.patrol_clearer;
+        self.props_enabled = cfg.interactive_props;
+        self.always_on_top = always_on_top;
+        self.overlay.set_topmost(always_on_top);
+        self.props.set_topmost(always_on_top);
+        if !self.mode.shows_world() {
+            self.overlay.hide();
+            self.props.hide_all();
+        } else if !self.props_enabled {
+            self.props.hide_all();
+        }
+    }
+
+    pub fn own_hwnds(&self) -> Vec<isize> {
+        let mut ids = self.overlay.hwnds();
+        ids.extend(self.props.hwnds());
+        ids
+    }
+
+    pub fn fullscreen_monitors(&self) -> &[usize] {
+        &self.fullscreen_monitors
+    }
+
+    pub fn set_fullscreen_paused(&mut self, paused: bool) {
+        self.paused_fullscreen = paused;
+        if paused || !self.mode.shows_world() {
+            self.overlay.hide();
+            self.props.hide_all();
+        } else if self.props_enabled {
+            self.props.show_all();
+        }
+    }
+
+    pub fn trigger_special_event(&mut self) -> SeasonWorldEvent {
+        self.active_theme = self.theme_setting.resolve_now();
+        let monitors = all_monitors();
+        self.overlay.trigger_event(
+            self.active_theme,
+            &self.surfaces,
+            &monitors,
+            &self.fullscreen_monitors,
+        );
+        SeasonWorldEvent::PatrolClearerSpawned(self.active_theme)
+    }
+
+    pub fn spawn_prop(&mut self) {
+        if !self.mode.shows_world() || !self.props_enabled {
+            return;
+        }
+        let kind = self.active_theme.prop_kind();
+        self.props.spawn(kind);
+    }
+
+    pub fn clear_ledges(&mut self) {
+        self.surfaces.clear_all_heights();
+    }
+
+    pub fn handle_event(&mut self, ev: &WinEvent, events: &mut Vec<SeasonWorldEvent>) {
+        if !self.mode.shows_world() || !self.props_enabled || self.paused_fullscreen {
+            return;
+        }
+        if let Some(ev_out) = self.props.handle_event(ev, &self.surfaces.ledges) {
+            if matches!(ev_out, SeasonWorldEvent::FireworkLaunched) {
+                self.overlay.burst_fireworks_at(
+                    ev_out_x_hint(&self.props, ev.hwnd),
+                    ev_out_y_hint(&self.props, ev.hwnd),
+                );
+            }
+            events.push(ev_out);
+        }
+    }
+
+    pub fn tick(&mut self, extra_ignore_hwnds: &[isize], events: &mut Vec<SeasonWorldEvent>) {
+        let mut ignore = self.own_hwnds();
+        ignore.extend_from_slice(extra_ignore_hwnds);
+
+        // Always keep per-monitor fullscreen detection fresh (~200ms cadence)
+        // even in CatOnly mode so app.rs can query `fullscreen_monitors()` reliably.
+        if self.last_fs_check.elapsed() >= Duration::from_millis(200) {
+            self.last_fs_check = Instant::now();
+            self.fullscreen_monitors = fullscreen_monitor_indices(&ignore);
+        }
+
+        if !self.mode.shows_world() || self.paused_fullscreen {
+            self.overlay.hide();
+            self.props.hide_all();
+            return;
+        }
+
+        let monitors = all_monitors();
+        let excluded_rects: Vec<(i32, i32, i32, i32)> = self
+            .fullscreen_monitors
+            .iter()
+            .filter_map(|&idx| monitors.get(idx).map(|m| m.full))
+            .collect();
+
+        self.surfaces.maybe_scan(&ignore, &excluded_rects);
+
+        self.overlay.tick(
+            self.active_theme,
+            self.intensity,
+            self.particles_enabled,
+            self.ledges_enabled,
+            self.lights_enabled,
+            self.patrol_enabled,
+            &mut self.surfaces,
+            &monitors,
+            &self.fullscreen_monitors,
+        );
+
+        if self.props_enabled {
+            self.props.tick(&self.fullscreen_monitors, events);
+        } else {
+            self.props.hide_all();
+        }
+    }
+}
+
+fn ev_out_x_hint(props: &PropManager, hwnd: isize) -> f32 {
+    props.prop_center(hwnd).map(|(x, _)| x as f32).unwrap_or(600.0)
+}
+
+fn ev_out_y_hint(props: &PropManager, hwnd: isize) -> f32 {
+    props.prop_center(hwnd).map(|(_, y)| y as f32).unwrap_or(400.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn season_theme_auto_resolves_dates_and_events() {
+        assert_eq!(
+            SeasonTheme::Auto.resolve_for_date(NaiveDate::from_ymd_opt(2026, 12, 14).unwrap()),
+            ActiveTheme::Winter
+        );
+        assert_eq!(
+            SeasonTheme::Auto.resolve_for_date(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()),
+            ActiveTheme::NewYear
+        );
+        assert_eq!(
+            SeasonTheme::Auto.resolve_for_date(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()),
+            ActiveTheme::NewYear
+        );
+        assert_eq!(
+            SeasonTheme::Auto.resolve_for_date(NaiveDate::from_ymd_opt(2026, 10, 31).unwrap()),
+            ActiveTheme::Halloween
+        );
+        assert_eq!(
+            SeasonTheme::Auto.resolve_for_date(NaiveDate::from_ymd_opt(2026, 4, 10).unwrap()),
+            ActiveTheme::Spring
+        );
+        assert_eq!(
+            SeasonTheme::Auto.resolve_for_date(NaiveDate::from_ymd_opt(2026, 7, 15).unwrap()),
+            ActiveTheme::Summer
+        );
+        assert_eq!(
+            SeasonTheme::Auto.resolve_for_date(NaiveDate::from_ymd_opt(2026, 9, 25).unwrap()),
+            ActiveTheme::Autumn
+        );
+    }
+
+    #[test]
+    fn occlusion_clipping_splits_and_trims_spans() {
+        let spans = surfaces::subtract_occlusion(100, 700, 200, 18, &[(300, 150, 150, 200)]);
+        assert_eq!(spans, vec![(100, 300), (450, 700)]);
+
+        let full_cov = surfaces::subtract_occlusion(100, 400, 200, 18, &[(50, 100, 400, 200)]);
+        assert!(full_cov.is_empty());
+    }
+
+    #[test]
+    fn heightfield_accumulates_and_clears_under_plow() {
+        let mut ledge = surfaces::WindowLedge::new(1, (100, 200, 160, 80), false);
+        assert_eq!(ledge.heightfield.len(), 20);
+        ledge.deposit(140.0, 0.8);
+        assert!(ledge.heightfield[5] > 0.0);
+        let sprays = ledge.clear_span(120.0, 180.0);
+        assert!(sprays > 0.1);
+        assert_eq!(ledge.heightfield[5], 0.0);
+    }
+
+    #[test]
+    fn prop_three_stage_stacking_completes() {
+        let mut p = props::PropData::new(1, PropKind::Snowman, 100, 500);
+        assert_eq!(p.stage, 1);
+        assert!(!p.can_merge_stage(&props::PropData::new(2, PropKind::Sandcastle, 100, 500)));
+        let other = props::PropData::new(2, PropKind::Snowman, 110, 505);
+        assert!(p.can_merge_stage(&other));
+        assert!(!p.advance_merge()); // stage 2
+        assert_eq!(p.stage, 2);
+        assert!(p.advance_merge()); // stage 3 complete!
+        assert_eq!(p.stage, 3);
+        assert!(!p.can_merge_stage(&other));
+    }
+
+    #[test]
+    fn rect_covers_monitor_detects_fullscreen_and_rejects_maximized() {
+        use crate::gfx::layered_window::rect_covers_monitor;
+
+        let mon0 = (0, 0, 1920, 1080);
+        let mon1 = (1920, 0, 2560, 1440);
+
+        // Exact fullscreen
+        assert!(rect_covers_monitor((0, 0, 1920, 1080), mon0));
+        // Borderless fullscreen with 2px inset
+        assert!(rect_covers_monitor((2, 2, 1916, 1076), mon0));
+        // Borderless fullscreen with 4px inset (boundary)
+        assert!(rect_covers_monitor((4, 4, 1912, 1072), mon0));
+        // Slightly oversized / multi-monitor spanning fullscreen
+        assert!(rect_covers_monitor((-8, -8, 1936, 1096), mon0));
+        // Secondary monitor exact fullscreen
+        assert!(rect_covers_monitor((1920, 0, 2560, 1440), mon1));
+        assert!(!rect_covers_monitor((1920, 0, 2560, 1440), mon0));
+
+        // Maximized window with 40px or 48px taskbar is NOT fullscreen
+        assert!(!rect_covers_monitor((0, 0, 1920, 1040), mon0));
+        assert!(!rect_covers_monitor((0, 0, 1920, 1032), mon0));
+        // Maximized with top/left taskbar is NOT fullscreen
+        assert!(!rect_covers_monitor((0, 40, 1920, 1040), mon0));
+        assert!(!rect_covers_monitor((64, 0, 1856, 1080), mon0));
+
+        // Normal small window is NOT fullscreen
+        assert!(!rect_covers_monitor((120, 80, 1024, 768), mon0));
+        // Zero/degenerate rects are NOT fullscreen
+        assert!(!rect_covers_monitor((0, 0, 0, 1080), mon0));
+        assert!(!rect_covers_monitor((0, 0, 1920, 1080), (0, 0, 0, 0)));
+    }
+
+    #[test]
+    fn surface_tracker_prunes_ledges_on_fullscreen_monitors() {
+        let mut tracker = surfaces::SurfaceTracker::new();
+        tracker
+            .ledges
+            .push(surfaces::WindowLedge::new(10, (100, 200, 600, 400), false));
+        tracker
+            .ledges
+            .push(surfaces::WindowLedge::new(20, (2100, 250, 500, 300), false));
+
+        // Mark monitor 0 (0, 0, 1920, 1080) as fullscreen
+        tracker.prune_excluded(&[(0, 0, 1920, 1080)]);
+        assert_eq!(tracker.ledges.len(), 1);
+        assert_eq!(tracker.ledges[0].hwnd, 20);
+    }
+}

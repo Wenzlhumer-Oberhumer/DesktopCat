@@ -1,0 +1,493 @@
+pub mod character_tree;
+pub mod friendship;
+pub mod onboarding;
+pub mod season_hub;
+pub mod settings;
+pub mod snooze;
+
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, Color32, ColorImage, CornerRadius, Margin, RichText, Stroke, TextureHandle, Vec2};
+
+use crate::config::Config;
+use crate::memory_store::MemoryStore;
+use crate::sprites::render_preview;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialogPage {
+    Settings,
+    Onboarding,
+    CharacterTree,
+    Friendship,
+    SeasonHub,
+    Snooze,
+}
+
+#[derive(Debug, Clone)]
+pub enum DialogAction {
+    ConfigChanged,
+    CharacterSelected(String),
+    ToggleBed(bool),
+    SpawnYarn,
+    SeasonChanged,
+    TriggerSeasonEvent,
+    SpawnSeasonProp,
+    ClearSeasonLedges,
+    SnoozeMinutes(u64),
+    WipeAllMemory,
+    FeedPet,
+    PlayWithPet,
+    OnboardingFinished,
+}
+
+enum DialogCmd {
+    Open(DialogPage),
+    Shutdown,
+}
+
+pub struct DialogHost {
+    cfg: Config,
+    store: Arc<MemoryStore>,
+    seasons_only: bool,
+    cmd_tx: Option<Sender<DialogCmd>>,
+    act_rx: Option<Receiver<DialogAction>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl DialogHost {
+    pub fn new(cfg: Config, store: Arc<MemoryStore>, seasons_only: bool) -> Self {
+        Self {
+            cfg,
+            store,
+            seasons_only,
+            cmd_tx: None,
+            act_rx: None,
+            thread: None,
+        }
+    }
+
+    pub fn open(&mut self, page: DialogPage) {
+        if let Some(ref tx) = self.cmd_tx {
+            if tx.send(DialogCmd::Open(page)).is_ok() {
+                return;
+            }
+        }
+        let (cmd_tx, cmd_rx) = mpsc::channel::<DialogCmd>();
+        let (act_tx, act_rx) = mpsc::channel::<DialogAction>();
+        let cfg = self.cfg.clone();
+        let store = Arc::clone(&self.store);
+        let seasons_only = self.seasons_only;
+
+        let handle = std::thread::spawn(move || {
+            run_eframe_host(cfg, store, seasons_only, page, cmd_rx, act_tx);
+        });
+
+        self.cmd_tx = Some(cmd_tx);
+        self.act_rx = Some(act_rx);
+        self.thread = Some(handle);
+    }
+
+    pub fn drain_actions(&self) -> Vec<DialogAction> {
+        let mut out = Vec::new();
+        if let Some(ref rx) = self.act_rx {
+            while let Ok(a) = rx.try_recv() {
+                out.push(a);
+            }
+        }
+        out
+    }
+
+    pub fn shutdown(&mut self) {
+        if let Some(tx) = self.cmd_tx.take() {
+            let _ = tx.send(DialogCmd::Shutdown);
+        }
+        if let Some(h) = self.thread.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+impl Drop for DialogHost {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn page_spec(page: DialogPage) -> (&'static str, [f32; 2]) {
+    let en = is_en();
+    match page {
+        DialogPage::Settings => (
+            if en { "Desktop Cat — Settings" } else { "Desktop Cat — Einstellungen" },
+            [700.0, 590.0],
+        ),
+        DialogPage::Onboarding => (
+            if en { "Welcome to Desktop Cat!" } else { "Willkommen bei Desktop Cat!" },
+            [650.0, 540.0],
+        ),
+        DialogPage::CharacterTree => (
+            if en { "Character Tree & Wardrobe" } else { "Charakterbaum & Garderobe" },
+            [760.0, 600.0],
+        ),
+        DialogPage::Friendship => (
+            if en { "Friendship & Memories" } else { "Freundschaft & Erinnerungen" },
+            [620.0, 520.0],
+        ),
+        DialogPage::SeasonHub => (
+            if en { "Season World Hub" } else { "Saison-Welt Zentrale" },
+            [700.0, 580.0],
+        ),
+        DialogPage::Snooze => (
+            if en { "Snooze Timer" } else { "Schlummer-Timer" },
+            [400.0, 330.0],
+        ),
+    }
+}
+
+fn run_eframe_host(
+    cfg: Config,
+    store: Arc<MemoryStore>,
+    seasons_only: bool,
+    initial_page: DialogPage,
+    cmd_rx: Receiver<DialogCmd>,
+    act_tx: Sender<DialogAction>,
+) {
+    let (title, sz) = page_spec(initial_page);
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size(sz)
+        .with_min_inner_size([360.0, 280.0])
+        .with_title(title);
+
+    if let Some(icon) = load_window_icon(seasons_only) {
+        viewport = viewport.with_icon(Arc::new(icon));
+    }
+
+    let options = eframe::NativeOptions {
+        viewport,
+        event_loop_builder: Some(Box::new(|builder| {
+            #[cfg(target_os = "windows")]
+            {
+                use winit::platform::windows::EventLoopBuilderExtWindows;
+                builder.with_any_thread(true);
+            }
+        })),
+        ..Default::default()
+    };
+
+    let _ = eframe::run_native(
+        "DesktopCatDialogs",
+        options,
+        Box::new(move |cc| {
+            apply_cozy_theme(&cc.egui_ctx);
+            Ok(Box::new(DialogHostApp::new(
+                cfg,
+                store,
+                seasons_only,
+                initial_page,
+                cmd_rx,
+                act_tx,
+            )))
+        }),
+    );
+}
+
+fn load_window_icon(seasons_only: bool) -> Option<egui::IconData> {
+    let char_id = if seasons_only { "animal_penguin" } else { "cat_mochi" };
+    let pm = render_preview(64, char_id, "", 0.0);
+    let w = pm.width();
+    let h = pm.height();
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for px in pm.pixels() {
+        let a = px.alpha();
+        if a == 0 {
+            rgba.extend_from_slice(&[0, 0, 0, 0]);
+        } else {
+            let r = ((px.red() as u16 * 255) / a as u16).min(255) as u8;
+            let g = ((px.green() as u16 * 255) / a as u16).min(255) as u8;
+            let b = ((px.blue() as u16 * 255) / a as u16).min(255) as u8;
+            rgba.extend_from_slice(&[r, g, b, a]);
+        }
+    }
+    Some(egui::IconData {
+        rgba,
+        width: w,
+        height: h,
+    })
+}
+
+pub fn pixmap_to_color_image(pm: &tiny_skia::Pixmap) -> ColorImage {
+    let w = pm.width() as usize;
+    let h = pm.height() as usize;
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for px in pm.pixels() {
+        let a = px.alpha();
+        if a == 0 {
+            rgba.extend_from_slice(&[0, 0, 0, 0]);
+        } else {
+            let r = ((px.red() as u16 * 255) / a as u16).min(255) as u8;
+            let g = ((px.green() as u16 * 255) / a as u16).min(255) as u8;
+            let b = ((px.blue() as u16 * 255) / a as u16).min(255) as u8;
+            rgba.extend_from_slice(&[r, g, b, a]);
+        }
+    }
+    ColorImage::from_rgba_unmultiplied([w, h], &rgba)
+}
+
+pub struct PreviewTexture {
+    tex: Option<TextureHandle>,
+    last_char: String,
+    last_worn: String,
+    started: Instant,
+    last_update: Instant,
+}
+
+impl PreviewTexture {
+    pub fn new() -> Self {
+        Self {
+            tex: None,
+            last_char: String::new(),
+            last_worn: String::new(),
+            started: Instant::now(),
+            last_update: Instant::now() - Duration::from_secs(1),
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, char_id: &str, worn: &[String], size_px: f32) {
+        let now = Instant::now();
+        let worn_key = worn.join(",");
+        let dirty = self.tex.is_none()
+            || self.last_char != char_id
+            || self.last_worn != worn_key
+            || now.duration_since(self.last_update) >= Duration::from_millis(33);
+
+        if dirty {
+            self.last_char = char_id.to_string();
+            self.last_worn = worn_key.clone();
+            self.last_update = now;
+            let t = self.started.elapsed().as_secs_f32();
+            let pm = render_preview(180, char_id, &worn_key, t);
+            let img = pixmap_to_color_image(&pm);
+            if let Some(ref mut tex) = self.tex {
+                tex.set(img, egui::TextureOptions::LINEAR);
+            } else {
+                self.tex = Some(ctx.load_texture("pet_preview", img, egui::TextureOptions::LINEAR));
+            }
+        }
+        ctx.request_repaint_after(Duration::from_millis(33));
+        if let Some(ref tex) = self.tex {
+            ui.image((tex.id(), Vec2::splat(size_px)));
+        }
+    }
+}
+
+pub const COL_BG: Color32 = Color32::from_rgb(33, 35, 42);
+pub const COL_PANEL: Color32 = Color32::from_rgb(45, 48, 57);
+pub const COL_ACCENT: Color32 = Color32::from_rgb(255, 143, 177);
+pub const COL_TEXT: Color32 = Color32::from_rgb(242, 244, 248);
+pub const COL_MUTED: Color32 = Color32::from_rgb(168, 174, 190);
+pub const COL_OK: Color32 = Color32::from_rgb(110, 224, 160);
+pub const COL_WARN: Color32 = Color32::from_rgb(255, 196, 107);
+pub const COL_ERR: Color32 = Color32::from_rgb(255, 120, 130);
+
+pub fn is_en() -> bool {
+    crate::i18n::lang() == "en"
+}
+
+pub fn bi<'a>(de: &'a str, en: &'a str) -> &'a str {
+    if is_en() { en } else { de }
+}
+
+pub fn status_badge(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
+    egui::Frame::new()
+        .fill(bg)
+        .corner_radius(CornerRadius::same(10))
+        .stroke(Stroke::new(1.0, fg.gamma_multiply(0.55)))
+        .inner_margin(Margin::symmetric(10, 4))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).color(fg).strong().size(12.5));
+        });
+}
+
+pub fn apply_cozy_theme(ctx: &egui::Context) {
+    let mut visuals = egui::Visuals::dark();
+    visuals.window_fill = COL_BG;
+    visuals.panel_fill = COL_BG;
+    visuals.extreme_bg_color = Color32::from_rgb(24, 26, 32);
+    visuals.widgets.inactive.bg_fill = COL_PANEL;
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(58, 62, 74);
+    visuals.widgets.active.bg_fill = COL_ACCENT;
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
+    visuals.widgets.active.corner_radius = CornerRadius::same(8);
+    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(255, 143, 177, 100);
+    visuals.selection.stroke = Stroke::new(1.5, COL_ACCENT);
+    ctx.set_visuals(visuals);
+}
+
+pub fn section_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(COL_PANEL)
+        .corner_radius(CornerRadius::same(12))
+        .stroke(Stroke::new(1.0, Color32::from_rgb(66, 70, 84)))
+        .inner_margin(Margin::same(14))
+        .show(ui, add_contents);
+    ui.add_space(8.0);
+}
+
+pub fn accent_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(text).strong().color(Color32::from_rgb(24, 24, 30)))
+            .fill(COL_ACCENT)
+            .corner_radius(CornerRadius::same(8)),
+    )
+}
+
+struct DialogHostApp {
+    cfg: Config,
+    store: Arc<MemoryStore>,
+    seasons_only: bool,
+    page: DialogPage,
+    visible: bool,
+    shutting_down: bool,
+    cmd_rx: Receiver<DialogCmd>,
+    act_tx: Sender<DialogAction>,
+    preview: PreviewTexture,
+    settings_state: settings::SettingsState,
+    onboarding_state: onboarding::OnboardingState,
+    tree_state: character_tree::CharacterTreeState,
+}
+
+impl DialogHostApp {
+    fn new(
+        cfg: Config,
+        store: Arc<MemoryStore>,
+        seasons_only: bool,
+        page: DialogPage,
+        cmd_rx: Receiver<DialogCmd>,
+        act_tx: Sender<DialogAction>,
+    ) -> Self {
+        let settings_state = settings::SettingsState::from_cfg(&cfg);
+        let onboarding_state = onboarding::OnboardingState::from_cfg(&cfg);
+        let tree_state = character_tree::CharacterTreeState::from_cfg(&cfg);
+        Self {
+            cfg,
+            store,
+            seasons_only,
+            page,
+            visible: true,
+            shutting_down: false,
+            cmd_rx,
+            act_tx,
+            preview: PreviewTexture::new(),
+            settings_state,
+            onboarding_state,
+            tree_state,
+        }
+    }
+
+    fn reload_page_state(&mut self) {
+        self.settings_state = settings::SettingsState::from_cfg(&self.cfg);
+        self.onboarding_state = onboarding::OnboardingState::from_cfg(&self.cfg);
+        self.tree_state = character_tree::CharacterTreeState::from_cfg(&self.cfg);
+    }
+}
+
+impl eframe::App for DialogHostApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Intercept OS window close button so winit's EventLoop is never destroyed/recreated
+        if !self.shutting_down && ctx.input(|i| i.viewport().close_requested()) {
+            self.visible = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+
+        while let Ok(cmd) = self.cmd_rx.try_recv() {
+            match cmd {
+                DialogCmd::Open(p) => {
+                    self.page = p;
+                    self.reload_page_state();
+                    self.visible = true;
+                    let (title, sz) = page_spec(p);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.to_string()));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(sz[0], sz[1])));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                DialogCmd::Shutdown => {
+                    self.shutting_down = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+            }
+        }
+
+        if !self.visible {
+            ctx.request_repaint_after(Duration::from_millis(120));
+            return;
+        }
+        ctx.request_repaint_after(Duration::from_millis(100));
+
+        let mut actions = Vec::new();
+        let mut close_now = false;
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(COL_BG).inner_margin(Margin::same(16)))
+            .show(ctx, |ui| {
+                match self.page {
+                    DialogPage::Settings => {
+                        settings::ui(
+                            ui,
+                            ctx,
+                            &self.cfg,
+                            &mut self.settings_state,
+                            self.seasons_only,
+                            &mut actions,
+                            &mut close_now,
+                        );
+                    }
+                    DialogPage::Onboarding => {
+                        onboarding::ui(
+                            ui,
+                            ctx,
+                            &self.cfg,
+                            &mut self.onboarding_state,
+                            &mut self.preview,
+                            &mut actions,
+                            &mut close_now,
+                        );
+                    }
+                    DialogPage::CharacterTree => {
+                        character_tree::ui(
+                            ui,
+                            ctx,
+                            &self.cfg,
+                            &self.store,
+                            &mut self.tree_state,
+                            &mut self.preview,
+                            &mut actions,
+                        );
+                    }
+                    DialogPage::Friendship => {
+                        friendship::ui(ui, &self.cfg, &self.store);
+                    }
+                    DialogPage::SeasonHub => {
+                        season_hub::ui(ui, &self.cfg, self.seasons_only, &mut actions);
+                    }
+                    DialogPage::Snooze => {
+                        snooze::ui(ui, &mut actions, &mut close_now);
+                    }
+                }
+            });
+
+        for a in actions {
+            let _ = self.act_tx.send(a);
+        }
+
+        if close_now {
+            self.visible = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+    }
+}

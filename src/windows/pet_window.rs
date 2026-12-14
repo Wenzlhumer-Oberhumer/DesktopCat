@@ -1,0 +1,897 @@
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+use chrono::Timelike;
+use rand::Rng;
+use tiny_skia::Pixmap;
+
+use crate::gfx::layered_window::{
+    all_monitors, cursor_pos, double_click_time_ms, monitor_for_point, primary_monitor,
+    virtual_screen_rect, CursorShape, LayeredWindow, MonitorRect, WinEvent, WinEventKind,
+};
+use crate::gfx::Canvas;
+use crate::sprites::{
+    compute_pose, draw_character, PoseContext, SpriteLibrary, BASE, FLOOR, PAD,
+};
+use crate::windows::WindowAction;
+
+pub const GRAVITY: f32 = 2300.0;
+pub const THROW_MAX: f32 = 3200.0;
+pub const AIR_DRAG: f32 = 0.35;
+pub const WALL_BOUNCE: f32 = 0.72;
+pub const CEIL_BOUNCE: f32 = 0.60;
+pub const FLOOR_BOUNCE: f32 = 0.38;
+pub const FLOOR_FRICTION: f32 = 0.75;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PetState {
+    Idle,
+    WalkRight,
+    WalkLeft,
+    Dragged,
+    Falling,
+    Working,
+    Success,
+    Sleep,
+    Sad,
+    Dance,
+    Cool,
+    Push,
+}
+
+impl PetState {
+    pub fn as_sprite_state(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::WalkRight => "walk_right",
+            Self::WalkLeft => "walk_left",
+            Self::Dragged => "dragged",
+            Self::Falling => "falling",
+            Self::Working => "working",
+            Self::Success => "success",
+            Self::Sleep => "sleep",
+            Self::Sad => "sad",
+            Self::Dance => "dance",
+            Self::Cool => "cool",
+            Self::Push => "push",
+        }
+    }
+
+    pub fn is_moving(self) -> bool {
+        matches!(
+            self,
+            Self::WalkRight | Self::WalkLeft | Self::Dragged | Self::Falling
+        )
+    }
+
+    pub fn is_active_anim(self) -> bool {
+        !matches!(self, Self::Idle)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PetPhysics {
+    pub x: f32,
+    pub y: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub scale: f32,
+    pub facing: i8,
+    pub state: PetState,
+    pub anim_t: f32,
+    pub wander_timer: f32,
+    pub wander_target: Option<(f32, f32, bool)>,
+    pub state_timer: f32,
+    pub pet_meter: f32,
+    pub last_pet_at: Option<Instant>,
+    pub pet_hearts_until: Option<Instant>,
+    pub pet_wave_until: Option<Instant>,
+    pub pet_tilt_sign: f32,
+    pub landing_squash_t: f32,
+    pub landing_squash_amp: f32,
+    pub care_avg: f32,
+    pub sleep_override: bool,
+    pub working_until: Option<Instant>,
+    pub bed_dock: Option<(i32, i32)>,
+}
+
+impl PetPhysics {
+    pub fn new(x: f32, y: f32, scale: f32) -> Self {
+        let mut rng = rand::thread_rng();
+        Self {
+            x,
+            y,
+            vx: 0.0,
+            vy: 0.0,
+            scale: scale.clamp(0.5, 2.5),
+            facing: 1,
+            state: PetState::Idle,
+            anim_t: 0.0,
+            wander_timer: rng.gen_range(8.0..18.0),
+            wander_target: None,
+            state_timer: 0.0,
+            pet_meter: 0.0,
+            last_pet_at: None,
+            pet_hearts_until: None,
+            pet_wave_until: None,
+            pet_tilt_sign: 1.0,
+            landing_squash_t: 0.0,
+            landing_squash_amp: 0.0,
+            care_avg: 100.0,
+            sleep_override: false,
+            working_until: None,
+            bed_dock: None,
+        }
+    }
+
+    pub fn current_squash(&self) -> f32 {
+        if self.landing_squash_t <= 0.001 || self.landing_squash_amp <= 0.01 {
+            return 0.0;
+        }
+        let u = (0.45 - self.landing_squash_t).max(0.0);
+        let damped = (u * std::f32::consts::PI * 5.2).cos() * (-u * 6.5).exp();
+        (self.landing_squash_amp * damped).clamp(-0.35, 1.0)
+    }
+
+    pub fn window_size(&self) -> i32 {
+        ((BASE + PAD * 2.0) * self.scale).round().max(48.0) as i32
+    }
+
+    pub fn head_anchor(&self) -> (i32, i32) {
+        let w = self.window_size();
+        (
+            self.x.round() as i32 + w / 2,
+            self.y.round() as i32 + (48.0 * self.scale).round() as i32,
+        )
+    }
+
+    pub fn ground_y(mon: &MonitorRect, scale: f32) -> f32 {
+        (mon.work.1 + mon.work.3) as f32 - (FLOOR + PAD) * scale
+    }
+
+    pub fn x_bounds(
+        monitors: &[MonitorRect],
+        cur_mon: &MonitorRect,
+        multi_monitor: bool,
+        scale: f32,
+    ) -> (f32, f32) {
+        let w = (BASE + PAD * 2.0) * scale;
+        let pad_s = PAD * scale;
+        if multi_monitor && monitors.len() > 1 {
+            let (vx, _, vw, _) = virtual_screen_rect();
+            let left = vx as f32 - pad_s;
+            let right = (vx + vw) as f32 - w + pad_s;
+            (left, right.max(left))
+        } else {
+            let left = cur_mon.work.0 as f32 - pad_s;
+            let right = (cur_mon.work.0 + cur_mon.work.2) as f32 - w + pad_s;
+            (left, right.max(left))
+        }
+    }
+
+    pub fn look_offset(&self, cur_x: i32, cur_y: i32) -> (f32, f32) {
+        let cx = self.x + self.window_size() as f32 * 0.5;
+        let hy = self.y + 100.0 * self.scale;
+        let denom = (260.0 * self.scale).max(40.0);
+        let mut lx = ((cur_x as f32 - cx) / denom).clamp(-1.0, 1.0);
+        if self.facing < 0 {
+            lx = -lx;
+        }
+        let ly = ((cur_y as f32 - hy) / denom).clamp(-1.0, 1.0);
+        (lx, ly)
+    }
+
+    pub fn ear_droop(&self) -> f32 {
+        if self.care_avg >= 40.0 {
+            0.0
+        } else {
+            ((40.0 - self.care_avg) / 40.0).clamp(0.0, 1.0)
+        }
+    }
+
+    pub fn step_falling(
+        &mut self,
+        dt: f32,
+        x_min: f32,
+        x_max: f32,
+        top_y: f32,
+        ground_y: f32,
+    ) -> bool {
+        let mut bounced = false;
+        self.landing_squash_t = (self.landing_squash_t - dt).max(0.0);
+        let drag = (1.0 - AIR_DRAG * dt).max(0.0);
+        self.vx *= drag;
+        self.vy = (self.vy + GRAVITY * dt).min(THROW_MAX);
+        self.vx = self.vx.clamp(-THROW_MAX, THROW_MAX);
+
+        self.x += self.vx * dt;
+        self.y += self.vy * dt;
+
+        if self.x < x_min {
+            self.x = x_min;
+            self.vx = self.vx.abs() * WALL_BOUNCE;
+            bounced = true;
+        } else if self.x > x_max {
+            self.x = x_max;
+            self.vx = -self.vx.abs() * WALL_BOUNCE;
+            bounced = true;
+        }
+
+        if self.y < top_y {
+            self.y = top_y;
+            self.vy = self.vy.abs() * CEIL_BOUNCE;
+            bounced = true;
+        }
+
+        if self.y >= ground_y {
+            self.y = ground_y;
+            let impact = self.vy.abs();
+            if impact > 260.0 {
+                self.vy = -impact * FLOOR_BOUNCE;
+                self.vx *= FLOOR_FRICTION;
+                self.landing_squash_amp = (impact / 1100.0).clamp(0.35, 1.0);
+                self.landing_squash_t = 0.45;
+                bounced = true;
+            } else {
+                self.vx = 0.0;
+                self.vy = 0.0;
+                self.state = PetState::Idle;
+                self.state_timer = 0.0;
+                self.landing_squash_amp = (impact / 380.0).clamp(0.28, 0.78);
+                self.landing_squash_t = 0.45;
+            }
+        }
+
+        if self.vx.abs() > 40.0 {
+            self.facing = if self.vx >= 0.0 { 1 } else { -1 };
+        }
+        bounced
+    }
+
+    pub fn step_autonomous(
+        &mut self,
+        dt: f32,
+        x_min: f32,
+        x_max: f32,
+        ground_y: f32,
+        allow_wander: bool,
+        hour: u32,
+    ) {
+        self.anim_t += dt;
+        self.landing_squash_t = (self.landing_squash_t - dt).max(0.0);
+        self.pet_meter = (self.pet_meter - dt * 22.0).max(0.0);
+
+        if let Some(until) = self.working_until {
+            if Instant::now() >= until {
+                self.working_until = None;
+                if matches!(self.state, PetState::Working | PetState::Success) {
+                    self.state = PetState::Idle;
+                }
+            }
+        }
+
+        match self.state {
+            PetState::Dragged | PetState::Working | PetState::Falling => return,
+            PetState::Success | PetState::Dance | PetState::Cool | PetState::Push | PetState::Sad => {
+                self.state_timer -= dt;
+                if self.state_timer <= 0.0 {
+                    self.state = PetState::Idle;
+                }
+                return;
+            }
+            PetState::Sleep => {
+                if !self.sleep_override {
+                    self.state_timer -= dt;
+                    if self.state_timer <= 0.0 {
+                        self.state = PetState::Idle;
+                    }
+                }
+                return;
+            }
+            PetState::WalkLeft | PetState::WalkRight => {
+                if let Some((tx, ty, go_to_bed)) = self.wander_target {
+                    let dx = tx - self.x;
+                    let dy = ty - self.y;
+                    let dist = (dx * dx + dy * dy).sqrt();
+                    let speed = 115.0 * self.scale;
+                    if dist <= speed * dt + 4.0 {
+                        self.x = tx.clamp(x_min, x_max);
+                        self.y = ty;
+                        self.wander_target = None;
+                        if go_to_bed {
+                            let mut rng = rand::thread_rng();
+                            self.state = PetState::Sleep;
+                            self.state_timer = rng.gen_range(120.0..240.0);
+                        } else {
+                            self.state = PetState::Idle;
+                        }
+                    } else {
+                        self.x = (self.x + (dx / dist) * speed * dt).clamp(x_min, x_max);
+                        self.y += (dy / dist) * speed * dt;
+                        self.facing = if dx >= 0.0 { 1 } else { -1 };
+                        self.state = if self.facing >= 0 {
+                            PetState::WalkRight
+                        } else {
+                            PetState::WalkLeft
+                        };
+                    }
+                } else {
+                    self.state = PetState::Idle;
+                }
+                return;
+            }
+            PetState::Idle => {
+                let near_bed = self
+                    .bed_dock
+                    .map(|(bx, by)| {
+                        (self.x - bx as f32).abs() < 40.0 && (self.y - by as f32).abs() < 40.0
+                    })
+                    .unwrap_or(false);
+                if !near_bed && (self.y - ground_y).abs() > 2.0 {
+                    self.state = PetState::Falling;
+                    self.vy = 0.0;
+                    return;
+                }
+            }
+        }
+
+        if !allow_wander {
+            return;
+        }
+
+        self.wander_timer -= dt;
+        if self.wander_timer <= 0.0 {
+            let mut rng = rand::thread_rng();
+            self.wander_timer = rng.gen_range(15.0..32.0);
+            let night = !(7..22).contains(&hour);
+            let has_bed = self.bed_dock.is_some();
+            let sleep_prob = match (night, has_bed) {
+                (false, true) => 0.40,
+                (false, false) => 0.28,
+                (true, true) => 0.70,
+                (true, false) => 0.60,
+            };
+
+            if rng.gen::<f32>() < sleep_prob {
+                if let Some((bx, by)) = self.bed_dock {
+                    let zone = 250.0 * self.scale;
+                    if (self.x - bx as f32).abs() <= zone && (self.y - by as f32).abs() <= 400.0 {
+                        self.wander_target = Some((bx as f32, by as f32, true));
+                        self.state = if bx as f32 >= self.x {
+                            PetState::WalkRight
+                        } else {
+                            PetState::WalkLeft
+                        };
+                        return;
+                    }
+                }
+                self.state = PetState::Sleep;
+                self.state_timer = rng.gen_range(120.0..240.0);
+                return;
+            }
+
+            if (x_max - x_min) > 80.0 {
+                let delta =
+                    rng.gen_range(120.0..380.0) * if rng.gen_bool(0.5) { 1.0 } else { -1.0 };
+                let tx = (self.x + delta).clamp(x_min, x_max);
+                if (tx - self.x).abs() > 24.0 {
+                    self.wander_target = Some((tx, ground_y, false));
+                    self.state = if tx >= self.x {
+                        PetState::WalkRight
+                    } else {
+                        PetState::WalkLeft
+                    };
+                }
+            }
+        }
+    }
+
+    pub fn set_reaction(&mut self, state: PetState, secs: f32) {
+        self.wander_target = None;
+        self.state = state;
+        self.state_timer = secs.max(0.5);
+    }
+
+    pub fn set_sleep_override(&mut self, sleep: bool) {
+        self.sleep_override = sleep;
+        if sleep {
+            self.wander_target = None;
+            self.state = PetState::Sleep;
+            self.state_timer = 3600.0;
+        } else if self.state == PetState::Sleep {
+            self.state = PetState::Idle;
+        }
+    }
+
+    pub fn set_working(&mut self, secs: f32) {
+        self.state = PetState::Working;
+        self.working_until = Some(Instant::now() + Duration::from_secs_f32(secs));
+    }
+
+    pub fn register_pet_motion(&mut self, dist_px: f32) -> bool {
+        let clamped = dist_px.clamp(2.0, 60.0);
+        self.pet_meter += clamped;
+        let now = Instant::now();
+        if self.pet_meter > 85.0 {
+            let cooldown_ok = self
+                .last_pet_at
+                .map(|t| now.duration_since(t).as_secs_f32() >= 3.5)
+                .unwrap_or(true);
+            if cooldown_ok {
+                self.pet_meter = 0.0;
+                self.last_pet_at = Some(now);
+                self.pet_hearts_until = Some(now + Duration::from_secs_f32(2.6));
+                let mut rng = rand::thread_rng();
+                self.pet_tilt_sign = if rng.gen_bool(0.5) { 1.0 } else { -1.0 };
+                if rng.gen_bool(0.65) {
+                    self.pet_wave_until = Some(now + Duration::from_secs_f32(1.45));
+                }
+                return true;
+            }
+        }
+        false
+    }
+}
+
+pub struct PetWindow {
+    pub win: LayeredWindow,
+    pub physics: PetPhysics,
+    pub sprites: SpriteLibrary,
+    pub character_id: String,
+    pub worn: Vec<String>,
+    pub auto_worn: Vec<String>,
+    pub always_on_top: bool,
+    pub multi_monitor: bool,
+    pub ghost_mode: bool,
+    pub opacity: f32,
+    pub visible_enabled: bool,
+    pub fullscreen_hidden: bool,
+    pub speaking: bool,
+    dragging: bool,
+    drag_offset: (i32, i32),
+    drag_moved: bool,
+    last_hover_pos: Option<(i32, i32)>,
+    vel_samples: VecDeque<(Instant, i32, i32)>,
+    pending_single_click: Option<Instant>,
+    last_render: Instant,
+    last_tick: Instant,
+}
+
+impl PetWindow {
+    pub fn new(
+        character_id: &str,
+        scale: f32,
+        opacity: f32,
+        always_on_top: bool,
+        multi_monitor: bool,
+        ghost_mode: bool,
+        saved_pos: Option<(i32, i32)>,
+        sprites: SpriteLibrary,
+    ) -> Self {
+        let mon = primary_monitor();
+        let size = ((BASE + PAD * 2.0) * scale.clamp(0.5, 2.5)).round() as i32;
+        let default_x = mon.work.0 + mon.work.2 - size - 60;
+        let default_y = PetPhysics::ground_y(&mon, scale).round() as i32;
+        let (sx, sy) = saved_pos.unwrap_or((default_x, default_y));
+
+        let mut win = LayeredWindow::new("DesktopCatPet", always_on_top, ghost_mode, true);
+        win.set_cursor(CursorShape::Hand);
+        win.show();
+
+        Self {
+            win,
+            physics: PetPhysics::new(sx as f32, sy as f32, scale),
+            sprites,
+            character_id: character_id.to_string(),
+            worn: Vec::new(),
+            auto_worn: Vec::new(),
+            always_on_top,
+            multi_monitor,
+            ghost_mode,
+            opacity: opacity.clamp(0.3, 1.0),
+            visible_enabled: true,
+            fullscreen_hidden: false,
+            speaking: false,
+            dragging: false,
+            drag_offset: (0, 0),
+            drag_moved: false,
+            last_hover_pos: None,
+            vel_samples: VecDeque::with_capacity(12),
+            pending_single_click: None,
+            last_render: Instant::now() - Duration::from_secs(1),
+            last_tick: Instant::now(),
+        }
+    }
+
+    pub fn set_visible(&mut self, show: bool) {
+        self.visible_enabled = show;
+        if show && !self.fullscreen_hidden {
+            self.win.show();
+            self.render();
+        } else {
+            self.win.hide();
+        }
+    }
+
+    /// Immediately hides or restores the pet for fullscreen protection without
+    /// mutating the user's `visible_enabled` preference.
+    pub fn set_fullscreen_hidden(&mut self, hidden: bool) {
+        if self.fullscreen_hidden == hidden {
+            return;
+        }
+        self.fullscreen_hidden = hidden;
+        if hidden {
+            self.dragging = false;
+            self.win.set_capture(false);
+            self.win.hide();
+        } else if self.visible_enabled {
+            self.win.show();
+            self.render();
+        }
+    }
+
+    /// Updates automatic weather/seasonal accessories merged onto the rendered pose
+    /// without mutating the user's configured `self.worn` list.
+    pub fn set_weather_accessories(&mut self, auto_worn: Vec<String>) {
+        if self.auto_worn != auto_worn {
+            self.auto_worn = auto_worn;
+            if self.visible_enabled && !self.fullscreen_hidden {
+                self.render();
+            }
+        }
+    }
+
+    pub fn effective_worn(&self) -> Vec<String> {
+        let mut merged = self.worn.clone();
+        for acc in &self.auto_worn {
+            if !merged.contains(acc) {
+                merged.push(acc.clone());
+            }
+        }
+        merged
+    }
+
+    pub fn set_topmost(&mut self, topmost: bool) {
+        self.always_on_top = topmost;
+        self.win.set_topmost(topmost);
+    }
+
+    pub fn set_ghost_mode(&mut self, ghost: bool) {
+        self.ghost_mode = ghost;
+        self.win.set_click_through(ghost);
+    }
+
+    pub fn handle_event(&mut self, ev: &WinEvent, actions: &mut Vec<WindowAction>) {
+        if ev.hwnd != self.win.id() {
+            return;
+        }
+        match ev.kind {
+            WinEventKind::LeftDown { gx, gy, .. } => {
+                self.dragging = true;
+                self.drag_moved = false;
+                self.drag_offset = (
+                    gx - self.physics.x.round() as i32,
+                    gy - self.physics.y.round() as i32,
+                );
+                self.vel_samples.clear();
+                self.vel_samples.push_back((Instant::now(), gx, gy));
+                self.win.set_capture(true);
+                self.win.set_cursor(CursorShape::ClosedHand);
+                self.physics.state = PetState::Dragged;
+                self.physics.wander_target = None;
+                self.physics.vx = 0.0;
+                self.physics.vy = 0.0;
+            }
+            WinEventKind::MouseMove { gx, gy, .. } => {
+                if self.dragging {
+                    let nx = gx - self.drag_offset.0;
+                    let ny = gy - self.drag_offset.1;
+                    if (nx as f32 - self.physics.x).abs() > 3.0
+                        || (ny as f32 - self.physics.y).abs() > 3.0
+                    {
+                        self.drag_moved = true;
+                    }
+                    self.physics.x = nx as f32;
+                    self.physics.y = ny as f32;
+                    let now = Instant::now();
+                    self.vel_samples.push_back((now, gx, gy));
+                    while self.vel_samples.len() > 8 {
+                        self.vel_samples.pop_front();
+                    }
+                } else {
+                    if let Some((lx, ly)) = self.last_hover_pos {
+                        let dx = (gx - lx) as f32;
+                        let dy = (gy - ly) as f32;
+                        let d = (dx * dx + dy * dy).sqrt();
+                        if d >= 2.0 && self.physics.register_pet_motion(d) {
+                            actions.push(WindowAction::Petted);
+                        }
+                    }
+                    self.last_hover_pos = Some((gx, gy));
+                }
+            }
+            WinEventKind::MouseLeave => {
+                self.last_hover_pos = None;
+            }
+            WinEventKind::LeftUp { .. } => {
+                if self.dragging {
+                    self.dragging = false;
+                    self.win.set_capture(false);
+                    self.win.set_cursor(CursorShape::Hand);
+                    if self.drag_moved {
+                        let (vx, vy) = self.compute_release_velocity();
+                        self.physics.vx = vx;
+                        self.physics.vy = vy;
+                        let mon = monitor_for_point(
+                            self.physics.x.round() as i32,
+                            self.physics.y.round() as i32,
+                        );
+                        let gy = PetPhysics::ground_y(&mon, self.physics.scale);
+                        if self.physics.y < gy - 4.0 || vx.abs() > 80.0 || vy.abs() > 80.0 {
+                            self.physics.state = PetState::Falling;
+                        } else {
+                            self.physics.y = gy;
+                            self.physics.state = PetState::Idle;
+                        }
+                        actions.push(WindowAction::MovedCat(
+                            self.physics.x.round() as i32,
+                            self.physics.y.round() as i32,
+                        ));
+                    } else {
+                        self.physics.state = PetState::Idle;
+                        self.pending_single_click = Some(Instant::now());
+                    }
+                }
+            }
+            WinEventKind::LeftDoubleClick { .. } => {
+                self.pending_single_click = None;
+                self.dragging = false;
+                self.win.set_capture(false);
+                self.physics.set_reaction(PetState::Dance, 2.8);
+                actions.push(WindowAction::DoubleClickedCat);
+            }
+            WinEventKind::RightUp { gx, gy, .. } => {
+                actions.push(WindowAction::OpenContextMenu {
+                    screen_x: gx,
+                    screen_y: gy,
+                });
+            }
+            WinEventKind::Wheel {
+                delta, ctrl, shift, ..
+            } => {
+                if ctrl || shift {
+                    let step = if delta > 0 { 0.05 } else { -0.05 };
+                    let old_ground = {
+                        let m = monitor_for_point(
+                            self.physics.x.round() as i32,
+                            self.physics.y.round() as i32,
+                        );
+                        PetPhysics::ground_y(&m, self.physics.scale)
+                    };
+                    let was_grounded = (self.physics.y - old_ground).abs() < 6.0;
+                    self.physics.scale = (self.physics.scale + step).clamp(0.6, 2.5);
+                    if was_grounded {
+                        let m = monitor_for_point(
+                            self.physics.x.round() as i32,
+                            self.physics.y.round() as i32,
+                        );
+                        self.physics.y = PetPhysics::ground_y(&m, self.physics.scale);
+                    }
+                    actions.push(WindowAction::ScaleChanged(self.physics.scale));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn compute_release_velocity(&self) -> (f32, f32) {
+        if self.vel_samples.len() < 2 {
+            return (0.0, 0.0);
+        }
+        let now = Instant::now();
+        let old = self
+            .vel_samples
+            .iter()
+            .find(|(t, _, _)| now.duration_since(*t).as_secs_f32() <= 0.14)
+            .or_else(|| self.vel_samples.front());
+        let latest = self.vel_samples.back();
+        if let (Some((t0, x0, y0)), Some((t1, x1, y1))) = (old, latest) {
+            let dt = t1.duration_since(*t0).as_secs_f32();
+            if dt > 0.008 {
+                let vx = ((x1 - x0) as f32 / dt).clamp(-THROW_MAX, THROW_MAX);
+                let vy = ((y1 - y0) as f32 / dt).clamp(-THROW_MAX, THROW_MAX);
+                return (vx, vy);
+            }
+        }
+        (0.0, 0.0)
+    }
+
+    pub fn tick(&mut self, allow_wander: bool, actions: &mut Vec<WindowAction>) {
+        let now = Instant::now();
+        let dt = now.duration_since(self.last_tick).as_secs_f32().clamp(0.001, 0.08);
+        self.last_tick = now;
+
+        if let Some(clicked_at) = self.pending_single_click {
+            if now.duration_since(clicked_at).as_millis() as u64 >= double_click_time_ms() {
+                self.pending_single_click = None;
+                actions.push(WindowAction::ClickedCat);
+            }
+        }
+
+        if !self.visible_enabled || self.fullscreen_hidden {
+            return;
+        }
+
+        let monitors = all_monitors();
+        let cur_mon = monitor_for_point(
+            self.physics.x.round() as i32,
+            self.physics.y.round() as i32,
+        );
+        let (x_min, x_max) =
+            PetPhysics::x_bounds(&monitors, &cur_mon, self.multi_monitor, self.physics.scale);
+        let gy = PetPhysics::ground_y(&cur_mon, self.physics.scale);
+        let top_y = cur_mon.work.1 as f32 - PAD * self.physics.scale;
+
+        if self.physics.state == PetState::Falling {
+            self.physics.anim_t += dt;
+            self.physics.step_falling(dt, x_min, x_max, top_y, gy);
+        } else {
+            let hour = chrono::Local::now().hour();
+            self.physics
+                .step_autonomous(dt, x_min, x_max, gy, allow_wander, hour);
+        }
+
+        let has_hearts = self
+            .physics
+            .pet_hearts_until
+            .map(|u| now < u)
+            .unwrap_or(false);
+        let has_wave = self
+            .physics
+            .pet_wave_until
+            .map(|u| now < u)
+            .unwrap_or(false);
+        let has_squash = self.physics.landing_squash_t > 0.001;
+        let min_frame = if self.physics.state.is_active_anim()
+            || has_hearts
+            || has_wave
+            || has_squash
+            || self.speaking
+        {
+            Duration::from_millis(28)
+        } else {
+            Duration::from_millis(90)
+        };
+        if now.duration_since(self.last_render) < min_frame {
+            return;
+        }
+        self.last_render = now;
+        self.render();
+    }
+
+    pub fn render(&mut self) {
+        if !self.visible_enabled || self.fullscreen_hidden {
+            return;
+        }
+        let sz = self.physics.window_size().max(48) as u32;
+        let Some(mut pm) = Pixmap::new(sz, sz) else {
+            return;
+        };
+
+        let now = Instant::now();
+        let (cx, cy) = cursor_pos();
+        let look = self.physics.look_offset(cx, cy);
+        let state_str = self.physics.state.as_sprite_state();
+
+        let hearts_age = self.physics.pet_hearts_until.and_then(|u| {
+            if now < u {
+                Some(2.6 - u.duration_since(now).as_secs_f32())
+            } else {
+                None
+            }
+        });
+        let petting_glow = if hearts_age.is_some() { 0.85 } else { 0.0 };
+
+        let wave_angle = self.physics.pet_wave_until.and_then(|u| {
+            if now < u {
+                let rem = u.duration_since(now).as_secs_f32();
+                let env = (rem / 0.25).min(1.0) * ((1.45 - rem) / 0.18).clamp(0.0, 1.0);
+                Some((self.physics.anim_t * 14.0).sin() * 24.0 * env)
+            } else {
+                None
+            }
+        });
+
+        let squash = self.physics.current_squash();
+
+        let ctx = PoseContext {
+            key: state_str,
+            t: self.physics.anim_t,
+            age: self.physics.anim_t,
+            look,
+            hop: 0.0,
+            squash,
+            hearts_age,
+            happy: matches!(self.physics.state, PetState::Success | PetState::Dance),
+            speaking: self.speaking,
+            wave_angle,
+            petting_glow,
+        };
+
+        let mut pose = compute_pose(&ctx);
+        pose.accessories = self.effective_worn();
+        if let Some(age) = hearts_age {
+            let env = ((age / 2.6).clamp(0.0, 1.0) * std::f32::consts::PI).sin();
+            pose.head_rot += env * 8.5 * self.physics.pet_tilt_sign;
+        }
+        let droop = self.physics.ear_droop();
+        pose.ear_l -= droop * 8.0;
+        pose.ear_r += droop * 8.0;
+
+        let mut c = Canvas::new(&mut pm);
+        c.scale(self.physics.scale, self.physics.scale);
+        c.translate(PAD, PAD);
+
+        let alpha = if self.ghost_mode {
+            0.55
+        } else {
+            self.opacity
+        };
+
+        if self.sprites.usable() {
+            let (anim_opt, flip, _) = self.sprites.get(state_str);
+            if let Some(anim) = anim_opt {
+                let frame = anim.frame_at(self.physics.anim_t * 1000.0);
+                let do_flip = (self.physics.facing < 0) ^ flip;
+                if do_flip {
+                    c.save();
+                    c.translate(BASE, 0.0);
+                    c.scale(-1.0, 1.0);
+                    c.draw_pixmap_at(frame, 0.0, 0.0, BASE, BASE, 1.0);
+                    c.restore();
+                } else {
+                    c.draw_pixmap_at(frame, 0.0, 0.0, BASE, BASE, 1.0);
+                }
+            }
+        } else if self.physics.facing < 0 {
+            c.save();
+            c.translate(BASE, 0.0);
+            c.scale(-1.0, 1.0);
+            draw_character(&mut c, &mut pose, &self.character_id);
+            c.restore();
+        } else {
+            draw_character(&mut c, &mut pose, &self.character_id);
+        }
+
+        self.win.present(
+            &pm,
+            self.physics.x.round() as i32,
+            self.physics.y.round() as i32,
+            alpha,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn falling_landing_triggers_and_decays_squash() {
+        let mut p = PetPhysics::new(200.0, 102.0, 1.0);
+        p.state = PetState::Falling;
+        p.vy = 100.0;
+        // Drop onto ground at y = 110 (impact vy = 100 + 2300*0.05 = 215 <= 260 -> settles)
+        p.step_falling(0.05, 0.0, 1000.0, 0.0, 110.0);
+        assert_eq!(p.state, PetState::Idle);
+        assert!(p.landing_squash_t > 0.4);
+        assert!(p.current_squash() > 0.2);
+
+        // Advance time until squash settles to 0
+        for _ in 0..20 {
+            p.step_autonomous(0.03, 0.0, 1000.0, 110.0, false, 12);
+        }
+        assert_eq!(p.landing_squash_t, 0.0);
+        assert_eq!(p.current_squash(), 0.0);
+    }
+}

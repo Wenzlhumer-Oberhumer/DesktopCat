@@ -1,14 +1,16 @@
-__pycache__/
-*.pyc
-buddy.log*
-config.json
-*.json.tmp
-desktop_organize_log.json
-build/
-dist/
-vendor/
-*.spec.bak
-*.egg-info/
-.pytest_cache/
-.venv-build/
-ref/*.jpg
+# Rust build & packaging artifacts
+/target/
+/dist/
+**/*.rs.bk
+*.pdb
+
+# Local AI runtime & models (never commit)
+/runtime/
+/models/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

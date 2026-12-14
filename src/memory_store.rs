@@ -1,0 +1,509 @@
+use chrono::Local;
+use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::paths::data_dir;
+
+pub const MAX_FACTS: usize = 30;
+
+const STOP_WORDS: &[&str] = &[
+    "aber", "alle", "allem", "allen", "aller", "alles", "als", "also", "am", "an",
+    "ander", "andere", "anderem", "anderen", "anderer", "anderes", "anderm", "andern",
+    "anderr", "anders", "auch", "auf", "aus", "bei", "beide", "beiden", "beides",
+    "beim", "bereits", "bist", "da", "dabei", "dadurch", "dafür", "daher", "damit",
+    "dann", "darüber", "darum", "das", "dass", "dein", "deine", "deinem", "deinen",
+    "deiner", "deines", "dem", "demselben", "den", "denn", "denselben", "der", "dere",
+    "derem", "deren", "derer", "derselbe", "des", "desselben", "dessen", "dich",
+    "die", "dies", "diese", "dieselbe", "dieselben", "diesem", "diesen", "dieser",
+    "dieses", "dir", "doch", "dort", "durch", "ein", "eine", "einem", "einen",
+    "einer", "eines", "einige", "einigen", "einiges", "einmal", "er", "es", "etwas",
+    "euch", "euer", "eure", "eurem", "euren", "eurer", "eures", "für", "ganz",
+    "gar", "habe", "haben", "hat", "hatte", "hatten", "hier", "hin", "hinter",
+    "ich", "ihm", "ihn", "ihr", "ihre", "ihrem", "ihren", "ihrer", "ihres",
+    "im", "immer", "in", "indem", "ins", "ist", "ja", "jede", "jedem", "jeden",
+    "jeder", "jedes", "jetzt", "kann", "kannst", "können", "könnt", "machen",
+    "man", "mehr", "mein", "meine", "meinem", "meinen", "meiner", "meines",
+    "mich", "mir", "mit", "nach", "nicht", "nichts", "noch", "nun", "nur",
+    "oder", "ohne", "sehr", "sein", "seine", "seinem", "seinen", "seiner",
+    "seines", "selbst", "sich", "sie", "sind", "so", "solche", "solchem",
+    "solchen", "solcher", "solches", "soll", "sollte", "sonst", "über", "um",
+    "und", "uns", "unser", "unsere", "unserem", "unseren", "unserer", "unseres",
+    "unter", "viel", "vom", "von", "vor", "war", "waren", "warst", "was", "weg",
+    "weil", "weiter", "welche", "welchem", "welchen", "welcher", "welches", "wenn",
+    "wer", "werde", "werden", "wie", "wieder", "will", "wir", "wird", "wirst",
+    "wo", "wollen", "wollte", "würde", "würden", "zu", "zum", "zur", "zwar",
+    "zwischen",
+];
+
+#[derive(Debug, Clone)]
+pub struct Fact {
+    pub id: i64,
+    pub ts: f64,
+    pub text: String,
+    pub due_date: Option<String>,
+    pub kind: String,
+}
+
+#[derive(Clone)]
+pub struct MemoryStore {
+    pub path: PathBuf,
+    lock: Arc<Mutex<()>>,
+}
+
+fn now_ts() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+impl MemoryStore {
+    pub fn open_default() -> rusqlite::Result<Self> {
+        Self::open(data_dir().join("mochi.db"))
+    }
+
+    pub fn open<P: AsRef<Path>>(db_path: P) -> rusqlite::Result<Self> {
+        let path = db_path.as_ref().to_path_buf();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let store = Self {
+            path,
+            lock: Arc::new(Mutex::new(())),
+        };
+        store.init_db()?;
+        Ok(store)
+    }
+
+    fn conn(&self) -> rusqlite::Result<Connection> {
+        let c = Connection::open(&self.path)?;
+        c.busy_timeout(std::time::Duration::from_secs(10))?;
+        Ok(c)
+    }
+
+    fn init_db(&self) -> rusqlite::Result<()> {
+        let _g = self.lock.lock().unwrap();
+        let db = self.conn()?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS conversations(id INTEGER PRIMARY KEY, started REAL, character TEXT, title TEXT);
+             CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, conversation_id INTEGER, ts REAL, role TEXT, text TEXT);
+             CREATE TABLE IF NOT EXISTS facts(id INTEGER PRIMARY KEY, ts REAL, text TEXT, due_date TEXT NULL, kind TEXT DEFAULT 'fact');
+             CREATE TABLE IF NOT EXISTS stats(key TEXT PRIMARY KEY, value TEXT);
+             CREATE TABLE IF NOT EXISTS friendship(id INTEGER PRIMARY KEY, points INTEGER, last_update TEXT);
+             CREATE TABLE IF NOT EXISTS friendship_daily(date TEXT, kind TEXT, count INTEGER, PRIMARY KEY(date, kind));
+             CREATE TABLE IF NOT EXISTS focus(date TEXT, minutes INTEGER, count INTEGER);
+             CREATE TABLE IF NOT EXISTS cards(id INTEGER PRIMARY KEY AUTOINCREMENT, deck TEXT, front TEXT, back TEXT, box INTEGER DEFAULT 1, due REAL DEFAULT 0.0);
+             CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT, color TEXT, x INTEGER, y INTEGER, done INTEGER DEFAULT 0);
+             CREATE TABLE IF NOT EXISTS play_sessions(session_id TEXT PRIMARY KEY, game TEXT, mode TEXT, score INTEGER, turns INTEGER, completed INTEGER, awarded INTEGER);
+             CREATE TABLE IF NOT EXISTS play_records(game TEXT, mode TEXT, score INTEGER, turns INTEGER, completed INTEGER, rounds INTEGER, completed_rounds INTEGER, PRIMARY KEY(game, mode));
+             CREATE TABLE IF NOT EXISTS play_preferences(game TEXT PRIMARY KEY, count INTEGER);
+             CREATE TABLE IF NOT EXISTS play_badges(name TEXT PRIMARY KEY);",
+        )?;
+        Ok(())
+    }
+
+    pub fn add_message(&self, role: &str, text: &str, character: &str) {
+        let clean = text.trim();
+        if clean.is_empty() {
+            return;
+        }
+        let now = now_ts();
+        let _g = self.lock.lock().unwrap();
+        let Ok(db) = self.conn() else { return };
+
+        let last_conv: Option<(i64, f64)> = db
+            .query_row(
+                "SELECT id, started FROM conversations ORDER BY started DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .unwrap_or(None);
+
+        let mut conv_id: Option<i64> = None;
+        if let Some((cid, started)) = last_conv {
+            let last_msg_ts: Option<f64> = db
+                .query_row(
+                    "SELECT ts FROM messages WHERE conversation_id = ?1 ORDER BY ts DESC LIMIT 1",
+                    params![cid],
+                    |r| r.get(0),
+                )
+                .optional()
+                .unwrap_or(None);
+            let last_activity = last_msg_ts.unwrap_or(started);
+            if (now - last_activity) < 1800.0 {
+                conv_id = Some(cid);
+            }
+        }
+
+        let final_cid = if let Some(cid) = conv_id {
+            let cur_title: Option<String> = db
+                .query_row(
+                    "SELECT title FROM conversations WHERE id = ?1",
+                    params![cid],
+                    |r| r.get(0),
+                )
+                .optional()
+                .unwrap_or(None);
+            if cur_title.as_deref() == Some("Neues Gespräch") && role == "user" {
+                let short: String = clean.chars().take(40).collect();
+                let _ = db.execute(
+                    "UPDATE conversations SET title = ?1 WHERE id = ?2",
+                    params![short, cid],
+                );
+            }
+            cid
+        } else {
+            let title: String = if role == "user" {
+                clean.chars().take(40).collect()
+            } else {
+                "Neues Gespräch".to_string()
+            };
+            if db
+                .execute(
+                    "INSERT INTO conversations(started, character, title) VALUES (?1, ?2, ?3)",
+                    params![now, character, title],
+                )
+                .is_err()
+            {
+                return;
+            }
+            db.last_insert_rowid()
+        };
+
+        let _ = db.execute(
+            "INSERT INTO messages(conversation_id, ts, role, text) VALUES (?1, ?2, ?3, ?4)",
+            params![final_cid, now, role, clean],
+        );
+    }
+
+    pub fn add_fact(&self, text: &str, due_date: Option<&str>, kind: &str) -> i64 {
+        let clean = text.trim();
+        let now = now_ts();
+        let _g = self.lock.lock().unwrap();
+        let Ok(db) = self.conn() else { return 0 };
+        if db
+            .execute(
+                "INSERT INTO facts(ts, text, due_date, kind) VALUES (?1, ?2, ?3, ?4)",
+                params![now, clean, due_date, kind],
+            )
+            .is_err()
+        {
+            return 0;
+        }
+        let id = db.last_insert_rowid();
+        let _ = db.execute(
+            "DELETE FROM facts WHERE id NOT IN (SELECT id FROM facts ORDER BY ts DESC, id DESC LIMIT ?1)",
+            params![MAX_FACTS as i64],
+        );
+        id
+    }
+
+    pub fn facts(&self) -> Vec<Fact> {
+        let _g = self.lock.lock().unwrap();
+        let Ok(db) = self.conn() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = db.prepare("SELECT id, ts, text, due_date, kind FROM facts ORDER BY ts DESC") else {
+            return Vec::new();
+        };
+        let Ok(rows) = stmt.query_map([], |r| {
+            Ok(Fact {
+                id: r.get(0)?,
+                ts: r.get(1)?,
+                text: r.get(2)?,
+                due_date: r.get(3)?,
+                kind: r.get::<_, Option<String>>(4)?.unwrap_or_else(|| "fact".to_string()),
+            })
+        }) else {
+            return Vec::new();
+        };
+        rows.filter_map(|r| r.ok()).collect()
+    }
+
+    pub fn relevant_snippets(&self, query: &str, limit: usize) -> Vec<String> {
+        let stop: HashSet<&str> = STOP_WORDS.iter().copied().collect();
+        let keywords: Vec<String> = query
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|w| w.chars().count() >= 4 && !stop.contains(w))
+            .map(|s| s.to_string())
+            .collect();
+        if keywords.is_empty() {
+            return Vec::new();
+        }
+        let now = now_ts();
+        let _g = self.lock.lock().unwrap();
+        let Ok(db) = self.conn() else {
+            return Vec::new();
+        };
+        let last_conv: Option<(i64, f64)> = db
+            .query_row(
+                "SELECT id, started FROM conversations ORDER BY started DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .unwrap_or(None);
+
+        let mut current_cid: Option<i64> = None;
+        if let Some((cid, started)) = last_conv {
+            let last_msg_ts: Option<f64> = db
+                .query_row(
+                    "SELECT ts FROM messages WHERE conversation_id = ?1 ORDER BY ts DESC LIMIT 1",
+                    params![cid],
+                    |r| r.get(0),
+                )
+                .optional()
+                .unwrap_or(None);
+            if (now - last_msg_ts.unwrap_or(started)) < 1800.0 {
+                current_cid = Some(cid);
+            }
+        }
+
+        let rows: Vec<(String, f64)> = if let Some(cid) = current_cid {
+            let Ok(mut stmt) = db.prepare(
+                "SELECT text, ts FROM messages WHERE conversation_id != ?1 ORDER BY ts DESC",
+            ) else {
+                return Vec::new();
+            };
+            stmt.query_map(params![cid], |r| Ok((r.get(0)?, r.get(1)?)))
+                .ok()
+                .map(|it| it.filter_map(|r| r.ok()).collect())
+                .unwrap_or_default()
+        } else {
+            let Ok(mut stmt) = db.prepare("SELECT text, ts FROM messages ORDER BY ts DESC") else {
+                return Vec::new();
+            };
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .ok()
+                .map(|it| it.filter_map(|r| r.ok()).collect())
+                .unwrap_or_default()
+        };
+
+        let mut scored: Vec<(usize, f64, String)> = Vec::new();
+        for (msg_text, ts) in rows {
+            let low = msg_text.to_lowercase();
+            let matches = keywords.iter().filter(|kw| low.contains(kw.as_str())).count();
+            if matches > 0 {
+                let snip: String = msg_text.chars().take(200).collect();
+                scored.push((matches, ts, snip));
+            }
+        }
+        scored.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal))
+        });
+        scored.into_iter().take(limit).map(|s| s.2).collect()
+    }
+
+    pub fn get_stat(&self, key: &str) -> Option<String> {
+        let _g = self.lock.lock().unwrap();
+        let db = self.conn().ok()?;
+        db.query_row(
+            "SELECT value FROM stats WHERE key = ?1",
+            params![key],
+            |r| r.get(0),
+        )
+        .optional()
+        .unwrap_or(None)
+    }
+
+    pub fn all_stats(&self) -> HashMap<String, String> {
+        let _g = self.lock.lock().unwrap();
+        let mut out = HashMap::new();
+        let Ok(db) = self.conn() else { return out };
+        let Ok(mut stmt) = db.prepare("SELECT key, value FROM stats") else {
+            return out;
+        };
+        if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+            for r in rows.flatten() {
+                out.insert(r.0, r.1);
+            }
+        }
+        out
+    }
+
+    pub fn set_stat(&self, key: &str, value: &str) {
+        let _g = self.lock.lock().unwrap();
+        if let Ok(db) = self.conn() {
+            let _ = db.execute(
+                "INSERT INTO stats(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            );
+        }
+    }
+
+    pub fn increment_stat(&self, key: &str, amount: i64) -> i64 {
+        let _g = self.lock.lock().unwrap();
+        let Ok(db) = self.conn() else { return 0 };
+        let _ = db.execute(
+            "INSERT INTO stats(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + excluded.value",
+            params![key, amount.to_string()],
+        );
+        db.query_row(
+            "SELECT value FROM stats WHERE key = ?1",
+            params![key],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0)
+    }
+
+    pub fn get_friendship_points(&self) -> i64 {
+        let _g = self.lock.lock().unwrap();
+        let Ok(db) = self.conn() else { return 0 };
+        db.query_row("SELECT points FROM friendship WHERE id = 1", [], |r| r.get(0))
+            .optional()
+            .unwrap_or(None)
+            .unwrap_or(0)
+    }
+
+    pub fn set_friendship_points(&self, points: i64) {
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let _g = self.lock.lock().unwrap();
+        if let Ok(db) = self.conn() {
+            let _ = db.execute(
+                "INSERT INTO friendship(id, points, last_update) VALUES(1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET points = excluded.points, last_update = excluded.last_update",
+                params![points, today],
+            );
+        }
+    }
+
+    pub fn award_friendship(&self, kind: &str, date_str: &str, limit: i64, points: i64) -> (i64, i64) {
+        let _g = self.lock.lock().unwrap();
+        let Ok(mut db) = self.conn() else { return (0, 0) };
+        let Ok(tx) = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) else {
+            return (0, 0);
+        };
+        let old: i64 = tx
+            .query_row("SELECT points FROM friendship WHERE id = 1", [], |r| r.get(0))
+            .optional()
+            .unwrap_or(None)
+            .unwrap_or(0);
+        let count: i64 = tx
+            .query_row(
+                "SELECT count FROM friendship_daily WHERE date = ?1 AND kind = ?2",
+                params![date_str, kind],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap_or(None)
+            .unwrap_or(0);
+        if count >= limit {
+            let _ = tx.commit();
+            return (old, old);
+        }
+        let new = old + points;
+        let _ = tx.execute(
+            "INSERT INTO friendship_daily(date, kind, count) VALUES(?1, ?2, 1) ON CONFLICT(date, kind) DO UPDATE SET count = count + 1",
+            params![date_str, kind],
+        );
+        let _ = tx.execute(
+            "INSERT INTO friendship(id, points, last_update) VALUES(1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET points = excluded.points, last_update = excluded.last_update",
+            params![new, date_str],
+        );
+        let _ = tx.commit();
+        (old, new)
+    }
+
+    pub fn claim_achievement(&self, ach_id: &str, stat: &str, target: i64, reward: i64) -> bool {
+        let _g = self.lock.lock().unwrap();
+        let Ok(mut db) = self.conn() else { return false };
+        let Ok(tx) = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) else {
+            return false;
+        };
+        let key = format!("ach_unlocked_{ach_id}");
+        let existing: Option<String> = tx
+            .query_row("SELECT value FROM stats WHERE key = ?1", params![key], |r| r.get(0))
+            .optional()
+            .unwrap_or(None);
+        if existing.as_deref() == Some("1") {
+            return false;
+        }
+        let _ = tx.execute(
+            "INSERT INTO stats(key, value) VALUES(?1, '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key],
+        );
+        let cur_stat: i64 = tx
+            .query_row("SELECT value FROM stats WHERE key = ?1", params![stat], |r| r.get::<_, String>(0))
+            .optional()
+            .unwrap_or(None)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        let progress = cur_stat.max(target);
+        let _ = tx.execute(
+            "INSERT INTO stats(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![stat, progress.to_string()],
+        );
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let _ = tx.execute(
+            "INSERT INTO friendship(id, points, last_update) VALUES(1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET points = points + excluded.points, last_update = excluded.last_update",
+            params![reward, today],
+        );
+        tx.commit().is_ok()
+    }
+
+    pub fn wipe_everything(&self) {
+        let _g = self.lock.lock().unwrap();
+        let Ok(mut db) = self.conn() else { return };
+        if let Ok(tx) = db.transaction() {
+            for tbl in [
+                "messages",
+                "conversations",
+                "facts",
+                "stats",
+                "friendship",
+                "friendship_daily",
+                "focus",
+                "cards",
+                "notes",
+                "play_sessions",
+                "play_records",
+                "play_preferences",
+                "play_badges",
+            ] {
+                let _ = tx.execute(&format!("DELETE FROM {tbl}"), []);
+            }
+            let _ = tx.commit();
+        }
+        let _ = db.execute_batch("VACUUM;");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sqlite_store_facts_cap_friendship_and_wipe() {
+        let dir = std::env::temp_dir().join(format!("dc_db_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = MemoryStore::open(dir.join("mochi.db")).unwrap();
+
+        for i in 0..35 {
+            store.add_fact(&format!("Fakt {i}"), None, "fact");
+        }
+        assert_eq!(store.facts().len(), MAX_FACTS);
+
+        let (old, new) = store.award_friendship("chat", "2026-12-14", 2, 1);
+        assert_eq!((old, new), (0, 1));
+        let (old2, new2) = store.award_friendship("chat", "2026-12-14", 2, 1);
+        assert_eq!((old2, new2), (1, 2));
+        let (old3, new3) = store.award_friendship("chat", "2026-12-14", 2, 1);
+        assert_eq!((old3, new3), (2, 2)); // daily cap enforced
+
+        assert!(store.claim_achievement("gourmet", "treats_given", 25, 75));
+        assert!(!store.claim_achievement("gourmet", "treats_given", 25, 75));
+        assert_eq!(store.get_friendship_points(), 77);
+
+        store.wipe_everything();
+        assert_eq!(store.get_friendship_points(), 0);
+        assert!(store.facts().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

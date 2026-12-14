@@ -1,6 +1,6 @@
-; Inno Setup 6 Script fuer Desktop Cat
+; Inno Setup 6 Script fuer Desktop Cat (Pure Rust Edition)
 #ifndef AppVersion
-#define AppVersion "2.2.0"
+#define AppVersion "6.0.0"
 #endif
 
 [Setup]
@@ -15,7 +15,7 @@ OutputDir=..\dist
 OutputBaseFilename=DesktopCat-Setup-{#AppVersion}
 SetupIconFile=..\assets\mochi.ico
 UninstallDisplayIcon={app}\DesktopCat.exe
-AppMutex=MochiDesktopPetMutex
+AppMutex=MochiDesktopPetMutex,MochiSeasonsOnlyMutex
 CloseApplications=yes
 Compression=lzma2
 SolidCompression=yes
@@ -31,7 +31,7 @@ Name: "desktopicon"; Description: "Desktop-Verknüpfung erstellen"
 Name: "autostart";   Description: "Desktop Cat mit Windows starten"
 
 [InstallDelete]
-; Alte DLLs/Module von 4.x entfernen, damit nichts Verwaistes liegen bleibt
+; Alte PyQt6/PyInstaller Reste von <=5.x entfernen
 Type: filesandordirs; Name: "{app}\_internal"
 Type: files; Name: "{app}\Mochi.exe"
 Type: files; Name: "{userprograms}\Mochi.lnk"
@@ -44,6 +44,7 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreve
 
 [Icons]
 Name: "{userprograms}\Desktop Cat"; Filename: "{app}\DesktopCat.exe"
+Name: "{userprograms}\Desktop Cat – Saison-Welt"; Filename: "{app}\DesktopCat-SeasonsOnly.exe"
 Name: "{userdesktop}\Desktop Cat";  Filename: "{app}\DesktopCat.exe"; Tasks: desktopicon
 
 [Registry]
@@ -54,29 +55,28 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\DesktopCat.exe"; Description: "Desktop Cat jetzt starten"; Flags: nowait postinstall skipifsilent
-; nach Silent-Update trotzdem neu starten:
 Filename: "{app}\DesktopCat.exe"; Flags: nowait; Check: WizardSilent
 
 [UninstallRun]
 Filename: "taskkill"; Parameters: "/IM DesktopCat.exe /F"; Flags: runhidden; RunOnceId: "KillDesktopCat"
+Filename: "taskkill"; Parameters: "/IM DesktopCat-SeasonsOnly.exe /F"; Flags: runhidden; RunOnceId: "KillDesktopCatSeasons"
 Filename: "taskkill"; Parameters: "/IM Mochi.exe /F"; Flags: runhidden; RunOnceId: "KillMochi"
 
 [Code]
-// Auto-Update startet das Setup und beendet Desktop Cat danach: kurz warten, sonst bricht ein
-// stilles Setup wegen AppMutex ab. Haengt der Prozess, wird er im Silent-Modus beendet.
 function InitializeSetup(): Boolean;
 var
   I, ResultCode: Integer;
 begin
   I := 0;
-  while CheckForMutexes('MochiDesktopPetMutex') and (I < 20) do
+  while (CheckForMutexes('MochiDesktopPetMutex') or CheckForMutexes('MochiSeasonsOnlyMutex')) and (I < 20) do
   begin
     Sleep(500);
     I := I + 1;
   end;
-  if CheckForMutexes('MochiDesktopPetMutex') and WizardSilent then
+  if (CheckForMutexes('MochiDesktopPetMutex') or CheckForMutexes('MochiSeasonsOnlyMutex')) and WizardSilent then
   begin
     Exec('taskkill.exe', '/IM DesktopCat.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('taskkill.exe', '/IM DesktopCat-SeasonsOnly.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec('taskkill.exe', '/IM Mochi.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Sleep(1000);
   end;

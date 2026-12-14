@@ -1,0 +1,66 @@
+[package]
+name = "desktop_cat"
+version = "6.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Desktop Cat – Kylie, dein kleines Tamagotchi für den Windows-Desktop mit lokalem Qwen 3.5 4B & Saison-Welt"
+build = "build.rs"
+
+[lib]
+name = "desktop_cat"
+path = "src/lib.rs"
+
+[[bin]]
+name = "DesktopCat"
+path = "src/main.rs"
+
+[[bin]]
+name = "DesktopCat-SeasonsOnly"
+path = "src/bin/seasons_only.rs"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = { version = "0.4", features = ["serde"] }
+rand = "0.8"
+ureq = { version = "2.12", features = ["json"] }
+sha2 = "0.10"
+sha1 = "0.10"
+base64 = "0.22"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+tiny-skia = "0.11"
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png", "gif", "webp", "ico"] }
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts"] }
+winit = "0.30"
+
+[dependencies.windows]
+version = "0.58"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_Security_Credentials",
+    "Win32_System_DataExchange",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

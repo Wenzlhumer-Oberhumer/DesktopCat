@@ -1,23 +1,35 @@
-# 🐾 Desktop Cat – Kylie, dein kleines Tamagotchi für den Windows-Desktop
+# Desktop Cat 🐾❄️ — Native Rust Edition (v6.0.0)
 
-**Desktop Cat** ist eine süße kleine Katze (oder eine von 17 Figuren), die unten an deiner Taskleiste links und rechts spaziert, in der Nähe ihres Katzenbetts chillt und dir ab und zu eine kleine Frage stellt. Mehr nicht – ganz ruhig und gemütlich.
+Dein kleines Desktop-Tamagotchi **Kylie** (+ 16 weitere Gefährten) für Windows — komplett auf **natives Rust** (`windows` + `tiny-skia` + `egui` + `rusqlite`) umgeschrieben, mit **Saison-Welt** für jede Jahreszeit und **lokalem Qwen 3.5 4B KI-Gehirn**!
 
-## Neu in v5.0.0 – „Tamagotchi“
+## Zwei eigenständige Windows-Builds
 
-- **Nichts wird mehr abgeschnitten:** Schwanz, Ohren, Hüte und Effekte haben jetzt Platz (transparenter Rand, keine Maske mehr).
-- **Zurück zum Kern:** IT-Support, Skripte, Windows-Tools, Sprache, Spielzimmer, Haftnotizen und das Lively-Zimmer sind entfallen. Dein Gemini-Key und dein Freundschaftsstand bleiben erhalten.
-- **Ruhiges Tamagotchi:** Nur Hunger und Laune. Kein Betteln: Sie lässt nur die Ohren hängen und stellt höchstens einmal am Tag einen sanften Hinweis zu. Bleibt der PC aus, zählt höchstens ein halber Tag.
-- **Beim Bett:** Mit sichtbarem Bett bleibt sie in der Nähe und schläft dort öfter; ohne Bett wandert sie über die ganze Leiste.
-- **Passende Accessoires für jede Figur:** Alle 17 Figuren tragen ihre Accessoires an der richtigen Stelle, nicht passende sind gesperrt. 10 neue: Blumenkranz, Kopfhörer, Schwanzschleife, Glöckchen-Halsband, Rucksack, Erdbeermütze, Herzbrille, Fledermausflügel, Teetasse, Zauberhut.
-- **Kleine Fragen:** 37 lokale Fragen (Entweder-oder, Kennenlernen, Tages-Check-in, „Erinnerst du dich?“), standardmäßig selten (höchstens 4 am Tag, nie nachts oder im Vollbild). Mit Gemini-Key kommen täglich frische Fragen dazu – höchstens 5 Gemini-Anfragen pro Tag, bei einem Limit-Fehler gibt es eine Pause bis morgen.
-- **Bleibt:** Wollknäuel & Streicheln, Fotobox, Wetter- und Saison-Outfits, Freundschafts-Level mit Freischalt-Figuren, Update über GitHub.
+1. **`DesktopCat-Cat+Seasons-6.0.0.exe`** — Das volle Desktop-Cat-Erlebnis (alle 17 Charaktere, 28 Accessoires, Tamagotchi-Pflege, Wollknäuel, Laserpointer, Polaroid-Fotobox, lokales Qwen 3.5 4B Gehirn **+** Saison-Welt; jederzeit umschaltbar zwischen *Katze + Welt*, *Nur Saison-Welt* oder *Nur Katze*).
+2. **`DesktopCat-SeasonsOnly-6.0.0.exe`** — Schlanke Standalone-Version **nur für die Saison-Welt** (ohne Katze).
 
-## Gemini-Key (kostenlos)
+## Highlights
 
-Einstellungen → Gemini: eigenen kostenlosen API-Key von Google AI Studio eintragen. Er liegt im Windows-Anmeldeinformationsspeicher. Ohne Key funktioniert alles offline mit den lokalen Fragen.
+- **Pure Rust Native**: Kein Python, kein PyQt6 — eine einzige kompakte EXE, minimaler RAM-Verbrauch und 60-FPS-Layered-Windows.
+- **Saison-Welt (alle Jahreszeiten & Events)**:
+  - **Winter**: Bokeh- & Kristall-Schneeflocken, Schneeablagerung auf echten Fenster-Oberkanten & Taskleiste (DWM-Verdeckungserkennung), leuchtende Lichterketten, gelber **Schneepflug** mit Sprühbogen und baubarer 3-Stufen-**Schneemann**.
+  - **Frühling**: Kirschblüten, Blüten-Bonsai & Frühlingsbrise.
+  - **Sommer**: Glühwürmchen, warmer Strandsand & baubare Sandburg.
+  - **Herbst**: Herbstlaub, fleißiger Igel & Kürbislaterne.
+  - **Halloween**: Fledermäuse, lila Nebel, kleiner Besen-Geist & 3-stufiges Kürbis-Totem.
+  - **Silvester**: Aufsteigende Feuerwerksraketen, Konfetti & klickbare Raketenkiste.
+  - **Sternennacht**: Funkelnde Sterne, Sternschnuppen & Wunschglas.
+- **Lokales Qwen 3.5 4B KI-Gehirn**:
+  - 1-Klick-Installer in *Einstellungen → KI-Gehirn* lädt `llama-server` (Vulkan GPU + automatischem CPU-Fallback) und **Qwen 3.5 4B Q4_K_M** lokal herunter — 100 % offline, ohne API-Key und unbegrenzt!
+  - Alternativ werden **Ollama** (`qwen3.5:4b`) und die **Google Gemini API** unterstützt.
 
-## Starten / Bauen
+## Selbst bauen (Lokal, Windows)
 
-`start.bat` startet aus dem Quellcode (Python 3.11+, `pip install -r requirements.txt`). `build.ps1` baut Installer und Portable-Zip.
+Voraussetzungen: Rust (`rustup`, MSVC `x86_64-pc-windows-msvc`), optional Inno Setup 6 für den Installer.
 
-Lizenz: GPL-3.0-or-later, siehe `LICENSE`.
+```powershell
+# Unit-Tests + beide Release-EXEs (+ Setup-Installer, falls Inno Setup installiert ist)
+.\build.ps1
+
+# Ohne Installer
+.\build.ps1 -SkipInstaller
+```

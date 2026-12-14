@@ -1,0 +1,1006 @@
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use tiny_skia::Pixmap;
+
+#[derive(Debug, Clone, Copy)]
+pub struct MonitorRect {
+    pub full: (i32, i32, i32, i32), // (x, y, w, h)
+    pub work: (i32, i32, i32, i32), // (x, y, w, h)
+    pub is_primary: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum WinEventKind {
+    MouseMove { x: i32, y: i32, gx: i32, gy: i32, left_down: bool },
+    MouseLeave,
+    LeftDown { x: i32, y: i32, gx: i32, gy: i32 },
+    LeftUp { x: i32, y: i32, gx: i32, gy: i32 },
+    LeftDoubleClick { x: i32, y: i32, gx: i32, gy: i32 },
+    RightUp { x: i32, y: i32, gx: i32, gy: i32 },
+    Wheel { delta: i32, ctrl: bool, shift: bool },
+    KeyDown { vk: u16, ctrl: bool, shift: bool },
+    Char { ch: char },
+    KillFocus,
+    CloseRequested,
+}
+
+#[derive(Debug, Clone)]
+pub struct WinEvent {
+    pub hwnd: isize,
+    pub kind: WinEventKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CursorShape {
+    Arrow,
+    Hand,
+    ClosedHand,
+    IBeam,
+}
+
+thread_local! {
+    static EVENT_QUEUE: RefCell<VecDeque<WinEvent>> = RefCell::new(VecDeque::new());
+    static CURSOR_MAP: RefCell<HashMap<isize, CursorShape>> = RefCell::new(HashMap::new());
+    static TRACKED_HWNDS: RefCell<HashMap<isize, bool>> = RefCell::new(HashMap::new());
+}
+
+pub fn push_event(hwnd: isize, kind: WinEventKind) {
+    EVENT_QUEUE.with(|q| q.borrow_mut().push_back(WinEvent { hwnd, kind }));
+}
+
+pub fn drain_events() -> Vec<WinEvent> {
+    EVENT_QUEUE.with(|q| q.borrow_mut().drain(..).collect())
+}
+
+/// Pure helper checking whether `win_rect` `(wx, wy, ww, wh)` covers a monitor's
+/// `mon_full` `(mx, my, mw, mh)` as a fullscreen / borderless-fullscreen window.
+/// Requires all four edges to lie within a 4px borderless margin tolerance of
+/// (or extend beyond) the monitor bounds AND the intersection area to cover
+/// at least 96% of the monitor area. Normal maximized windows leaving room for
+/// the taskbar fail the edge tolerance check and return `false`.
+pub fn rect_covers_monitor(
+    win_rect: (i32, i32, i32, i32),
+    mon_full: (i32, i32, i32, i32),
+) -> bool {
+    let (wx, wy, ww, wh) = win_rect;
+    let (mx, my, mw, mh) = mon_full;
+    if ww <= 0 || wh <= 0 || mw <= 0 || mh <= 0 {
+        return false;
+    }
+    const TOL: i32 = 4;
+    let w_right = wx.saturating_add(ww);
+    let w_bottom = wy.saturating_add(wh);
+    let m_right = mx.saturating_add(mw);
+    let m_bottom = my.saturating_add(mh);
+
+    if wx > mx.saturating_add(TOL)
+        || wy > my.saturating_add(TOL)
+        || w_right < m_right.saturating_sub(TOL)
+        || w_bottom < m_bottom.saturating_sub(TOL)
+    {
+        return false;
+    }
+
+    let ix0 = wx.max(mx);
+    let iy0 = wy.max(my);
+    let ix1 = w_right.min(m_right);
+    let iy1 = w_bottom.min(m_bottom);
+    if ix1 <= ix0 || iy1 <= iy0 {
+        return false;
+    }
+
+    let inter_area = (ix1 as i64 - ix0 as i64) * (iy1 as i64 - iy0 as i64);
+    let mon_area = (mw as i64) * (mh as i64);
+    inter_area * 100 >= mon_area * 96
+}
+
+#[cfg(target_os = "windows")]
+mod imp {
+    use super::*;
+    use std::ffi::c_void;
+    use std::sync::Once;
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{
+        BOOL, COLORREF, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+    };
+    use windows::Win32::Graphics::Dwm::{
+        DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+    };
+    use windows::Win32::Graphics::Gdi::{
+        BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
+        EndPaint, EnumDisplayMonitors, GetDC, GetMonitorInfoW, MonitorFromPoint,
+        MonitorFromWindow, ReleaseDC, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, HMONITOR,
+        MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, PAINTSTRUCT, SRCCOPY,
+    };
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+    };
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetDoubleClickTime, GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE,
+        TRACKMOUSEEVENT, VK_CONTROL, VK_SHIFT,
+    };
+    const WM_MOUSELEAVE: u32 = 0x02A3;
+    use windows::Win32::UI::Shell::{
+        SHQueryUserNotificationState, ShellExecuteW, QUNS_BUSY, QUNS_PRESENTATION_MODE,
+        QUNS_RUNNING_D3D_FULL_SCREEN,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+        EnumWindows, GetClassNameW, GetCursorPos, GetDesktopWindow, GetForegroundWindow,
+        GetShellWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowLongW, GetWindowRect,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible, LoadCursorW, PeekMessageW,
+        RegisterClassExW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+        ShowWindow, TranslateMessage, UpdateLayeredWindow, CS_DBLCLKS, GWL_EXSTYLE, HICON,
+        HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZEALL, MSG,
+        PM_REMOVE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_CHAR,
+        WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+        WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR,
+        WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_EX_TRANSPARENT, WS_POPUP,
+    };
+
+    const CLASS_NAME: &str = "DesktopCatLayeredWindowClass";
+    static REG_ONCE: Once = Once::new();
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn key_down(vk: i32) -> bool {
+        unsafe { (GetKeyState(vk) as u16 & 0x8000) != 0 }
+    }
+
+    fn signed_lo_hi(lp: LPARAM) -> (i32, i32) {
+        let x = (lp.0 & 0xFFFF) as i16 as i32;
+        let y = ((lp.0 >> 16) & 0xFFFF) as i16 as i32;
+        (x, y)
+    }
+
+    fn cursor_screen() -> (i32, i32) {
+        let mut pt = POINT::default();
+        unsafe {
+            let _ = GetCursorPos(&mut pt);
+        }
+        (pt.x, pt.y)
+    }
+
+    unsafe extern "system" fn wndproc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let id = hwnd.0 as isize;
+        match msg {
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let _ = BeginPaint(hwnd, &mut ps);
+                let _ = EndPaint(hwnd, &ps);
+                LRESULT(0)
+            }
+            WM_SETCURSOR => {
+                let shape = CURSOR_MAP.with(|m| m.borrow().get(&id).copied().unwrap_or(CursorShape::Arrow));
+                let res_id = match shape {
+                    CursorShape::Arrow => IDC_ARROW,
+                    CursorShape::Hand => IDC_HAND,
+                    CursorShape::ClosedHand => IDC_SIZEALL,
+                    CursorShape::IBeam => IDC_IBEAM,
+                };
+                if let Ok(hcur) = LoadCursorW(None, res_id) {
+                    SetCursor(hcur);
+                    return LRESULT(1);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_MOUSEMOVE => {
+                let already = TRACKED_HWNDS.with(|m| m.borrow().get(&id).copied().unwrap_or(false));
+                if !already {
+                    let mut tme = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    let _ = TrackMouseEvent(&mut tme);
+                    TRACKED_HWNDS.with(|m| m.borrow_mut().insert(id, true));
+                }
+                let (x, y) = signed_lo_hi(lparam);
+                let (gx, gy) = cursor_screen();
+                let left_down = (wparam.0 & 0x0001) != 0;
+                push_event(id, WinEventKind::MouseMove { x, y, gx, gy, left_down });
+                LRESULT(0)
+            }
+            WM_MOUSELEAVE => {
+                TRACKED_HWNDS.with(|m| m.borrow_mut().insert(id, false));
+                push_event(id, WinEventKind::MouseLeave);
+                LRESULT(0)
+            }
+            WM_LBUTTONDOWN => {
+                let (x, y) = signed_lo_hi(lparam);
+                let (gx, gy) = cursor_screen();
+                push_event(id, WinEventKind::LeftDown { x, y, gx, gy });
+                LRESULT(0)
+            }
+            WM_LBUTTONUP => {
+                let (x, y) = signed_lo_hi(lparam);
+                let (gx, gy) = cursor_screen();
+                push_event(id, WinEventKind::LeftUp { x, y, gx, gy });
+                LRESULT(0)
+            }
+            WM_LBUTTONDBLCLK => {
+                let (x, y) = signed_lo_hi(lparam);
+                let (gx, gy) = cursor_screen();
+                push_event(id, WinEventKind::LeftDoubleClick { x, y, gx, gy });
+                LRESULT(0)
+            }
+            WM_RBUTTONUP => {
+                let (x, y) = signed_lo_hi(lparam);
+                let (gx, gy) = cursor_screen();
+                push_event(id, WinEventKind::RightUp { x, y, gx, gy });
+                LRESULT(0)
+            }
+            WM_MOUSEWHEEL => {
+                let delta = ((wparam.0 >> 16) as i16) as i32;
+                let ctrl = key_down(VK_CONTROL.0 as i32);
+                let shift = key_down(VK_SHIFT.0 as i32);
+                push_event(id, WinEventKind::Wheel { delta, ctrl, shift });
+                LRESULT(0)
+            }
+            WM_KEYDOWN => {
+                let vk = wparam.0 as u16;
+                let ctrl = key_down(VK_CONTROL.0 as i32);
+                let shift = key_down(VK_SHIFT.0 as i32);
+                push_event(id, WinEventKind::KeyDown { vk, ctrl, shift });
+                LRESULT(0)
+            }
+            WM_CHAR => {
+                if let Some(ch) = char::from_u32(wparam.0 as u32) {
+                    push_event(id, WinEventKind::Char { ch });
+                }
+                LRESULT(0)
+            }
+            WM_KILLFOCUS => {
+                push_event(id, WinEventKind::KillFocus);
+                LRESULT(0)
+            }
+            WM_CLOSE => {
+                push_event(id, WinEventKind::CloseRequested);
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                CURSOR_MAP.with(|m| m.borrow_mut().remove(&id));
+                TRACKED_HWNDS.with(|m| m.borrow_mut().remove(&id));
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+
+    fn ensure_class_registered() {
+        REG_ONCE.call_once(|| unsafe {
+            let hinst = GetModuleHandleW(None).unwrap_or_default();
+            let cls = to_wide(CLASS_NAME);
+            let wc = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                style: CS_DBLCLKS,
+                lpfnWndProc: Some(wndproc),
+                cbClsExtra: 0,
+                cbWndExtra: 0,
+                hInstance: hinst.into(),
+                hIcon: Default::default(),
+                hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+                hbrBackground: Default::default(),
+                lpszMenuName: PCWSTR::null(),
+                lpszClassName: PCWSTR(cls.as_ptr()),
+                hIconSm: Default::default(),
+            };
+            RegisterClassExW(&wc);
+        });
+    }
+
+    pub struct LayeredWindow {
+        hwnd: HWND,
+        mem_dc: HDC,
+        hbitmap: HBITMAP,
+        old_obj: HGDIOBJ,
+        bits: *mut u8,
+        dib_w: i32,
+        dib_h: i32,
+        visible: bool,
+    }
+
+    impl LayeredWindow {
+        pub fn new(title: &str, topmost: bool, click_through: bool, no_activate: bool) -> Self {
+            ensure_class_registered();
+            let cls = to_wide(CLASS_NAME);
+            let ttl = to_wide(title);
+            let mut ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW;
+            if topmost {
+                ex |= WS_EX_TOPMOST;
+            }
+            if click_through {
+                ex |= WS_EX_TRANSPARENT;
+            }
+            if no_activate {
+                ex |= WS_EX_NOACTIVATE;
+            }
+            unsafe {
+                let hinst = GetModuleHandleW(None).unwrap_or_default();
+                let hwnd = CreateWindowExW(
+                    ex,
+                    PCWSTR(cls.as_ptr()),
+                    PCWSTR(ttl.as_ptr()),
+                    WS_POPUP,
+                    0,
+                    0,
+                    1,
+                    1,
+                    None,
+                    None,
+                    hinst,
+                    None,
+                )
+                .expect("CreateWindowExW failed");
+                Self {
+                    hwnd,
+                    mem_dc: HDC::default(),
+                    hbitmap: HBITMAP::default(),
+                    old_obj: HGDIOBJ::default(),
+                    bits: std::ptr::null_mut(),
+                    dib_w: 0,
+                    dib_h: 0,
+                    visible: false,
+                }
+            }
+        }
+
+        pub fn id(&self) -> isize {
+            self.hwnd.0 as isize
+        }
+
+        pub fn hwnd(&self) -> HWND {
+            self.hwnd
+        }
+
+        pub fn is_visible(&self) -> bool {
+            self.visible
+        }
+
+        pub fn set_cursor(&self, shape: CursorShape) {
+            CURSOR_MAP.with(|m| m.borrow_mut().insert(self.id(), shape));
+        }
+
+        pub fn set_capture(&self, on: bool) {
+            unsafe {
+                if on {
+                    SetCapture(self.hwnd);
+                } else {
+                    let _ = ReleaseCapture();
+                }
+            }
+        }
+
+        pub fn show(&mut self) {
+            if !self.visible {
+                self.visible = true;
+                unsafe {
+                    let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+                }
+            }
+        }
+
+        pub fn hide(&mut self) {
+            if self.visible {
+                self.visible = false;
+                unsafe {
+                    let _ = ShowWindow(self.hwnd, SW_HIDE);
+                }
+            }
+        }
+
+        pub fn raise(&self, topmost: bool) {
+            unsafe {
+                let insert_after = if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    insert_after,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
+        }
+
+        pub fn set_topmost(&self, topmost: bool) {
+            self.raise(topmost);
+        }
+
+        pub fn set_click_through(&self, on: bool) {
+            unsafe {
+                let cur = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+                let flag = WS_EX_TRANSPARENT.0 as isize;
+                let next = if on { cur | flag } else { cur & !flag };
+                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, next);
+            }
+        }
+
+        pub fn force_foreground(&self) {
+            unsafe {
+                let fg = GetForegroundWindow();
+                if fg.0.is_null() || fg == self.hwnd {
+                    let _ = SetForegroundWindow(self.hwnd);
+                    return;
+                }
+                let fg_tid = GetWindowThreadProcessId(fg, None);
+                let cur_tid = GetCurrentThreadId();
+                if fg_tid != cur_tid {
+                    let _ = AttachThreadInput(cur_tid, fg_tid, true);
+                    let _ = SetForegroundWindow(self.hwnd);
+                    let _ = AttachThreadInput(cur_tid, fg_tid, false);
+                } else {
+                    let _ = SetForegroundWindow(self.hwnd);
+                }
+            }
+        }
+
+        fn ensure_dib(&mut self, w: i32, h: i32) {
+            if self.dib_w == w && self.dib_h == h && !self.bits.is_null() {
+                return;
+            }
+            self.free_dib();
+            unsafe {
+                let screen_dc = GetDC(None);
+                let mem_dc = CreateCompatibleDC(screen_dc);
+                let bmi = BITMAPINFO {
+                    bmiHeader: BITMAPINFOHEADER {
+                        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                        biWidth: w,
+                        biHeight: -h, // top-down
+                        biPlanes: 1,
+                        biBitCount: 32,
+                        biCompression: BI_RGB.0,
+                        biSizeImage: 0,
+                        biXPelsPerMeter: 0,
+                        biYPelsPerMeter: 0,
+                        biClrUsed: 0,
+                        biClrImportant: 0,
+                    },
+                    bmiColors: [Default::default()],
+                };
+                let mut bits: *mut c_void = std::ptr::null_mut();
+                let hbmp = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+                    .expect("CreateDIBSection failed");
+                let old = SelectObject(mem_dc, hbmp);
+                let _ = ReleaseDC(None, screen_dc);
+                self.mem_dc = mem_dc;
+                self.hbitmap = hbmp;
+                self.old_obj = old;
+                self.bits = bits as *mut u8;
+                self.dib_w = w;
+                self.dib_h = h;
+            }
+        }
+
+        fn free_dib(&mut self) {
+            unsafe {
+                if !self.mem_dc.0.is_null() {
+                    if !self.old_obj.0.is_null() {
+                        SelectObject(self.mem_dc, self.old_obj);
+                    }
+                    if !self.hbitmap.0.is_null() {
+                        let _ = DeleteObject(self.hbitmap);
+                    }
+                    let _ = DeleteDC(self.mem_dc);
+                }
+            }
+            self.mem_dc = HDC::default();
+            self.hbitmap = HBITMAP::default();
+            self.old_obj = HGDIOBJ::default();
+            self.bits = std::ptr::null_mut();
+            self.dib_w = 0;
+            self.dib_h = 0;
+        }
+
+        pub fn present(&mut self, pm: &Pixmap, x: i32, y: i32, global_alpha: f32) {
+            let w = pm.width() as i32;
+            let h = pm.height() as i32;
+            if w <= 0 || h <= 0 {
+                return;
+            }
+            self.ensure_dib(w, h);
+            let src = pm.pixels();
+            let count = (w * h) as usize;
+            unsafe {
+                let dst = std::slice::from_raw_parts_mut(self.bits, count * 4);
+                for (i, p) in src.iter().enumerate() {
+                    let off = i * 4;
+                    dst[off] = p.blue();
+                    dst[off + 1] = p.green();
+                    dst[off + 2] = p.red();
+                    dst[off + 3] = p.alpha();
+                }
+                let pt_dst = POINT { x, y };
+                let sz = SIZE { cx: w, cy: h };
+                let pt_src = POINT { x: 0, y: 0 };
+                let blend = BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    BlendFlags: 0,
+                    SourceConstantAlpha: (global_alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+                    AlphaFormat: AC_SRC_ALPHA as u8,
+                };
+                let _ = UpdateLayeredWindow(
+                    self.hwnd,
+                    HDC::default(),
+                    Some(&pt_dst),
+                    Some(&sz),
+                    self.mem_dc,
+                    Some(&pt_src),
+                    COLORREF(0),
+                    Some(&blend),
+                    ULW_ALPHA,
+                );
+            }
+        }
+    }
+
+    impl Drop for LayeredWindow {
+        fn drop(&mut self) {
+            self.free_dib();
+            unsafe {
+                if !self.hwnd.0.is_null() {
+                    let _ = DestroyWindow(self.hwnd);
+                }
+            }
+        }
+    }
+
+    pub fn pump_messages() {
+        unsafe {
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+
+    unsafe extern "system" fn enum_mon_cb(
+        hmon: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        data: LPARAM,
+    ) -> BOOL {
+        let list = &mut *(data.0 as *mut Vec<MonitorRect>);
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+            let r = mi.rcMonitor;
+            let w = mi.rcWork;
+            list.push(MonitorRect {
+                full: (r.left, r.top, r.right - r.left, r.bottom - r.top),
+                work: (w.left, w.top, w.right - w.left, w.bottom - w.top),
+                is_primary: (mi.dwFlags & 1) != 0,
+            });
+        }
+        BOOL(1)
+    }
+
+    pub fn all_monitors() -> Vec<MonitorRect> {
+        let mut list = Vec::new();
+        unsafe {
+            let _ = EnumDisplayMonitors(
+                None,
+                None,
+                Some(enum_mon_cb),
+                LPARAM(&mut list as *mut _ as isize),
+            );
+        }
+        if list.is_empty() {
+            list.push(MonitorRect {
+                full: (0, 0, 1920, 1080),
+                work: (0, 0, 1920, 1040),
+                is_primary: true,
+            });
+        }
+        list
+    }
+
+    pub fn primary_monitor() -> MonitorRect {
+        let all = all_monitors();
+        all.iter()
+            .copied()
+            .find(|m| m.is_primary)
+            .unwrap_or(all[0])
+    }
+
+    pub fn monitor_for_point(x: i32, y: i32) -> MonitorRect {
+        unsafe {
+            let hmon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                let r = mi.rcMonitor;
+                let w = mi.rcWork;
+                return MonitorRect {
+                    full: (r.left, r.top, r.right - r.left, r.bottom - r.top),
+                    work: (w.left, w.top, w.right - w.left, w.bottom - w.top),
+                    is_primary: (mi.dwFlags & 1) != 0,
+                };
+            }
+        }
+        primary_monitor()
+    }
+
+    pub fn virtual_screen_rect() -> (i32, i32, i32, i32) {
+        unsafe {
+            let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            let w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+            let h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            if w > 0 && h > 0 {
+                (x, y, w, h)
+            } else {
+                primary_monitor().full
+            }
+        }
+    }
+
+    pub fn cursor_pos() -> (i32, i32) {
+        cursor_screen()
+    }
+
+    /// Returns sorted, deduplicated indices into `all_monitors()` for every monitor
+    /// that currently has any visible, non-minimized, non-cloaked, non-shell fullscreen
+    /// window, or when Windows reports an active fullscreen/presentation notification state.
+    pub fn fullscreen_monitor_indices(ignore_hwnds: &[isize]) -> Vec<usize> {
+        let monitors = all_monitors();
+        if monitors.is_empty() {
+            return Vec::new();
+        }
+
+        struct FsCtx<'a> {
+            ignore: &'a [isize],
+            monitors: &'a [MonitorRect],
+            desktop: HWND,
+            shell: HWND,
+            found: Vec<usize>,
+        }
+
+        unsafe extern "system" fn enum_fs_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let ctx = &mut *(lparam.0 as *mut FsCtx<'_>);
+            if hwnd == ctx.desktop || hwnd == ctx.shell {
+                return BOOL(1);
+            }
+            let id = hwnd.0 as isize;
+            if ctx.ignore.contains(&id) {
+                return BOOL(1);
+            }
+            if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+                return BOOL(1);
+            }
+
+            // Skip click-through overlays (e.g. our own overlays, GPU/FPS overlays, dimmers)
+            let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            if (ex_style & WS_EX_TRANSPARENT.0) != 0 {
+                return BOOL(1);
+            }
+
+            let mut cloaked: u32 = 0;
+            let _ = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                &mut cloaked as *mut u32 as *mut _,
+                std::mem::size_of::<u32>() as u32,
+            );
+            if cloaked != 0 {
+                return BOOL(1);
+            }
+
+            let mut buf = [0u16; 96];
+            let n = GetClassNameW(hwnd, &mut buf);
+            let cls = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+            if matches!(
+                cls.as_str(),
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "Windows.UI.Core.CoreWindow"
+                    | CLASS_NAME
+            ) {
+                return BOOL(1);
+            }
+
+            let mut r = RECT::default();
+            let dwm_ok = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                &mut r as *mut RECT as *mut _,
+                std::mem::size_of::<RECT>() as u32,
+            )
+            .is_ok();
+            if !dwm_ok || r.right <= r.left || r.bottom <= r.top {
+                if GetWindowRect(hwnd, &mut r).is_err() {
+                    return BOOL(1);
+                }
+            }
+            let win_rect = (r.left, r.top, r.right - r.left, r.bottom - r.top);
+            if win_rect.2 <= 0 || win_rect.3 <= 0 {
+                return BOOL(1);
+            }
+
+            for (idx, mon) in ctx.monitors.iter().enumerate() {
+                if !ctx.found.contains(&idx) && rect_covers_monitor(win_rect, mon.full) {
+                    ctx.found.push(idx);
+                }
+            }
+            BOOL(1)
+        }
+
+        let mut ctx = FsCtx {
+            ignore: ignore_hwnds,
+            monitors: &monitors,
+            desktop: unsafe { GetDesktopWindow() },
+            shell: unsafe { GetShellWindow() },
+            found: Vec::new(),
+        };
+
+        unsafe {
+            let _ = EnumWindows(Some(enum_fs_proc), LPARAM(&mut ctx as *mut _ as isize));
+
+            // Also check Windows shell fullscreen / D3D exclusive / presentation state
+            if let Ok(state) = SHQueryUserNotificationState() {
+                if state == QUNS_BUSY
+                    || state == QUNS_RUNNING_D3D_FULL_SCREEN
+                    || state == QUNS_PRESENTATION_MODE
+                {
+                    let fg = GetForegroundWindow();
+                    let mut matched_fg = false;
+                    if !fg.0.is_null()
+                        && fg != ctx.desktop
+                        && fg != ctx.shell
+                        && !ignore_hwnds.contains(&(fg.0 as isize))
+                    {
+                        let hmon = MonitorFromWindow(fg, MONITOR_DEFAULTTONULL);
+                        if !hmon.0.is_null() {
+                            let mut mi = MONITORINFO {
+                                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                                ..Default::default()
+                            };
+                            if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                                let mr = mi.rcMonitor;
+                                let fg_full =
+                                    (mr.left, mr.top, mr.right - mr.left, mr.bottom - mr.top);
+                                if let Some(idx) = monitors.iter().position(|m| m.full == fg_full) {
+                                    if !ctx.found.contains(&idx) {
+                                        ctx.found.push(idx);
+                                    }
+                                    matched_fg = true;
+                                }
+                            }
+                        }
+                    }
+                    if !matched_fg {
+                        for idx in 0..monitors.len() {
+                            if !ctx.found.contains(&idx) {
+                                ctx.found.push(idx);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        ctx.found.sort_unstable();
+        ctx.found.dedup();
+        ctx.found
+    }
+
+    pub fn is_fullscreen_foreground() -> bool {
+        !fullscreen_monitor_indices(&[]).is_empty()
+    }
+
+    pub fn capture_screen_bgra(x: i32, y: i32, w: i32, h: i32) -> Option<Pixmap> {
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        unsafe {
+            let screen_dc = GetDC(None);
+            let mem_dc = CreateCompatibleDC(screen_dc);
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                bmiColors: [Default::default()],
+            };
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            let Ok(hbmp) = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
+                let _ = DeleteDC(mem_dc);
+                let _ = ReleaseDC(None, screen_dc);
+                return None;
+            };
+            let old = SelectObject(mem_dc, hbmp);
+            let _ = BitBlt(mem_dc, 0, 0, w, h, screen_dc, x, y, SRCCOPY);
+            let mut pm = Pixmap::new(w as u32, h as u32)?;
+            let src = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize);
+            for (i, dst) in pm.pixels_mut().iter_mut().enumerate() {
+                let o = i * 4;
+                let b = src[o];
+                let g = src[o + 1];
+                let r = src[o + 2];
+                *dst = tiny_skia::PremultipliedColorU8::from_rgba(r, g, b, 255)
+                    .unwrap_or(tiny_skia::PremultipliedColorU8::TRANSPARENT);
+            }
+            SelectObject(mem_dc, old);
+            let _ = DeleteObject(hbmp);
+            let _ = DeleteDC(mem_dc);
+            let _ = ReleaseDC(None, screen_dc);
+            Some(pm)
+        }
+    }
+
+    pub fn clipboard_get_text() -> Option<String> {
+        unsafe {
+            if OpenClipboard(None).is_err() {
+                return None;
+            }
+            let mut out = None;
+            if let Ok(h) = GetClipboardData(13) {
+                // CF_UNICODETEXT = 13
+                let hg = HGLOBAL(h.0);
+                let ptr = GlobalLock(hg) as *const u16;
+                if !ptr.is_null() {
+                    let mut len = 0usize;
+                    while *ptr.add(len) != 0 {
+                        len += 1;
+                    }
+                    let slice = std::slice::from_raw_parts(ptr, len);
+                    out = Some(String::from_utf16_lossy(slice));
+                    let _ = GlobalUnlock(hg);
+                }
+            }
+            let _ = CloseClipboard();
+            out
+        }
+    }
+
+    pub fn clipboard_set_pixmap_white(pm: &Pixmap) -> bool {
+        let w = pm.width() as i32;
+        let h = pm.height() as i32;
+        if w <= 0 || h <= 0 {
+            return false;
+        }
+        let header_sz = std::mem::size_of::<BITMAPINFOHEADER>();
+        let pixel_bytes = (w * h * 4) as usize;
+        let total = header_sz + pixel_bytes;
+        unsafe {
+            let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, total) else {
+                return false;
+            };
+            let ptr = GlobalLock(hmem) as *mut u8;
+            if ptr.is_null() {
+                return false;
+            }
+            let hdr = BITMAPINFOHEADER {
+                biSize: header_sz as u32,
+                biWidth: w,
+                biHeight: h, // bottom-up DIB for CF_DIB
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                biSizeImage: pixel_bytes as u32,
+                ..Default::default()
+            };
+            std::ptr::copy_nonoverlapping(&hdr as *const _ as *const u8, ptr, header_sz);
+            let dst = std::slice::from_raw_parts_mut(ptr.add(header_sz), pixel_bytes);
+            let src = pm.pixels();
+            for row in 0..h {
+                let src_y = (h - 1 - row) as usize;
+                for col in 0..w as usize {
+                    let p = src[src_y * w as usize + col];
+                    let inv = 255u16.saturating_sub(p.alpha() as u16);
+                    // Flatten premultiplied over white (255, 255, 255)
+                    let r = p.red().saturating_add(inv as u8);
+                    let g = p.green().saturating_add(inv as u8);
+                    let b = p.blue().saturating_add(inv as u8);
+                    let off = (row as usize * w as usize + col) * 4;
+                    dst[off] = b;
+                    dst[off + 1] = g;
+                    dst[off + 2] = r;
+                    dst[off + 3] = 255;
+                }
+            }
+            let _ = GlobalUnlock(hmem);
+            if OpenClipboard(None).is_err() {
+                return false;
+            }
+            let _ = EmptyClipboard();
+            let ok = SetClipboardData(8, windows::Win32::Foundation::HANDLE(hmem.0)).is_ok(); // CF_DIB = 8
+            let _ = CloseClipboard();
+            ok
+        }
+    }
+
+    pub fn pixmap_to_hicon(pm: &Pixmap) -> Option<HICON> {
+        let w = pm.width() as i32;
+        let h = pm.height() as i32;
+        unsafe {
+            let screen_dc = GetDC(None);
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                bmiColors: [Default::default()],
+            };
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            let color_bmp = CreateDIBSection(screen_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+            let count = (w * h) as usize;
+            let dst = std::slice::from_raw_parts_mut(bits as *mut u8, count * 4);
+            for (i, p) in pm.pixels().iter().enumerate() {
+                let off = i * 4;
+                dst[off] = p.blue();
+                dst[off + 1] = p.green();
+                dst[off + 2] = p.red();
+                dst[off + 3] = p.alpha();
+            }
+            let mask_bmp = CreateDIBSection(screen_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+            let _ = ReleaseDC(None, screen_dc);
+            let ii = ICONINFO {
+                fIcon: BOOL(1),
+                xHotspot: 0,
+                yHotspot: 0,
+                hbmMask: mask_bmp,
+                hbmColor: color_bmp,
+            };
+            let icon = CreateIconIndirect(&ii).ok();
+            let _ = DeleteObject(color_bmp);
+            let _ = DeleteObject(mask_bmp);
+            icon
+        }
+    }
+
+    pub fn double_click_time_ms() -> u64 {
+        unsafe { (GetDoubleClickTime() as u64).clamp(150, 1200) }
+    }
+
+    pub fn open_path_or_url(target: &str) {
+        let verb = to_wide("open");
+        let file = to_wide(target);
+        unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR(verb.as_ptr()),
+                PCWSTR(file.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNOACTIVATE,
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub use imp::*;
