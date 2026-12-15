@@ -357,6 +357,8 @@ pub fn apply_cozy_theme(ctx: &egui::Context) {
     visuals.striped = true;
     ctx.set_visuals(visuals);
 
+    install_fallback_fonts(ctx);
+
     // Roomier, more readable layout for every dialog.
     ctx.style_mut(|style| {
         use egui::{FontId, TextStyle};
@@ -374,6 +376,25 @@ pub fn apply_cozy_theme(ctx: &egui::Context) {
         ]
         .into();
     });
+}
+
+/// egui's bundled fonts lack arrows/symbols (→ ← ↩ …), which rendered as □.
+/// Append Windows' Segoe UI + Segoe UI Symbol as fallbacks so any such glyph resolves.
+fn install_fallback_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let dir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
+    for (name, file) in [("segoe_ui", "segoeui.ttf"), ("segoe_symbol", "seguisym.ttf")] {
+        let Ok(bytes) = std::fs::read(std::path::Path::new(&dir).join("Fonts").join(file)) else {
+            continue;
+        };
+        fonts
+            .font_data
+            .insert(name.into(), Arc::new(egui::FontData::from_owned(bytes)));
+        for fam in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts.families.entry(fam).or_default().push(name.into());
+        }
+    }
+    ctx.set_fonts(fonts);
 }
 
 /// Pill-style tab button; returns true when clicked.
@@ -569,5 +590,22 @@ impl eframe::App for DialogHostApp {
             self.visible = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrows_render_with_fallback_fonts() {
+        let ctx = egui::Context::default();
+        let font = egui::FontId::proportional(15.0);
+        let _ = ctx.run(Default::default(), |_| {});
+        let before = ctx.fonts(|f| f.has_glyphs(&font, "→←↩"));
+        install_fallback_fonts(&ctx);
+        let _ = ctx.run(Default::default(), |_| {});
+        assert!(ctx.fonts(|f| f.has_glyphs(&font, "→←↩")), "arrows still missing");
+        println!("before fallback: {before}");
     }
 }
