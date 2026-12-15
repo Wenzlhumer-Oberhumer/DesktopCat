@@ -89,6 +89,97 @@ enum BgResult {
     UpdateError(String),
 }
 
+/// All state of the running app. The main loop calls one method per system each frame;
+/// the systems live in `app/*.rs` (#21) and share state only through these fields.
+struct App {
+    seasons_only: bool,
+    smoke_test: bool,
+    cfg: Config,
+    store: Arc<MemoryStore>,
+    opacity: f32,
+    always_on_top: bool,
+    multi_monitor: bool,
+    companion_sprites: SpriteLibrary,
+    pet: PetWindow,
+    bed: BedWindow,
+    yarn: YarnBallWindow,
+    laser: LaserPointerWindow,
+    bubble: SpeechBubble,
+    input_bar: InputBar,
+    icard: InteractionCard,
+    update_prompt: UpdatePrompt,
+    photo_flash: PhotoFlashOverlay,
+    season_world: SeasonWorldEngine,
+    tray_host: Option<tray::TrayHost>,
+    dialogs: DialogHost,
+    chat_history: Vec<(String, String)>,
+    pending_update: Option<(String, String, String, String, Vec<crate::updater::DeltaPatch>)>,
+    current_weather: Option<WeatherInfo>,
+    last_care_t: Instant,
+    last_friend_t: Instant,
+    last_full_t: Instant,
+    last_curious_t: Instant,
+    last_bedtime_t: Instant,
+    last_weather_t: Instant,
+    last_idle_unload_t: Instant,
+    last_update_check: Instant,
+    next_chatter_at: Instant,
+    last_bedtime_shown: Option<f64>,
+    paused_fullscreen: bool,
+    last_theme_apply: Option<(ActiveTheme, bool, bool)>,
+    last_theme_check: Instant,
+    cat_fullscreen_hidden: bool,
+    bed_fullscreen_hidden: bool,
+    running: bool,
+    tick_count: usize,
+    frame: Duration,
+    streaming_reply: bool,
+    cfg_dirty: bool,
+    last_zorder_fix: Instant,
+    ctx_tracker: crate::context::ContextTracker,
+    collectible: crate::windows::collectible::Collectible,
+    companions_raw: String,
+    companions: Vec<PetWindow>,
+    companion_meet: Instant,
+    room_raw: String,
+    room: Vec<crate::windows::furniture::Furniture>,
+    reminders: Vec<(Instant, String)>,
+    last_cfg_flush: Instant,
+    next_frame: Instant,
+    bg_tx: Sender<BgResult>,
+    bg_rx: Receiver<BgResult>,
+    raw_events: Vec<crate::gfx::layered_window::WinEvent>,
+    win_actions: Vec<WindowAction>,
+    sw_events: Vec<SeasonWorldEvent>,
+}
+
+mod background;
+mod dialog_actions;
+mod input;
+mod menu;
+mod pets;
+mod timers;
+mod window_actions;
+mod world;
+
+fn apply_visibility(
+    seasons_only: bool,
+    pet: &mut PetWindow,
+    bed: &mut BedWindow,
+    yarn: &mut YarnBallWindow,
+    laser: &mut LaserPointerWindow,
+    world_mode: WorldMode,
+    cfg: &Config,
+) {
+    let show_cat = !seasons_only && world_mode.shows_cat();
+    pet.set_visible(show_cat);
+    bed.set_visible(show_cat && cfg.get_bool("furniture.bed_visible", true));
+    if !show_cat {
+        yarn.hide();
+        laser.stop();
+    }
+}
+
 pub fn run_app(seasons_only: bool) {
     install_crash_handler();
     if std::env::args().any(|a| a == "--restore-theme") {
@@ -204,28 +295,19 @@ pub fn run_app(seasons_only: bool) {
     let mut bed = BedWindow::new(bed_pos, bed_visible, cfg.get_bool("furniture.always_on_top", false));
     let mut yarn = YarnBallWindow::new(always_on_top);
     let mut laser = LaserPointerWindow::new(always_on_top);
-    let mut bubble = SpeechBubble::new(always_on_top);
-    let mut input_bar = InputBar::new(always_on_top);
-    let mut icard = InteractionCard::new(always_on_top);
-    let mut update_prompt = UpdatePrompt::new(always_on_top);
-    let mut photo_flash = PhotoFlashOverlay::new();
+    let bubble = SpeechBubble::new(always_on_top);
+    let input_bar = InputBar::new(always_on_top);
+    let icard = InteractionCard::new(always_on_top);
+    let update_prompt = UpdatePrompt::new(always_on_top);
+    let photo_flash = PhotoFlashOverlay::new();
 
     let mut sw_cfg = SeasonWorldConfig::from_config_value(&cfg.snapshot());
     if seasons_only {
         sw_cfg.mode = "world_only".to_string();
     }
-    let mut season_world = SeasonWorldEngine::new(&sw_cfg, always_on_top);
+    let season_world = SeasonWorldEngine::new(&sw_cfg, always_on_top);
 
-    let apply_visibility = |pet: &mut PetWindow, bed: &mut BedWindow, yarn: &mut YarnBallWindow, laser: &mut LaserPointerWindow, world_mode: WorldMode, cfg: &Config| {
-        let show_cat = !seasons_only && world_mode.shows_cat();
-        pet.set_visible(show_cat);
-        bed.set_visible(show_cat && cfg.get_bool("furniture.bed_visible", true));
-        if !show_cat {
-            yarn.hide();
-            laser.stop();
-        }
-    };
-    apply_visibility(&mut pet, &mut bed, &mut yarn, &mut laser, season_world.mode, &cfg);
+    apply_visibility(seasons_only, &mut pet, &mut bed, &mut yarn, &mut laser, season_world.mode, &cfg);
 
     let tray_icon_pm = render_icon(
         32,
@@ -237,7 +319,7 @@ pub fn run_app(seasons_only: bool) {
     );
     let initial_tip = build_tray_tooltip(seasons_only, &cfg, season_world.mode, season_world.active_theme);
     #[cfg(target_os = "windows")]
-    let mut tray_host = if smoke_test {
+    let tray_host = if smoke_test {
         None
     } else {
         Some(tray::TrayHost::new(&initial_tip, &tray_icon_pm))
@@ -249,32 +331,32 @@ pub fn run_app(seasons_only: bool) {
     }
 
     let (bg_tx, bg_rx): (Sender<BgResult>, Receiver<BgResult>) = mpsc::channel();
-    let mut chat_history: Vec<(String, String)> =
+    let chat_history: Vec<(String, String)> =
         if cfg.get_bool("privacy.consent_given", false) && cfg.get_bool("privacy.use_history", true) {
             store.recent_messages(8)
         } else {
             Vec::new()
         };
-    let mut pending_update: Option<(String, String, String, String, Vec<crate::updater::DeltaPatch>)> = None;
-    let mut current_weather: Option<WeatherInfo> = None;
+    let pending_update: Option<(String, String, String, String, Vec<crate::updater::DeltaPatch>)> = None;
+    let current_weather: Option<WeatherInfo> = None;
 
-    let mut last_care_t = Instant::now();
-    let mut last_friend_t = Instant::now();
-    let mut last_full_t = Instant::now();
-    let mut last_curious_t = Instant::now();
-    let mut last_bedtime_t = Instant::now();
-    let mut last_weather_t = crate::ago(Duration::from_secs(3590));
-    let mut last_idle_unload_t = Instant::now();
-    let mut last_update_check = crate::ago(Duration::from_secs(21590));
-    let mut next_chatter_at = Instant::now() + Duration::from_secs(rand::thread_rng().gen_range(240..420));
-    let mut last_bedtime_shown: Option<f64> = None;
-    let mut paused_fullscreen = false;
-    let mut last_theme_apply: Option<(ActiveTheme, bool, bool)> = None;
-    let mut last_theme_check = crate::ago(Duration::from_secs(10));
-    let mut cat_fullscreen_hidden = false;
-    let mut bed_fullscreen_hidden = false;
-    let mut running = true;
-    let mut tick_count = 0usize;
+    let last_care_t = Instant::now();
+    let last_friend_t = Instant::now();
+    let last_full_t = Instant::now();
+    let last_curious_t = Instant::now();
+    let last_bedtime_t = Instant::now();
+    let last_weather_t = crate::ago(Duration::from_secs(3590));
+    let last_idle_unload_t = Instant::now();
+    let last_update_check = crate::ago(Duration::from_secs(21590));
+    let next_chatter_at = Instant::now() + Duration::from_secs(rand::thread_rng().gen_range(240..420));
+    let last_bedtime_shown: Option<f64> = None;
+    let paused_fullscreen = false;
+    let last_theme_apply: Option<(ActiveTheme, bool, bool)> = None;
+    let last_theme_check = crate::ago(Duration::from_secs(10));
+    let cat_fullscreen_hidden = false;
+    let bed_fullscreen_hidden = false;
+    let running = true;
+    let tick_count = 0usize;
 
     // 1ms timer resolution so frame pacing sleeps are accurate (default is 15.6ms → stutter).
     #[cfg(target_os = "windows")]
@@ -282,23 +364,23 @@ pub fn run_app(seasons_only: bool) {
         windows::Win32::Media::timeBeginPeriod(1);
     }
     let frame = Duration::from_micros(16_667);
-    let mut streaming_reply = false;
+    let streaming_reply = false;
     // ponytail: hot-path writes (drag/scale) batch into one disk write per second.
-    let mut cfg_dirty = false;
-    let mut last_zorder_fix = Instant::now();
-    let mut ctx_tracker = crate::context::ContextTracker::new();
+    let cfg_dirty = false;
+    let last_zorder_fix = Instant::now();
+    let ctx_tracker = crate::context::ContextTracker::new();
     // Room furniture (#7), rebuilt whenever cfg "room.items" changes.
-    let mut collectible = crate::windows::collectible::Collectible::new();
+    let collectible = crate::windows::collectible::Collectible::new();
     // Extra pets (#9): cfg "pets.companions" = "char_id,char_id" (max 2).
-    let mut companions_raw = String::from("?");
-    let mut companions: Vec<PetWindow> = Vec::new();
-    let mut companion_meet = Instant::now();
-    let mut room_raw = String::new();
-    let mut room: Vec<crate::windows::furniture::Furniture> = Vec::new();
+    let companions_raw = String::from("?");
+    let companions: Vec<PetWindow> = Vec::new();
+    let companion_meet = Instant::now();
+    let room_raw = String::new();
+    let room: Vec<crate::windows::furniture::Furniture> = Vec::new();
     register_chat_hotkey(); // Ctrl+Alt+C opens the chat (#15)
     crate::season_world::surfaces::win_events::install();
     // ponytail: AI reminders live in memory only (lost on restart); persist if users rely on long timers.
-    let mut reminders: Vec<(Instant, String)> = Vec::new();
+    let reminders: Vec<(Instant, String)> = Vec::new();
 
     // Install/upgrade the Qwen model that fits this PC (4B or 9B) silently in the background.
     if !smoke_test
@@ -322,1284 +404,35 @@ pub fn run_app(seasons_only: bool) {
             }
         });
     }
-    let mut last_cfg_flush = Instant::now();
-    let mut next_frame = Instant::now();
-    while running && !EXIT_REQUESTED.load(Ordering::SeqCst) {
-        pump_messages();
-        if take_hotkey() {
-            { global_qwen_manager().prewarm(&cfg); dialogs.open(DialogPage::Chat) };
-        }
-        let raw_events = drain_events();
-        let mut win_actions: Vec<WindowAction> = Vec::new();
-        let mut sw_events: Vec<SeasonWorldEvent> = Vec::new();
-
-        for ev in &raw_events {
-            if !seasons_only && season_world.mode.shows_cat() {
-                pet.handle_event(ev, &mut win_actions);
-                bed.handle_event(ev, &mut win_actions);
-                yarn.handle_event(ev);
-                bubble.handle_event(ev, &mut win_actions);
-                input_bar.handle_event(ev, &mut win_actions);
-                icard.handle_event(ev, &mut win_actions);
-                update_prompt.handle_event(ev, &mut win_actions);
-                if let Some(theme) = collectible.handle_event(ev) {
-                    let (id, de, en) = crate::windows::collectible::item_for(theme);
-                    let n = store.increment_stat(&format!("collect:{id}"), 1);
-                    store.increment_stat("treats", 3);
-                    let _ = crate::quests::record(&store, "collect");
-                    play_sound("meow", Some(&cfg));
-                    let (ax, ay) = pet.physics.head_anchor();
-                    let name = if i18n::lang() == "en" { en } else { de };
-                    let msg = if i18n::lang() == "en" {
-                        format!("✨ Caught a {name}! (+3🍪, collection: {n})")
-                    } else {
-                        format!("✨ {name} gefangen! (+3🍪, Sammlung: {n})")
-                    };
-                    bubble.show(&msg, ax, ay, Some(5.0));
-                }
-                for c in &mut companions {
-                    let mut ignored = Vec::new(); // companions are drag-only; clicks stay with the main pet
-                    c.handle_event(ev, &mut ignored);
-                }
-                let mut moved = false;
-                for f in &mut room {
-                    moved |= f.handle_event(ev);
-                }
-                if moved {
-                    room_raw = crate::windows::furniture::serialize(&room);
-                    cfg.set_str("room.items", &room_raw);
-                    cfg_dirty = true;
-                }
-            }
-            season_world.handle_event(ev, &mut sw_events);
-        }
-
-        // Tray clicks & pet right-click native popup menu
-        let mut pending_menu_at: Option<(i32, i32)> = None;
-        for a in &win_actions {
-            if let WindowAction::OpenContextMenu { screen_x, screen_y } = a {
-                pending_menu_at = Some((*screen_x, *screen_y));
-            }
-        }
-        #[cfg(target_os = "windows")]
-        if let Some(ref mut th) = tray_host {
-            for sig in th.drain_signals() {
-                match sig {
-                    tray::TraySignal::DoubleClick => {
-                        if seasons_only {
-                            dialogs.open(DialogPage::SeasonHub);
-                        } else {
-                            dialogs.open(DialogPage::CharacterTree);
-                        }
-                    }
-                    tray::TraySignal::OpenMenu => {
-                        pending_menu_at = Some(cursor_pos());
-                    }
-                }
-            }
-            if let Some((cx, cy)) = pending_menu_at {
-                        let sw = SeasonWorldConfig::from_config_value(&cfg.snapshot());
-                        let wm = if seasons_only { "world_only" } else { sw.mode.as_str() };
-                        if let Some(cmd) = th.popup_menu(
-                            cx,
-                            cy,
-                            seasons_only,
-                            pet.physics.sleep_override,
-                            pet.ghost_mode,
-                            bed.visible_enabled,
-                            wm,
-                            &sw.theme,
-                            sw.particles,
-                            sw.string_lights,
-                            sw.window_ledges,
-                            sw.patrol_clearer,
-                            sw.interactive_props,
-                            sw.desktop_wallpaper,
-                            sw.windows_colors,
-                        ) {
-                            match cmd {
-                                tray::MenuCmd::Feed => {
-                                    let (stats, _) = feed_pet(&cfg, Some(&store));
-                                    bed.set_hunger(stats.hunger as f32);
-                                    pet.physics.care_avg = ((stats.hunger + stats.happiness) as f32) * 0.5;
-                                    pet.physics.set_reaction(PetState::Success, 2.5);
-                                    play_sound("chomp", Some(&cfg));
-                                }
-                                tray::MenuCmd::Play => {
-                                    pet.physics.set_reaction(PetState::Dance, 2.5);
-                                    play_sound("purr", Some(&cfg));
-                                }
-                                tray::MenuCmd::Yarn => {
-                                    yarn.spawn_near(
-                                        pet.physics.x,
-                                        pet.physics.y,
-                                        pet.physics.window_size(),
-                                    );
-                                }
-                                tray::MenuCmd::Laser => {
-                                    laser.start(pet.physics.x, pet.physics.y);
-                                }
-                                tray::MenuCmd::Photo => {
-                                    let cid = pet.character_id.clone();
-                                    let pet_name = cfg.get_str("pet.name", "Kylie");
-                                    if let Some((path, crop)) = save_polaroid(
-                                        pet.physics.x.round() as i32,
-                                        pet.physics.y.round() as i32,
-                                        pet.physics.window_size(),
-                                        pet.physics.window_size(),
-                                        &format!("{pet_name} 🐾 ({cid})"),
-                                        &pictures_dir(),
-                                    ) {
-                                        play_wav_bytes(&shutter_wav());
-                                        photo_flash.trigger(crop);
-                                        if let Some(s) = path.to_str() {
-                                            open_path_or_url(s);
-                                        }
-                                    }
-                                }
-                                tray::MenuCmd::ToggleSleep => {
-                                    let next = !pet.physics.sleep_override;
-                                    pet.physics.set_sleep_override(next);
-                                }
-                                tray::MenuCmd::ToggleGhost => {
-                                    let next = !pet.ghost_mode;
-                                    pet.set_ghost_mode(next);
-                                    cfg.set_bool("pet.ghost_mode", next);
-                                    cfg.save();
-                                }
-                                tray::MenuCmd::ToggleBed => {
-                                    let next = !bed.visible_enabled;
-                                    cfg.set_bool("furniture.bed_visible", next);
-                                    cfg.save();
-                                    bed.set_visible(next && season_world.mode.shows_cat());
-                                    if bed_fullscreen_hidden {
-                                        bed.win.hide();
-                                    }
-                                }
-                                tray::MenuCmd::OpenTree => dialogs.open(DialogPage::CharacterTree),
-                                tray::MenuCmd::OpenFriendship => dialogs.open(DialogPage::Friendship),
-                                tray::MenuCmd::OpenSnooze => dialogs.open(DialogPage::Snooze),
-                                tray::MenuCmd::OpenSettings => dialogs.open(DialogPage::Settings),
-                                tray::MenuCmd::CheckUpdate => {
-                                    let tx = bg_tx.clone();
-                                    let cfg_beta = cfg.get_bool("update.beta", false);
-                                    std::thread::spawn(move || {
-                                        let _ = tx.send(BgResult::UpdateCheck(check_latest_release(None, cfg_beta)));
-                                    });
-                                }
-                                tray::MenuCmd::Quit => running = false,
-                                tray::MenuCmd::OpenChat => { global_qwen_manager().prewarm(&cfg); dialogs.open(DialogPage::Chat) },
-                                tray::MenuCmd::SetWorldMode(m) if !seasons_only => {
-                                    cfg.set_str("season_world.mode", m);
-                                    cfg.save();
-                                    let swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
-                                    season_world.apply_config(&swc, pet.always_on_top);
-                                    apply_visibility(&mut pet, &mut bed, &mut yarn, &mut laser, season_world.mode, &cfg);
-                                    if bed_fullscreen_hidden {
-                                        bed.win.hide();
-                                    }
-                                    last_theme_check = crate::ago(Duration::from_secs(10));
-                                    let tip_now = build_tray_tooltip(seasons_only, &cfg, season_world.mode, season_world.active_theme);
-                                    th.add_or_update(&tip_now);
-                                }
-                                tray::MenuCmd::SetWorldMode(_) => {}
-                                tray::MenuCmd::SetTheme(th_key) => {
-                                    cfg.set_str("season_world.theme", th_key);
-                                    cfg.save();
-                                    let mut swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
-                                    if seasons_only {
-                                        swc.mode = "world_only".to_string();
-                                    }
-                                    season_world.apply_config(&swc, pet.always_on_top);
-                                    last_theme_check = crate::ago(Duration::from_secs(10));
-                                    let tip_now = build_tray_tooltip(seasons_only, &cfg, season_world.mode, season_world.active_theme);
-                                    th.add_or_update(&tip_now);
-                                }
-                                tray::MenuCmd::ToggleParticles => {
-                                    cfg.set_bool("season_world.particles", !sw.particles);
-                                    cfg.save();
-                                    let mut swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
-                                    if seasons_only { swc.mode = "world_only".to_string(); }
-                                    season_world.apply_config(&swc, pet.always_on_top);
-                                }
-                                tray::MenuCmd::ToggleLights => {
-                                    cfg.set_bool("season_world.window_lights", !sw.string_lights);
-                                    cfg.save();
-                                    let mut swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
-                                    if seasons_only { swc.mode = "world_only".to_string(); }
-                                    season_world.apply_config(&swc, pet.always_on_top);
-                                }
-                                tray::MenuCmd::TogglePileup => {
-                                    cfg.set_bool("season_world.snow_pileup", !sw.window_ledges);
-                                    cfg.save();
-                                    let mut swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
-                                    if seasons_only { swc.mode = "world_only".to_string(); }
-                                    season_world.apply_config(&swc, pet.always_on_top);
-                                }
-                                tray::MenuCmd::TogglePatrol => {
-                                    cfg.set_bool("season_world.patrol_events", !sw.patrol_clearer);
-                                    cfg.save();
-                                    let mut swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
-                                    if seasons_only { swc.mode = "world_only".to_string(); }
-                                    season_world.apply_config(&swc, pet.always_on_top);
-                                }
-                                tray::MenuCmd::ToggleProps => {
-                                    cfg.set_bool("season_world.interactive_props", !sw.interactive_props);
-                                    cfg.save();
-                                    let mut swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
-                                    if seasons_only { swc.mode = "world_only".to_string(); }
-                                    season_world.apply_config(&swc, pet.always_on_top);
-                                }
-                                tray::MenuCmd::ToggleWallpaper => {
-                                    cfg.set_bool("season_world.desktop_wallpaper", !sw.desktop_wallpaper);
-                                    cfg.save();
-                                    last_theme_check = crate::ago(Duration::from_secs(10));
-                                }
-                                tray::MenuCmd::ToggleWinColors => {
-                                    cfg.set_bool("season_world.windows_colors", !sw.windows_colors);
-                                    cfg.save();
-                                    last_theme_check = crate::ago(Duration::from_secs(10));
-                                }
-                                tray::MenuCmd::OpenSeasonHub => dialogs.open(DialogPage::SeasonHub),
-                                tray::MenuCmd::TriggerSeasonEvent => {
-                                    sw_events.push(season_world.trigger_special_event());
-                                }
-                                tray::MenuCmd::SpawnSeasonProp => season_world.spawn_prop(),
-                                tray::MenuCmd::ClearSeasonLedges => season_world.clear_ledges(),
-                                tray::MenuCmd::RestoreDesktopTheme => {
-                                    cfg.set_bool("season_world.desktop_wallpaper", false);
-                                    cfg.set_bool("season_world.windows_colors", false);
-                                    cfg.save();
-                                    last_theme_apply = None;
-                                    std::thread::spawn(|| {
-                                        let _ = crate::season_world::desktop_theme::restore_original_theme();
-                                    });
-                                }
-                                tray::MenuCmd::AiRiddle | tray::MenuCmd::AiStory | tray::MenuCmd::AiBoost => {
-                                    let kind = match cmd {
-                                        tray::MenuCmd::AiRiddle => "riddle",
-                                        tray::MenuCmd::AiStory => "story",
-                                        _ => "boost",
-                                    };
-                                    win_actions.push(WindowAction::SendChat(crate::chat::special_ai_prompt(
-                                        kind,
-                                        &i18n::lang(),
-                                    )));
-                                }
-                            }
-                        }
-                    }
-        }
-
-        // Dialog actions from background egui thread
-        for d_act in dialogs.drain_actions() {
-            match d_act {
-                DialogAction::SendChat(msg) => win_actions.push(WindowAction::SendChat(msg)),
-                DialogAction::ConfigChanged | DialogAction::OnboardingFinished => {
-                    let cid = cfg.get_str("pet.character", "cat_mochi");
-                    let char_changed = cid != pet.character_id;
-                    if char_changed {
-                        pet.character_id = cid.clone();
-                    }
-                    pet.worn = parse_worn(&cfg);
-                    pet.set_weather_accessories(compute_auto_accessories(
-                        &cfg,
-                        &pet.character_id,
-                        current_weather.as_ref(),
-                    ));
-                    pet.physics.scale = (cfg.get_f64("pet.scale", 1.0) as f32).clamp(0.5, 3.0);
-                    pet.opacity = (cfg.get_f64("pet.opacity", 1.0) as f32).clamp(0.3, 1.0);
-                    pet.set_topmost(cfg.get_bool("pet.always_on_top", true));
-                    pet.multi_monitor = cfg.get_bool("pet.multi_monitor", false);
-                    bubble.set_topmost(pet.always_on_top);
-                    input_bar.set_topmost(pet.always_on_top);
-                    icard.set_topmost(pet.always_on_top);
-                    update_prompt.set_topmost(pet.always_on_top);
-                    yarn.set_topmost(pet.always_on_top);
-                    laser.set_topmost(pet.always_on_top);
-                    #[cfg(target_os = "windows")]
-                    if let Some(ref mut th) = tray_host {
-                        let tip_now = build_tray_tooltip(
-                            seasons_only,
-                            &cfg,
-                            season_world.mode,
-                            season_world.active_theme,
-                        );
-                        if char_changed && !seasons_only {
-                            let ic = render_icon(32, &cid);
-                            th.update_icon(&tip_now, &ic);
-                        } else {
-                            th.add_or_update(&tip_now);
-                        }
-                    }
-                }
-                DialogAction::CharacterSelected(cid) => {
-                    pet.character_id = cid.clone();
-                    pet.set_weather_accessories(compute_auto_accessories(
-                        &cfg,
-                        &pet.character_id,
-                        current_weather.as_ref(),
-                    ));
-                    #[cfg(target_os = "windows")]
-                    if let Some(ref mut th) = tray_host {
-                        let tip_now = build_tray_tooltip(
-                            seasons_only,
-                            &cfg,
-                            season_world.mode,
-                            season_world.active_theme,
-                        );
-                        let ic = render_icon(32, &cid);
-                        th.update_icon(&tip_now, &ic);
-                    }
-                }
-                DialogAction::ToggleBed(show) => {
-                    bed.set_visible(show && !seasons_only && season_world.mode.shows_cat());
-                    if bed_fullscreen_hidden {
-                        bed.win.hide();
-                    }
-                }
-                DialogAction::SpawnYarn => {
-                    if !seasons_only && season_world.mode.shows_cat() && !cat_fullscreen_hidden {
-                        yarn.spawn_near(pet.physics.x, pet.physics.y, pet.physics.window_size());
-                    }
-                }
-                DialogAction::SeasonChanged => {
-                    let mut swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
-                    if seasons_only {
-                        swc.mode = "world_only".to_string();
-                    }
-                    season_world.apply_config(&swc, pet.always_on_top);
-                    apply_visibility(&mut pet, &mut bed, &mut yarn, &mut laser, season_world.mode, &cfg);
-                    if bed_fullscreen_hidden {
-                        bed.win.hide();
-                    }
-                    last_theme_check = crate::ago(Duration::from_secs(10));
-                    #[cfg(target_os = "windows")]
-                    if let Some(ref mut th) = tray_host {
-                        let tip_now = build_tray_tooltip(
-                            seasons_only,
-                            &cfg,
-                            season_world.mode,
-                            season_world.active_theme,
-                        );
-                        th.add_or_update(&tip_now);
-                    }
-                }
-                DialogAction::TriggerSeasonEvent => {
-                    sw_events.push(season_world.trigger_special_event());
-                }
-                DialogAction::SpawnSeasonProp => season_world.spawn_prop(),
-                DialogAction::ClearSeasonLedges => season_world.clear_ledges(),
-                DialogAction::SnoozeMinutes(mins) => {
-                    if mins == 0 {
-                        cfg.set_f64("daily.interaction_pause_until", 0.0);
-                        pet.physics.set_sleep_override(false);
-                    } else {
-                        let until = Local::now().timestamp() as f64 + (mins as f64) * 60.0;
-                        cfg.set_f64("daily.interaction_pause_until", until);
-                        pet.physics.set_sleep_override(true);
-                    }
-                    cfg.save();
-                }
-                DialogAction::WipeAllMemory => {
-                    store.wipe_everything();
-                }
-                DialogAction::FeedPet => {
-                    let (stats, _) = feed_pet(&cfg, Some(&store));
-                    bed.set_hunger(stats.hunger as f32);
-                    pet.physics.care_avg = ((stats.hunger + stats.happiness) as f32) * 0.5;
-                    pet.physics.set_reaction(PetState::Success, 2.5);
-                    play_sound("chomp", Some(&cfg));
-                }
-                DialogAction::PlayWithPet => {
-                    pet.physics.set_reaction(PetState::Dance, 2.8);
-                    play_sound("meow_purr", Some(&cfg));
-                    let _ = add_friendship_points(&store, "play", None);
-                }
-            }
-        }
-
-        // Handle UI window actions
-        for act in win_actions.drain(..) {
-            match act {
-                WindowAction::OpenContextMenu { .. } => {}
-                WindowAction::Petted => {
-                    let stats = pet_pet(&cfg);
-                    pet.physics.care_avg = ((stats.hunger + stats.happiness) as f32) * 0.5;
-                    play_sound("purr", Some(&cfg));
-                    let _ = add_friendship_points(&store, "bubble", None);
-                }
-                // Single click = quick chat in the speech bubble.
-                WindowAction::ClickedCat => {
-                    if !cat_fullscreen_hidden {
-                        let (ax, ay) = pet.physics.head_anchor();
-                        let ph = if i18n::lang() == "en" {
-                            "Message your companion..."
-                        } else {
-                            "Schreib mir etwas..."
-                        };
-                        input_bar.open(ax, ay, ph);
-                    }
-                }
-                // Double-click = big chat window (local Qwen 3.5 4B); replies also show in the bubble.
-                WindowAction::DoubleClickedCat => {
-                    play_sound("meow_purr", Some(&cfg));
-                    { global_qwen_manager().prewarm(&cfg); dialogs.open(DialogPage::Chat) };
-                }
-                WindowAction::ScaleChanged(s) => {
-                    cfg.set_f64("pet.scale", s as f64);
-                    cfg_dirty = true; // flushed ≤1s later / on exit
-                }
-                WindowAction::MovedCat(x, y) => {
-                    cfg.set_i64("pet.x", x as i64);
-                    cfg.set_i64("pet.y", y as i64);
-                    cfg_dirty = true; // flushed ≤1s later / on exit
-                }
-                WindowAction::SaveBedPos(x, y) => {
-                    cfg.set_i64("furniture.bed_x", x as i64);
-                    cfg.set_i64("furniture.bed_y", y as i64);
-                    cfg_dirty = true; // flushed ≤1s later / on exit
-                }
-                WindowAction::ClickedBed => {
-                    let (stats, _) = feed_pet(&cfg, Some(&store));
-                    bed.set_hunger(stats.hunger as f32);
-                    pet.physics.set_reaction(PetState::Success, 2.2);
-                    play_sound("chomp", Some(&cfg));
-                }
-                WindowAction::YarnKicked => {
-                    pet.physics.set_reaction(PetState::Success, 1.4);
-                    play_sound("squeak", Some(&cfg));
-                    let _ = store.increment_stat("yarn_catches", 1);
-                    let _ = add_friendship_points(&store, "yarn", None);
-                }
-                WindowAction::LaserPounced => {
-                    pet.physics.set_reaction(PetState::Success, 1.1);
-                    play_sound("pop", Some(&cfg));
-                    let _ = add_friendship_points(&store, "play", None);
-                }
-                WindowAction::LaserFinished => {}
-                WindowAction::SendChat(user_msg) => {
-                    dialogs.push_chat_user(&user_msg);
-                    let _ = add_friendship_points(&store, "chat", None);
-                    pet.physics.set_working(35.0);
-                    if !cat_fullscreen_hidden {
-                        let (ax, ay) = pet.physics.head_anchor();
-                        bubble.show("💭 …", ax, ay, Some(60.0));
-                    }
-                    if !cat_fullscreen_hidden
-                        && cfg.get_str("ai.provider", "local_qwen") == "local_qwen"
-                        && global_qwen_manager().status(&cfg) == LocalStatus::ReadyStopped
-                    {
-                        let (ax, ay) = pet.physics.head_anchor();
-                        let wake_msg = if i18n::lang() == "en" {
-                            "🧠 Waking up local Qwen 3.5 4B... One moment! 🐾"
-                        } else {
-                            "🧠 Wecke lokales Qwen 3.5 4B auf... Einen Moment! 🐾"
-                        };
-                        bubble.show(wake_msg, ax, ay, Some(30.0));
-                    }
-                    let cfg_bg = cfg.clone();
-                    let char_bg = pet.character_id.clone();
-                    let hist_bg = if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.use_history", true)
-                    {
-                        chat_history.clone()
-                    } else {
-                        Vec::new()
-                    };
-                    let facts_bg: Vec<String> = if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.remember", true)
-                    {
-                        store.relevant_facts(&user_msg, 10)
-                    } else {
-                        Vec::new()
-                    };
-                    let care_bg = Some(get_care_stats(&cfg));
-                    let season_lbl = if let Some(ref w) = current_weather {
-                        format!("{:?} ({})", season_world.active_theme, w.desc)
-                    } else {
-                        format!("{:?}", season_world.active_theme)
-                    };
-                    let tx = bg_tx.clone();
-                    let msg_clone = user_msg.clone();
-                    let mut ctx_line = if cfg.get_bool("context.enabled", true) {
-                        ctx_tracker.prompt_line(i18n::lang() == "en")
-                    } else {
-                        String::new()
-                    };
-                    // Personality drift (#5): long absence -> missed the user, a bit pouty.
-                    let now_s = chrono::Local::now().timestamp() as f64;
-                    if let Some((ts, _, _)) = store.recent_message_log(1).first() {
-                        if now_s - ts > 2.0 * 86400.0 {
-                            ctx_line.push_str(if i18n::lang() == "en" {
-                                " You haven't talked in days: you missed them and are a tiny bit pouty, then happy."
-                            } else {
-                                " Ihr habt tagelang nicht geredet: du hast den Nutzer vermisst, bist kurz ein bisschen beleidigt, dann glücklich."
-                            });
-                        }
-                    }
-                    if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.save_chats", true)
-                    {
-                        store.add_message("user", &user_msg, &pet.character_id);
-                    }
-                    if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.remember", true)
-                    {
-                        if let Some(fact) = crate::chat::extract_memory_fact(&user_msg) {
-                            store.add_fact(&fact, None, "fact");
-                        }
-                    }
-                    std::thread::spawn(move || {
-                        let meta = chat_meta_for(&char_bg, &cfg_bg);
-                        let user_name = cfg_bg.get_str("pet.user_name", "Boss");
-                        let tx_part = tx.clone();
-                        let mut on_partial = |t: &str| {
-                            let _ = tx_part.send(BgResult::ChatPartial(t.to_string()));
-                        };
-                        let (reply, _) = ask_chat_reply(
-                            &cfg_bg,
-                            &meta,
-                            &user_name,
-                            &msg_clone,
-                            &hist_bg,
-                            &facts_bg,
-                            care_bg,
-                            Some(&season_lbl),
-                            Some(&mut on_partial),
-                            &ctx_line,
-                        );
-                        let _ = tx.send(BgResult::ChatReply {
-                            reply,
-                            user_msg: msg_clone,
-                        });
-                    });
-                }
-                WindowAction::SubmitInteraction {
-                    kind: _,
-                    question_key: _,
-                    question_text,
-                    answer,
-                } => {
-                    if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.remember", true)
-                    {
-                        store.add_fact(&format!("{question_text} → {answer}"), None, "fact");
-                    }
-                    let _ = add_friendship_points(&store, "curious", None);
-                    pet.physics.set_reaction(PetState::Success, 2.5);
-                    play_sound("chirp", Some(&cfg));
-                    if !cat_fullscreen_hidden {
-                        let (ax, ay) = pet.physics.head_anchor();
-                        let thanks = if i18n::lang() == "en" {
-                            "Thanks! I'll remember that 💖"
-                        } else {
-                            "Danke! Das merke ich mir 💖"
-                        };
-                        bubble.show(thanks, ax, ay, Some(4.5));
-                    }
-                }
-                WindowAction::PauseInteractions1h => {
-                    let until = Local::now().timestamp() as f64 + 3600.0;
-                    cfg.set_f64("daily.interaction_pause_until", until);
-                    cfg.save();
-                }
-                WindowAction::DismissInteraction | WindowAction::DismissSpeech => {}
-                WindowAction::InstallUpdateNow => {
-                    if let Some((ver, _notes, setup_url, sha_url, patches)) = pending_update.clone() {
-                        let tx = bg_tx.clone();
-                        std::thread::spawn(move || {
-                            // Delta first (#25): a few MB instead of the whole setup.
-                            if !patches.is_empty() {
-                                let ptx = tx.clone();
-                                match crate::updater::apply_delta(&patches, |pct| {
-                                    let _ = ptx.send(BgResult::UpdateProgress((pct.max(0) as f32) / 100.0));
-                                }) {
-                                    Ok(exe) => {
-                                        let _ = tx.send(BgResult::DeltaApplied(exe));
-                                        return;
-                                    }
-                                    Err(e) => log_line(&format!("Delta update failed, using full setup: {e}")),
-                                }
-                            }
-                            let res = download_and_verify(
-                                &setup_url,
-                                &sha_url,
-                                &ver,
-                                |pct| {
-                                    let _ = tx.send(BgResult::UpdateProgress((pct.max(0) as f32) / 100.0));
-                                },
-                                || {},
-                            );
-                            match res {
-                                Ok(path) => {
-                                    let _ = tx.send(BgResult::UpdateReady(path));
-                                }
-                                Err(e) => {
-                                    let _ = tx.send(BgResult::UpdateError(e));
-                                }
-                            }
-                        });
-                    }
-                }
-                WindowAction::UpdateLater => {}
-            }
-        }
-
-        // Background task results (AI, Weather, Auto-updater)
-        while let Ok(res) = bg_rx.try_recv() {
-            match res {
-                BgResult::ChatPartial(text) => {
-                    let text = crate::context::extract_tools(&text).0;
-                    dialogs.push_chat_partial(&text);
-                    if !cat_fullscreen_hidden && !text.is_empty() {
-                        let (ax, ay) = pet.physics.head_anchor();
-                        if !streaming_reply {
-                            streaming_reply = true;
-                            bubble.show(&text, ax, ay, Some(60.0));
-                        } else {
-                            bubble.update_text(&text);
-                        }
-                    }
-                }
-                BgResult::ChatReply { reply, user_msg } => {
-                    let (reply, tools) = crate::context::extract_tools(&reply);
-                    if cfg.get_bool("voice.tts", true) {
-                        crate::voice::speak(&reply);
-                    }
-                    // Daily diary (#5): written once a day while the model is loaded anyway.
-                    let diary_key = format!("diary:{}", chrono::Local::now().format("%Y-%m-%d"));
-                    if store.get_stat(&diary_key).is_none() && crate::local_llm::is_local_ready(&cfg) {
-                        store.set_stat(&diary_key, "…");
-                        let (cfg_bg, store_bg) = (cfg.clone(), Arc::clone(&store));
-                        let pet = cfg.get_str("pet.name", "Kylie");
-                        std::thread::spawn(move || {
-                            let log: Vec<String> = store_bg
-                                .recent_messages(8)
-                                .into_iter()
-                                .map(|(u, a)| format!("User: {u} / {pet}: {a}"))
-                                .collect();
-                            let en = i18n::lang() == "en";
-                            let prompt = format!(
-                                "You are {pet}, a desktop pet. Write today's short, cute diary entry (2-3 sentences, first person, {}) about your day with your human, based on: {}",
-                                if en { "English" } else { "auf Deutsch" },
-                                log.join(" | ")
-                            );
-                            match crate::llm::ask_prompt(&cfg_bg, &prompt, 40.0, 140) {
-                                Ok(t) => store_bg.set_stat(&diary_key, t.trim()),
-                                Err(_) => store_bg.set_stat(&diary_key, ""),
-                            }
-                        });
-                    }
-                    for t in tools {
-                        match t {
-                            crate::context::Tool::Timer { minutes, text } => {
-                                reminders.push((Instant::now() + Duration::from_secs(minutes as u64 * 60), text));
-                            }
-                            crate::context::Tool::Note(n) => {
-                                store.add_fact(&n, None, "note");
-                            }
-                        }
-                    }
-                    let was_streaming = std::mem::take(&mut streaming_reply);
-                    // Long-term memory: let the (still loaded) model distill new facts in the background.
-                    if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.remember", true)
-                        && crate::local_llm::is_local_ready(&cfg)
-                    {
-                        let (cfg_bg, store_bg) = (cfg.clone(), Arc::clone(&store));
-                        let (u, r) = (user_msg.clone(), reply.clone());
-                        std::thread::spawn(move || {
-                            let name = cfg_bg.get_str("pet.user_name", "Boss");
-                            let prompt = crate::chat::fact_extraction_prompt(&name, &u, &r);
-                            if let Ok(ans) = crate::llm::ask_prompt(&cfg_bg, &prompt, 30.0, 90) {
-                                store_bg.add_facts_dedup(&crate::chat::parse_extracted_facts(&ans));
-                            }
-                        });
-                    }
-                    chat_history.push((user_msg, reply.clone()));
-                    if chat_history.len() > 8 {
-                        chat_history.remove(0);
-                    }
-                    if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.save_chats", true)
-                    {
-                        store.add_message("assistant", &reply, &pet.character_id);
-                    }
-                    pet.physics.working_until = None;
-                    dialogs.push_chat_reply(&reply);
-                    if !cat_fullscreen_hidden {
-                        let (ax, ay) = pet.physics.head_anchor();
-                        if was_streaming {
-                            bubble.update_text(&reply);
-                            bubble.finish_in_secs(6.0 + reply.chars().count() as f32 * 0.05);
-                        } else {
-                            bubble.show(&reply, ax, ay, None);
-                        }
-                        // "Talking" animation while the bubble types the reply out.
-                        pet.physics.set_working(reply.chars().count() as f32 / 38.0 + 0.4);
-                        play_sound("meow", Some(&cfg));
-                    }
-                }
-                BgResult::Weather(info) => {
-                    current_weather = info;
-                    pet.set_weather_accessories(compute_auto_accessories(
-                        &cfg,
-                        &pet.character_id,
-                        current_weather.as_ref(),
-                    ));
-                }
-                BgResult::UpdateCheck(UpdateCheckResult::Available {
-                    version,
-                    notes,
-                    setup_url,
-                    sha_url,
-                    patches,
-                }) => {
-                    pending_update = Some((version.clone(), notes.clone(), setup_url, sha_url, patches));
-                    let (ax, ay) = if seasons_only {
-                        let (vx, vy, vw, vh) = virtual_screen_rect();
-                        (vx + vw / 2, vy + vh / 2)
-                    } else {
-                        pet.physics.head_anchor()
-                    };
-                    update_prompt.show(
-                        UpdatePromptInfo {
-                            title: format!("Update v{version} verfügbar!"),
-                            body: if notes.is_empty() {
-                                "Eine neue Version von Desktop Cat steht bereit.".to_string()
-                            } else {
-                                notes
-                            },
-                            install_label: "Jetzt installieren".to_string(),
-                            later_label: "Später".to_string(),
-                            downloading_label: "Lade herunter...".to_string(),
-                        },
-                        ax,
-                        ay,
-                    );
-                }
-                BgResult::UpdateProgress(p) => update_prompt.set_progress(p),
-                BgResult::UpdateReady(path) => {
-                    if launch_installer(&path).is_ok() {
-                        running = false;
-                    } else {
-                        update_prompt.hide();
-                    }
-                }
-                BgResult::DeltaApplied(exe) => {
-                    log_line("Delta update applied; restarting");
-                    // The new instance waits for our single-instance mutex (DESKTOPCAT_AFTER_UPDATE).
-                    if std::process::Command::new(&exe).env("DESKTOPCAT_AFTER_UPDATE", "1").spawn().is_ok() {
-                        running = false;
-                    } else {
-                        update_prompt.hide();
-                    }
-                }
-                BgResult::UpdateError(e) => {
-                    log_line(&format!("Update error: {e}"));
-                    update_prompt.hide();
-                }
-                BgResult::UpdateCheck(_) => {}
-                BgResult::ModelInstalled(label) => {
-                    if !cat_fullscreen_hidden {
-                        let (ax, ay) = pet.physics.head_anchor();
-                        let msg = if i18n::lang() == "en" {
-                            format!("🧠 New brain installed: {label}! I'm smarter now 🐾")
-                        } else {
-                            format!("🧠 Neues Gehirn installiert: {label}! Jetzt bin ich schlauer 🐾")
-                        };
-                        bubble.show(&msg, ax, ay, Some(6.0));
-                    }
-                }
-            }
-        }
-
-        // Seasonal desktop wallpaper & Windows accent color (throttled, background thread)
-        // Automatically applies when enabled and cleanly restores wallpaper/colors on deactivation.
-        if !smoke_test && last_theme_check.elapsed() >= Duration::from_secs(2) {
-            last_theme_check = Instant::now();
-            let swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
-            // Wallpaper and accent colors are independent of each other and of the effects/mode.
-            let wp = swc.desktop_wallpaper;
-            let colors = swc.windows_colors;
-            let (prev_theme, prev_wp, prev_colors) = match last_theme_apply {
-                Some((t, w, c)) => (Some(t), w, c),
-                None => (None, false, false),
-            };
-            let wp_turned_off = prev_wp && !wp;
-            let colors_turned_off = prev_colors && !colors;
-
-            if !wp && !colors {
-                if wp_turned_off && colors_turned_off {
-                    log_line("Season World deactivated -> restoring original wallpaper & Windows colors.");
-                    std::thread::spawn(|| {
-                        let _ = crate::season_world::desktop_theme::restore_original_theme();
-                    });
-                } else if wp_turned_off {
-                    log_line("Desktop wallpaper toggled OFF -> restoring original wallpaper.");
-                    std::thread::spawn(|| {
-                        let _ = crate::season_world::desktop_theme::restore_original_wallpaper();
-                    });
-                } else if colors_turned_off {
-                    log_line("Windows accent colors toggled OFF -> restoring original colors.");
-                    std::thread::spawn(|| {
-                        let _ = crate::season_world::desktop_theme::restore_original_colors();
-                    });
-                }
-                last_theme_apply = None;
-            } else {
-                let need_apply_wp = wp && (!prev_wp || prev_theme != Some(season_world.active_theme));
-                let need_apply_colors =
-                    colors && (!prev_colors || prev_theme != Some(season_world.active_theme));
-                if wp_turned_off || colors_turned_off || need_apply_wp || need_apply_colors {
-                    last_theme_apply = Some((season_world.active_theme, wp, colors));
-                    let theme_now = season_world.active_theme;
-                    std::thread::spawn(move || {
-                        if wp_turned_off {
-                            let _ = crate::season_world::desktop_theme::restore_original_wallpaper();
-                        }
-                        if colors_turned_off {
-                            let _ = crate::season_world::desktop_theme::restore_original_colors();
-                        }
-                        if need_apply_wp || need_apply_colors {
-                            crate::season_world::desktop_theme::apply_seasonal_theme(
-                                theme_now,
-                                need_apply_wp,
-                                need_apply_colors,
-                            );
-                        }
-                    });
-                }
-            }
-        }
-
-        // Tick Season World first so per-monitor fullscreen_monitors() stays fresh
-        // (~200ms cadence inside SeasonWorldEngine::tick) even in CatOnly or paused mode.
-        let ignore = [
-            pet.win.id(),
-            bed.win.id(),
-            yarn.win.id(),
-            laser.win.id(),
-            bubble.win.id(),
-            input_bar.win.id(),
-            icard.win.id(),
-            update_prompt.win.id(),
-        ];
-        season_world.tick(&ignore, &mut sw_events);
-        // ponytail: re-assert Z-order every 0.5s (cheap) — other windows/raises can reshuffle it.
-        if last_zorder_fix.elapsed() >= Duration::from_millis(500) {
-            last_zorder_fix = Instant::now();
-            season_world.overlay.place_below(pet.win.id());
-        }
-
-        // Per-monitor fullscreen protection (300ms poll)
-        if !smoke_test && last_full_t.elapsed() >= Duration::from_millis(300) {
-            last_full_t = Instant::now();
-            let monitors = all_monitors();
-            let fs_mons: Vec<usize> = season_world.fullscreen_monitors().to_vec();
-
-            // Only pause Season World globally if ALL monitors are fullscreen;
-            // on multi-monitor, non-fullscreen displays continue running seamlessly.
-            let all_fs = !monitors.is_empty()
-                && (0..monitors.len()).all(|idx| fs_mons.contains(&idx));
-            if paused_fullscreen != all_fs {
-                paused_fullscreen = all_fs;
-                season_world.set_fullscreen_paused(all_fs);
-            }
-
-            let pet_sz = pet.physics.window_size();
-            let pet_cx = pet.physics.x.round() as i32 + pet_sz / 2;
-            let pet_cy = pet.physics.y.round() as i32 + pet_sz / 2;
-            let cat_fs = monitor_index_for_point(&monitors, pet_cx, pet_cy)
-                .map(|idx| fs_mons.contains(&idx))
-                .unwrap_or(false);
-
-            let bed_fs = monitor_index_for_point(&monitors, bed.x + BED_W / 2, bed.y + BED_H / 2)
-                .map(|idx| fs_mons.contains(&idx))
-                .unwrap_or(false);
-
-            let yarn_fs = monitor_index_for_point(
-                &monitors,
-                yarn.x.round() as i32 + 25,
-                yarn.y.round() as i32 + 25,
-            )
-            .map(|idx| fs_mons.contains(&idx))
-            .unwrap_or(false);
-
-            if cat_fs {
-                if !cat_fullscreen_hidden {
-                    cat_fullscreen_hidden = true;
-                    pet.set_fullscreen_hidden(true);
-                }
-                bubble.hide();
-                input_bar.hide();
-                icard.hide();
-                laser.stop();
-            } else if cat_fullscreen_hidden {
-                cat_fullscreen_hidden = false;
-                pet.set_fullscreen_hidden(false);
-            }
-
-            if bed_fs {
-                if !bed_fullscreen_hidden {
-                    bed_fullscreen_hidden = true;
-                    bed.win.hide();
-                }
-            } else if bed_fullscreen_hidden {
-                bed_fullscreen_hidden = false;
-                if !seasons_only && season_world.mode.shows_cat() && bed.visible_enabled {
-                    bed.win.show();
-                    bed.render();
-                }
-            }
-
-            if (yarn_fs || cat_fs) && yarn.visible_enabled {
-                yarn.hide();
-            }
-        }
-
-        // React to Saison-Welt events (from both handle_event and tick)
-        for ev in sw_events {
-            match ev {
-                SeasonWorldEvent::PropCompleted(kind) => {
-                    let stat_key = match kind {
-                        PropKind::Snowman => "season_snowmen_built",
-                        PropKind::JackOLanternTotem | PropKind::PumpkinLantern => "season_pumpkins_built",
-                        PropKind::SakuraBonsai | PropKind::Sandcastle => "season_props_built",
-                        _ => "season_props_built",
-                    };
-                    let _ = record_quest_event(&store, stat_key, 1);
-                    let _ = add_friendship_points(&store, "season_prop", None);
-                    if !seasons_only && season_world.mode.shows_cat() && !cat_fullscreen_hidden {
-                        pet.physics.set_reaction(PetState::Success, 3.0);
-                        let (ax, ay) = pet.physics.head_anchor();
-                        let msg_key = match kind {
-                            PropKind::Snowman => "season_world.prop_done_winter",
-                            PropKind::SakuraBonsai => "season_world.prop_done_spring",
-                            PropKind::Sandcastle => "season_world.prop_done_summer",
-                            PropKind::PumpkinLantern => "season_world.prop_done_autumn",
-                            PropKind::JackOLanternTotem => "season_world.prop_done_halloween",
-                            PropKind::FireworkLauncher => "season_world.prop_done_newyear",
-                            PropKind::StarWishJar => "season_world.prop_done_starry",
-                        };
-                        bubble.show(&i18n::tr(msg_key), ax, ay, Some(4.8));
-                    }
-                }
-                SeasonWorldEvent::FireworkLaunched => {
-                    play_sound("firework_pop", Some(&cfg));
-                    if !seasons_only && season_world.mode.shows_cat() && !cat_fullscreen_hidden {
-                        pet.physics.set_reaction(PetState::Success, 2.2);
-                    }
-                }
-                SeasonWorldEvent::WishJarActivated => {
-                    play_sound("chime", Some(&cfg));
-                    let _ = add_friendship_points(&store, "bubble", None);
-                    if !seasons_only && season_world.mode.shows_cat() && !cat_fullscreen_hidden {
-                        pet.physics.set_reaction(PetState::Dance, 2.4);
-                        let (ax, ay) = pet.physics.head_anchor();
-                        bubble.show(&i18n::tr("season_world.prop_done_starry"), ax, ay, Some(4.5));
-                    }
-                }
-                SeasonWorldEvent::PatrolClearerSpawned(ActiveTheme::Winter) => {
-                    play_sound("snow_crunch", Some(&cfg));
-                }
-                SeasonWorldEvent::PatrolClearerSpawned(_) => {}
-                SeasonWorldEvent::SnowScooped { progress, spawned, .. } => {
-                    play_sound("pop", Some(&cfg));
-                    if !seasons_only && season_world.mode.shows_cat() && !cat_fullscreen_hidden {
-                        let en = i18n::lang() == "en";
-                        let msg = if spawned {
-                            if en {
-                                "☃️ A snowball! Roll 3 and drag them onto each other to build a snowman!".to_string()
-                            } else {
-                                "☃️ Ein Schneeball! Roll 3 Stück und zieh sie aufeinander für einen Schneemann!".to_string()
-                            }
-                        } else if en {
-                            format!("❄️ Ball only {progress}%, hold the mouse and roll it longer along snowy edges!")
-                        } else {
-                            format!("❄️ Ball erst {progress}%, Maus gedrückt halten und länger über verschneite Kanten rollen!")
-                        };
-                        let (ax, ay) = pet.physics.head_anchor();
-                        bubble.show(&msg, ax, ay, Some(4.0));
-                    }
-                }
-            }
-        }
-
-        // Tick cat, furniture, toys & floating cards (skipping any hidden on fullscreen monitor)
-        if !seasons_only && season_world.mode.shows_cat() {
-            if !cat_fullscreen_hidden {
-                pet.physics.bed_dock = if bed.visible_enabled && !bed_fullscreen_hidden {
-                    Some(bed.dock_position(pet.physics.scale))
-                } else {
-                    None
-                };
-
-                let mut allow_wander = cfg.get_bool("pet.wander", true);
-                if let Some(target_x) = laser.tick(
-                    pet.physics.x + pet.physics.window_size() as f32 * 0.5,
-                    pet.physics.y + pet.physics.window_size() as f32 * 0.65,
-                    pet.physics.scale,
-                    &mut win_actions,
-                ) {
-                    let want_x = target_x - pet.physics.window_size() as f32 * 0.5;
-                    if (want_x - pet.physics.x).abs() > 14.0 {
-                        pet.physics.wander_target = Some((want_x, pet.physics.y, false));
-                        pet.physics.state = if want_x >= pet.physics.x {
-                            PetState::WalkRight
-                        } else {
-                            PetState::WalkLeft
-                        };
-                        allow_wander = false;
-                    }
-                }
-
-                pet.tick(allow_wander, &mut win_actions);
-                let want = if pet.visible_enabled && !pet.fullscreen_hidden {
-                    cfg.get_str("pets.companions", "")
-                } else {
-                    String::new()
-                };
-                if want != companions_raw {
-                    companions_raw = want.clone();
-                    companions.clear();
-                    for (i, id) in want.split(',').map(str::trim).filter(|s| !s.is_empty()).take(2).enumerate() {
-                        let (px, py) = (pet.physics.x as i32, pet.physics.y as i32);
-                        let mut c = PetWindow::new(id, pet.physics.scale * 0.85, opacity, always_on_top, multi_monitor, false, Some((px - 160 * (i as i32 + 1), py)), companion_sprites.clone());
-                        c.set_weather_accessories(compute_auto_accessories(&cfg, id, None));
-                        companions.push(c);
-                    }
-                }
-                for c in &mut companions {
-                    let mut ignored = Vec::new();
-                    c.tick(allow_wander, &mut ignored);
-                    // They play together when they meet (at most every 20s).
-                    let dist = (c.physics.x - pet.physics.x).abs();
-                    if dist < 120.0 && companion_meet.elapsed() > Duration::from_secs(20) {
-                        companion_meet = Instant::now();
-                        c.physics.set_reaction(PetState::Dance, 2.5);
-                        pet.physics.set_reaction(PetState::Success, 2.0);
-                    }
-                }
-                yarn.tick(
-                    pet.physics.x + pet.physics.window_size() as f32 * 0.5,
-                    pet.physics.y + 172.0 * pet.physics.scale,
-                    pet.physics.scale,
-                    &mut win_actions,
-                );
-                let (ax, ay) = pet.physics.head_anchor();
-                bubble.update_anchor(ax, ay);
-                bubble.tick();
-                input_bar.tick();
-                icard.tick(&mut win_actions);
-            }
-            if !bed_fullscreen_hidden {
-                bed.tick();
-            }
-            let want = if seasons_only || !season_world.mode.shows_cat() || bed_fullscreen_hidden {
-                String::from("-")
-            } else {
-                cfg.get_str("room.items", "")
-            };
-            if want != room_raw {
-                room_raw = want.clone();
-                room.clear();
-                if want != "-" {
-                    let top = cfg.get_bool("furniture.always_on_top", false);
-                    for (i, (kind, pos)) in crate::windows::furniture::parse_items(&want).into_iter().enumerate() {
-                        let (x, y) = pos.unwrap_or_else(|| crate::windows::furniture::Furniture::default_pos(i));
-                        room.push(crate::windows::furniture::Furniture::new(&kind, x, y, top));
-                    }
-                }
-            }
-            for f in &mut room {
-                f.tick();
-            }
-            collectible.tick(
-                season_world.active_theme,
-                !seasons_only && season_world.effects_visible() && !cat_fullscreen_hidden && cfg.get_bool("fun.minigames", true),
-            );
-        }
-
-        if !paused_fullscreen {
-            photo_flash.tick();
-        }
-
-        // Care tick (60s), Friendship autosave (5s), Curious (60s), Bedtime (5m), Weather (1h), Idle VRAM unload (60s)
-        if last_care_t.elapsed() >= Duration::from_secs(60) {
-            last_care_t = Instant::now();
-            let stats = get_care_stats(&cfg);
-            bed.set_hunger(stats.hunger as f32);
-            pet.physics.care_avg = ((stats.hunger + stats.happiness) as f32) * 0.5;
-            pet.set_weather_accessories(compute_auto_accessories(
-                &cfg,
-                &pet.character_id,
-                current_weather.as_ref(),
-            ));
-        }
-
-        if last_friend_t.elapsed() >= Duration::from_secs(5) {
-            last_friend_t = Instant::now();
-            cfg.set_i64("pet.x", pet.physics.x.round() as i64);
-            cfg.set_i64("pet.y", pet.physics.y.round() as i64);
-        }
-
-        if !smoke_test && !seasons_only && season_world.mode.shows_cat() && !cat_fullscreen_hidden {
-            if Instant::now() >= next_chatter_at && !bubble.is_visible() && cfg.get_bool("pet.chatter", true) {
-                next_chatter_at = Instant::now() + Duration::from_secs(rand::thread_rng().gen_range(240..420));
-                if let Some(ch) = CHARACTERS.iter().find(|c| c.id == pet.character_id) {
-                    let lines = ch.ambient_lines();
-                    if !lines.is_empty() {
-                        let line = lines[rand::thread_rng().gen_range(0..lines.len())];
-                        let (ax, ay) = pet.physics.head_anchor();
-                        bubble.show(line, ax, ay, None);
-                    }
-                }
-            }
-
-            if last_curious_t.elapsed() >= Duration::from_secs(60) {
-                last_curious_t = Instant::now();
-                let stats_map = store.all_stats();
-                if !icard.is_visible() && should_ask_curious(Local::now(), &stats_map, &cfg) {
-                    let facts = store.facts();
-                    let lang = cfg.get_str("language", "de");
-                    let en = lang.eq_ignore_ascii_case("en");
-                    let card_opt = if rand::thread_rng().gen_bool(0.3) && !facts.is_empty() {
-                        recall_for(&facts, &lang).map(|item| InteractionCardData {
-                            kind: InteractionKind::Recall,
-                            badge_label: if en { "Memory 💭" } else { "Erinnerung 💭" }.to_string(),
-                            question_key: item.id,
-                            prompt_text: item.question,
-                            placeholder: if en { "Your reply..." } else { "Deine Antwort..." }.to_string(),
-                            send_label: if en { "Send" } else { "Senden" }.to_string(),
-                            pause_label: if en { "Pause 1h" } else { "1 Std. Pause" }.to_string(),
-                        })
-                    } else {
-                        let pool = interactions_for(&lang);
-                        let item = &pool[rand::thread_rng().gen_range(0..pool.len())];
-                        Some(InteractionCardData {
-                            kind: InteractionKind::Question,
-                            badge_label: if en { "Curious Question 🐾" } else { "Neugierige Frage 🐾" }.to_string(),
-                            question_key: item.id.clone(),
-                            prompt_text: item.question.clone(),
-                            placeholder: if en { "Type reply..." } else { "Antwort tippen..." }.to_string(),
-                            send_label: if en { "Send" } else { "Senden" }.to_string(),
-                            pause_label: if en { "Pause 1h" } else { "1 Std. Pause" }.to_string(),
-                        })
-                    };
-                    if let Some(data) = card_opt {
-                        let (ax, ay) = pet.physics.head_anchor();
-                        icard.show(data, ax, ay);
-                        let today = Local::now().format("%Y-%m-%d").to_string();
-                        let prev: i64 = if stats_map.get("curious_date").map(String::as_str) == Some(&today) {
-                            stats_map
-                                .get("curious_count")
-                                .and_then(|s| s.parse::<i64>().ok())
-                                .unwrap_or(0)
-                        } else {
-                            0
-                        };
-                        store.set_stat("curious_date", &today);
-                        store.set_stat("curious_count", &(prev + 1).to_string());
-                        store.set_stat("curious_last_ts", &Local::now().timestamp().to_string());
-                    }
-                }
-            }
-
-            if last_bedtime_t.elapsed() >= Duration::from_secs(300) {
-                last_bedtime_t = Instant::now();
-                let bt = cfg.get_str("daily.bedtime", "23:00");
-                let (due, nudge) = bedtime_due(Local::now(), &bt, last_bedtime_shown);
-                if due && !bubble.is_visible() {
-                    last_bedtime_shown = Some(Local::now().timestamp() as f64);
-                    let (ax, ay) = pet.physics.head_anchor();
-                    let en = i18n::lang() == "en";
-                    let msg = match (en, nudge) {
-                        (true, true) => "Still awake? Get some cozy rest soon 😴",
-                        (true, false) => "It's bedtime! Ready to curl up for a nap? 🌙",
-                        (false, true) => "Immer noch wach? Gönn dir bald Ruhe 😴",
-                        (false, false) => "Es ist Schlafenszeit! Wollen wir langsam einnicken? 🌙",
-                    };
-                    bubble.show(msg, ax, ay, Some(7.0));
-                }
-            }
-        }
-
-        if !smoke_test && last_weather_t.elapsed() >= Duration::from_secs(3600) {
-            last_weather_t = Instant::now();
-            let city = {
-                let c = cfg.get_str("daily.weather_city", "");
-                if c.is_empty() {
-                    cfg.get_str("profile.city", "")
-                } else {
-                    c
-                }
-            };
-            let tx = bg_tx.clone();
-            std::thread::spawn(move || {
-                let _ = tx.send(BgResult::Weather(fetch_weather(&city)));
-            });
-        }
-
-        if !smoke_test && cfg.get_bool("update.auto", true) && last_update_check.elapsed() >= Duration::from_secs(21600) {
-            last_update_check = Instant::now();
-            let tx = bg_tx.clone();
-            let cfg_beta = cfg.get_bool("update.beta", false);
-            std::thread::spawn(move || {
-                let _ = tx.send(BgResult::UpdateCheck(check_latest_release(None, cfg_beta)));
-            });
-        }
-
-        if cfg.get_bool("context.enabled", true) {
-            ctx_tracker.poll(&season_world.own_hwnds());
-            if !cat_fullscreen_hidden && !bubble.is_visible() {
-                if let Some(msg) = ctx_tracker.nudge(i18n::lang() == "en") {
-                    let (ax, ay) = pet.physics.head_anchor();
-                    bubble.show(&msg, ax, ay, Some(8.0));
-                }
-            }
-        }
-        if let Some(i) = reminders.iter().position(|(at, _)| Instant::now() >= *at) {
-            let (_, text) = reminders.remove(i);
-            play_sound("meow", Some(&cfg));
-            let (ax, ay) = pet.physics.head_anchor();
-            let msg = if text.is_empty() { "⏰ Zeit ist um!".to_string() } else { format!("⏰ {text}") };
-            bubble.show(&msg, ax, ay, Some(12.0));
-        }
-
-        if last_idle_unload_t.elapsed() >= Duration::from_secs(5) {
-            last_idle_unload_t = Instant::now();
-            if let Some(q) = store.get_stat("quest_toast").filter(|q| !q.is_empty()) {
-                store.set_stat("quest_toast", "");
-                if !cat_fullscreen_hidden {
-                    let (ax, ay) = pet.physics.head_anchor();
-                    bubble.show(&format!("🎯 Quest geschafft: {q}! 🍪"), ax, ay, Some(6.0));
-                }
-            }
-            global_qwen_manager().check_idle_unload(&cfg);
-        }
-
-        tick_count += 1;
-        if smoke_test && tick_count >= 5 {
-            log_line("SMOKE_TEST_OK");
-            break;
-        }
-        if cfg_dirty && last_cfg_flush.elapsed() >= Duration::from_secs(1) {
-            cfg.save();
-            cfg_dirty = false;
-            last_cfg_flush = Instant::now();
-        }
+    let last_cfg_flush = Instant::now();
+    let next_frame = Instant::now();
+    let mut app = App {
+        seasons_only, smoke_test, cfg, store, opacity, always_on_top, multi_monitor, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, photo_flash, season_world, tray_host, dialogs, chat_history, pending_update, current_weather, last_care_t, last_friend_t, last_full_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, running, tick_count, frame, streaming_reply, cfg_dirty, last_zorder_fix, ctx_tracker, collectible, companions_raw, companions, companion_meet, room_raw, room, reminders, last_cfg_flush, next_frame, bg_tx, bg_rx,
+        raw_events: Vec::new(),
+        win_actions: Vec::new(),
+        sw_events: Vec::new(),
+    };
+    // One method per system (#21); order matters: input → actions → background → world → pets → timers.
+    while app.running && !EXIT_REQUESTED.load(Ordering::SeqCst) {
+        app.handle_input();
+        app.handle_tray_menu();
+        app.handle_dialog_actions();
+        app.handle_window_actions();
+        app.handle_background_results();
+        app.tick_world();
+        app.tick_pets();
+        app.tick_timers();
 
         // Fixed 60 FPS pacing: sleep only the remainder of this frame.
-        next_frame += frame;
+        app.next_frame += app.frame;
         let now = Instant::now();
-        if next_frame > now {
-            std::thread::sleep(next_frame - now);
+        if app.next_frame > now {
+            std::thread::sleep(app.next_frame - now);
         } else {
-            next_frame = now; // fell behind; don't try to catch up with a burst
+            app.next_frame = now; // fell behind; don't try to catch up with a burst
         }
     }
+    let App { cfg, cfg_dirty, mut dialogs, tray_host, smoke_test, .. } = app;
     if cfg_dirty {
         cfg.save();
     }
