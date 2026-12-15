@@ -83,7 +83,7 @@ pub fn ui(
 ) {
     if !st.loaded {
         st.loaded = true;
-        let old = Instant::now() - Duration::from_secs(3600);
+        let old = crate::ago(Duration::from_secs(3600));
         for (u, a) in store.recent_messages(15) {
             st.log.push((true, u, old));
             if !a.is_empty() {

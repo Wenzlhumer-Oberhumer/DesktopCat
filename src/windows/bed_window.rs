@@ -43,7 +43,7 @@ impl BedWindow {
             hunger: 100.0,
             dragging: false,
             drag_offset: (0, 0),
-            last_render: Instant::now() - Duration::from_secs(5),
+            last_render: crate::ago(Duration::from_secs(5)),
             needs_redraw: true,
         }
     }

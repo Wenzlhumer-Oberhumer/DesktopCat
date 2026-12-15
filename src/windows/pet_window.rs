@@ -530,7 +530,7 @@ impl PetWindow {
             last_hover_pos: None,
             vel_samples: VecDeque::with_capacity(12),
             pending_single_click: None,
-            last_render: Instant::now() - Duration::from_secs(1),
+            last_render: crate::ago(Duration::from_secs(1)),
             last_tick: Instant::now(),
         }
     }

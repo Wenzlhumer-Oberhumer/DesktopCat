@@ -51,7 +51,7 @@ impl YarnBallWindow {
             vel_samples: VecDeque::with_capacity(8),
             last_kick_at: None,
             last_tick: Instant::now(),
-            last_render: Instant::now() - Duration::from_secs(1),
+            last_render: crate::ago(Duration::from_secs(1)),
             dirty: true,
         }
     }
@@ -331,7 +331,7 @@ impl LaserPointerWindow {
             work_bounds: (0.0, 0.0, 1920.0, 1080.0),
             last_pounce: None,
             last_tick: now,
-            last_render: now - Duration::from_secs(1),
+            last_render: crate::ago(Duration::from_secs(1)),
         }
     }
 

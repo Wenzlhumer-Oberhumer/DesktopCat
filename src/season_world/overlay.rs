@@ -119,7 +119,7 @@ impl OverlayRenderer {
             patrol_cooldown: 8.0,
             light_phase: 0.0,
             last_tick: Instant::now(),
-            last_render: Instant::now() - Duration::from_secs(1),
+            last_render: crate::ago(Duration::from_secs(1)),
             force_render: false,
         }
     }

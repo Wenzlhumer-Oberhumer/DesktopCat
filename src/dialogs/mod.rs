@@ -339,7 +339,7 @@ impl PreviewTexture {
             last_char: String::new(),
             last_worn: String::new(),
             started: Instant::now(),
-            last_update: Instant::now() - Duration::from_secs(1),
+            last_update: crate::ago(Duration::from_secs(1)),
         }
     }
 

@@ -191,7 +191,7 @@ impl SurfaceTracker {
         Self {
             ledges: Vec::new(),
             heights_cache: HashMap::new(),
-            last_scan: Instant::now() - Duration::from_secs(5),
+            last_scan: crate::ago(Duration::from_secs(5)),
         }
     }
 

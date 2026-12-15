@@ -250,14 +250,14 @@ pub fn run_app(seasons_only: bool) {
     let mut last_full_t = Instant::now();
     let mut last_curious_t = Instant::now();
     let mut last_bedtime_t = Instant::now();
-    let mut last_weather_t = Instant::now() - Duration::from_secs(3590);
+    let mut last_weather_t = crate::ago(Duration::from_secs(3590));
     let mut last_idle_unload_t = Instant::now();
-    let mut last_update_check = Instant::now() - Duration::from_secs(21590);
+    let mut last_update_check = crate::ago(Duration::from_secs(21590));
     let mut next_chatter_at = Instant::now() + Duration::from_secs(rand::thread_rng().gen_range(240..420));
     let mut last_bedtime_shown: Option<f64> = None;
     let mut paused_fullscreen = false;
     let mut last_theme_apply: Option<(ActiveTheme, bool, bool)> = None;
-    let mut last_theme_check = Instant::now() - Duration::from_secs(10);
+    let mut last_theme_check = crate::ago(Duration::from_secs(10));
     let mut cat_fullscreen_hidden = false;
     let mut bed_fullscreen_hidden = false;
     let mut running = true;
@@ -485,7 +485,7 @@ pub fn run_app(seasons_only: bool) {
                                     if bed_fullscreen_hidden {
                                         bed.win.hide();
                                     }
-                                    last_theme_check = Instant::now() - Duration::from_secs(10);
+                                    last_theme_check = crate::ago(Duration::from_secs(10));
                                     let tip_now = build_tray_tooltip(seasons_only, &cfg, season_world.mode, season_world.active_theme);
                                     th.add_or_update(&tip_now);
                                 }
@@ -498,7 +498,7 @@ pub fn run_app(seasons_only: bool) {
                                         swc.mode = "world_only".to_string();
                                     }
                                     season_world.apply_config(&swc, pet.always_on_top);
-                                    last_theme_check = Instant::now() - Duration::from_secs(10);
+                                    last_theme_check = crate::ago(Duration::from_secs(10));
                                     let tip_now = build_tray_tooltip(seasons_only, &cfg, season_world.mode, season_world.active_theme);
                                     th.add_or_update(&tip_now);
                                 }
@@ -540,12 +540,12 @@ pub fn run_app(seasons_only: bool) {
                                 tray::MenuCmd::ToggleWallpaper => {
                                     cfg.set_bool("season_world.desktop_wallpaper", !sw.desktop_wallpaper);
                                     cfg.save();
-                                    last_theme_check = Instant::now() - Duration::from_secs(10);
+                                    last_theme_check = crate::ago(Duration::from_secs(10));
                                 }
                                 tray::MenuCmd::ToggleWinColors => {
                                     cfg.set_bool("season_world.windows_colors", !sw.windows_colors);
                                     cfg.save();
-                                    last_theme_check = Instant::now() - Duration::from_secs(10);
+                                    last_theme_check = crate::ago(Duration::from_secs(10));
                                 }
                                 tray::MenuCmd::OpenSeasonHub => dialogs.open(DialogPage::SeasonHub),
                                 tray::MenuCmd::TriggerSeasonEvent => {
@@ -660,7 +660,7 @@ pub fn run_app(seasons_only: bool) {
                     if bed_fullscreen_hidden {
                         bed.win.hide();
                     }
-                    last_theme_check = Instant::now() - Duration::from_secs(10);
+                    last_theme_check = crate::ago(Duration::from_secs(10));
                     #[cfg(target_os = "windows")]
                     if let Some(ref mut th) = tray_host {
                         let tip_now = build_tray_tooltip(

@@ -29,3 +29,18 @@ pub mod updater;
 pub mod version;
 pub mod weather;
 pub mod windows;
+
+/// `Instant::now() - d` that never panics: right after boot the monotonic clock may be
+/// younger than `d` (that crashed autostart). Falls back to the earliest safe instant: now.
+pub fn ago(d: std::time::Duration) -> std::time::Instant {
+    let now = std::time::Instant::now();
+    now.checked_sub(d).unwrap_or(now)
+}
+
+#[cfg(test)]
+mod ago_tests {
+    #[test]
+    fn ago_never_panics() {
+        let _ = super::ago(std::time::Duration::from_secs(u64::MAX / 4));
+    }
+}

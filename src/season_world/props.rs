@@ -189,7 +189,7 @@ impl PropManager {
             props: Vec::new(),
             next_id: 1,
             always_on_top,
-            last_render: Instant::now() - Duration::from_secs(1),
+            last_render: crate::ago(Duration::from_secs(1)),
             anim_phase: 0.0,
         }
     }

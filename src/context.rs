@@ -24,7 +24,7 @@ impl ContextTracker {
         Self {
             current: DesktopSnapshot::default(),
             since: Instant::now(),
-            last_poll: Instant::now() - Duration::from_secs(60),
+            last_poll: crate::ago(Duration::from_secs(60)),
             last_nudge: Instant::now(),
         }
     }

@@ -299,7 +299,7 @@ impl SeasonWorldEngine {
             always_on_top,
             paused_fullscreen: false,
             fullscreen_monitors: Vec::new(),
-            last_fs_check: Instant::now() - Duration::from_secs(1),
+            last_fs_check: crate::ago(Duration::from_secs(1)),
             surfaces: SurfaceTracker::new(),
             overlay: OverlayRenderer::new(always_on_top),
             props: PropManager::new(always_on_top),
