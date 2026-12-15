@@ -38,6 +38,25 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
         .id_salt("friendship_scroll")
         .show(ui, |ui| {
             section_card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(bi("🎯 Tages-Quests", "🎯 Daily quests")).strong().color(COL_TEXT).size(15.0));
+                    ui.label(RichText::new(format!("🍪 {}", crate::quests::treats(store))).color(COL_ACCENT).strong());
+                });
+                for q in crate::quests::todays_quests() {
+                    let p = crate::quests::progress(store, q).min(q.goal);
+                    let done = p >= q.goal;
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(if done { "✅" } else { "⬜" }));
+                        ui.label(RichText::new(q.title()).color(if done { COL_OK } else { COL_TEXT }));
+                        ui.label(RichText::new(format!("{p}/{} · +{}🍪", q.goal, q.reward)).color(COL_MUTED));
+                    });
+                }
+                ui.label(RichText::new(bi(
+                    "🍪 Leckerlis kaufen Premium-Accessoires in der Garderobe.",
+                    "🍪 Treats buy premium accessories in the wardrobe.",
+                )).color(COL_MUTED).size(11.5));
+            });
+            section_card(ui, |ui| {
                 let next_pts = LEVEL_THRESHOLDS.get(lvl).copied();
                 let lvl_line = match next_pts {
                     Some(nxt) => format!("Level {lvl} — {lvl_name} ({pts} / {nxt} FP)"),

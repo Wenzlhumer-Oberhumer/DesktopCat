@@ -333,7 +333,16 @@ pub fn ui(
                                 }
                                 any_shown = true;
                                 let has = state.worn.iter().any(|w| w == acc);
-                                if ui.selectable_label(has, accessory_label(acc)).clicked() {
+                                let owned = crate::quests::owns(store, acc);
+                                let label = if owned {
+                                    accessory_label(acc).to_string()
+                                } else {
+                                    format!("🔒 {} · {}🍪", accessory_label(acc), crate::quests::PREMIUM_COST)
+                                };
+                                if ui.selectable_label(has, label).clicked() {
+                                    if !owned && !crate::quests::buy(store, acc) {
+                                        continue; // not enough treats
+                                    }
                                     if has {
                                         state.worn.retain(|w| w != acc);
                                     } else {

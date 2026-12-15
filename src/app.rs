@@ -1438,6 +1438,13 @@ pub fn run_app(seasons_only: bool) {
 
         if last_idle_unload_t.elapsed() >= Duration::from_secs(5) {
             last_idle_unload_t = Instant::now();
+            if let Some(q) = store.get_stat("quest_toast").filter(|q| !q.is_empty()) {
+                store.set_stat("quest_toast", "");
+                if !cat_fullscreen_hidden {
+                    let (ax, ay) = pet.physics.head_anchor();
+                    bubble.show(&format!("🎯 Quest geschafft: {q}! 🍪"), ax, ay, Some(6.0));
+                }
+            }
             global_qwen_manager().check_idle_unload(&cfg);
         }
 

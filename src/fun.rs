@@ -90,6 +90,10 @@ pub fn add_friendship_points(
     let limit = daily_limit(kind);
     let pts = points_per_event(kind);
     let (old_pts, new_pts) = store.award_friendship(kind, d, limit, pts);
+    if let Some(done) = crate::quests::record(store, kind) {
+        crate::app::log_line(&format!("Quest erledigt: {done}"));
+        store.set_stat("quest_toast", &done);
+    }
     let (old_lvl, _) = level_for(old_pts);
     let (new_lvl, _) = level_for(new_pts);
     (new_pts - old_pts, new_lvl > old_lvl, new_lvl)

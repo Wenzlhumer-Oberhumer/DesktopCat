@@ -5,6 +5,7 @@ pub mod auth;
 pub mod chat;
 pub mod config;
 pub mod context;
+pub mod quests;
 pub mod voice;
 pub mod daily;
 pub mod dialogs;
