@@ -299,6 +299,7 @@ impl TrayHost {
         win_colors: bool,
     ) -> Option<MenuCmd> {
         fn w(s: &str) -> Vec<u16> {
+            let s = if crate::i18n::lang() == "en" { menu_en(s) } else { s };
             s.encode_utf16().chain(std::iter::once(0)).collect()
         }
         unsafe {
@@ -515,5 +516,40 @@ impl Drop for TrayHost {
                 let _ = DestroyWindow(self.hwnd);
             }
         }
+    }
+}
+
+/// English labels for the (German-authored) context menu (#14).
+fn menu_en(de: &str) -> &str {
+    match de {
+        "🎨 Thema / Jahreszeit" => "🎨 Theme / Season",
+        "🚜 Event / Schneepflug auslösen" => "🚜 Trigger event / snowplow",
+        "⛄ Prop spawnen" => "⛄ Spawn prop",
+        "🧹 Ablagerungen räumen" => "🧹 Clear deposits",
+        "↩ Original-Desktop wiederherstellen" => "↩ Restore original desktop",
+        "⚙ Saison-Welt Zentrale..." => "⚙ Season world hub...",
+        "💬 Chat öffnen" => "💬 Open chat",
+        "🐟 Füttern" => "🐟 Feed",
+        "✨ Streicheln / Spielen" => "✨ Pet / Play",
+        "🧶 Wollknäuel werfen" => "🧶 Throw yarn",
+        "🔴 Laserpointer" => "🔴 Laser pointer",
+        "📸 Polaroid-Foto" => "📸 Polaroid photo",
+        "🐾 Pflege & Spielen" => "🐾 Care & Play",
+        "🧩 KI-Rätsel" => "🧩 AI riddle",
+        "📖 Mini-Story" => "📖 Mini story",
+        "💖 Aufmunterung" => "💖 Cheer me up",
+        "🤖 KI-Spaß" => "🤖 AI fun",
+        "❄ Saison-Welt" => "❄ Season world",
+        "😴 Schlafmodus" => "😴 Sleep mode",
+        "👻 Geistermodus (Klick-durch)" => "👻 Ghost mode (click-through)",
+        "🛏 Körbchen anzeigen" => "🛏 Show bed",
+        "⏳ Schlummer-Timer..." => "⏳ Snooze timer...",
+        "🐱 Verhalten" => "🐱 Behavior",
+        "🌳 Charaktere & Accessoires..." => "🌳 Characters & accessories...",
+        "💖 Freundschaft & Gedächtnis..." => "💖 Friendship & memory...",
+        "⚙ Einstellungen..." => "⚙ Settings...",
+        "🔄 Nach Updates suchen" => "🔄 Check for updates",
+        "❌ Beenden" => "❌ Quit",
+        other => other,
     }
 }

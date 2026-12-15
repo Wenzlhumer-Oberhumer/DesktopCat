@@ -668,10 +668,28 @@ mod imp {
         }
     }
 
+    /// Set when the global chat hotkey (Ctrl+Alt+C) fires; read via `take_hotkey()`.
+    pub static HOTKEY_HIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    pub fn register_chat_hotkey() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
+        unsafe {
+            let _ = RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'C' as u32);
+        }
+    }
+
+    pub fn take_hotkey() -> bool {
+        HOTKEY_HIT.swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub fn pump_messages() {
         unsafe {
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                if msg.message == windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY {
+                    HOTKEY_HIT.store(true, std::sync::atomic::Ordering::Relaxed);
+                    continue;
+                }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }

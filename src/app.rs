@@ -16,7 +16,7 @@ use crate::daily::{bedtime_due, should_ask_curious};
 use crate::dialogs::{DialogAction, DialogHost, DialogPage};
 use crate::fun::{add_friendship_points, points_per_event, shutter_wav};
 use crate::gfx::layered_window::{
-    all_monitors, cursor_pos, drain_events, enable_dpi_awareness, open_path_or_url, pump_messages,
+    all_monitors, cursor_pos, drain_events, enable_dpi_awareness, open_path_or_url, pump_messages, register_chat_hotkey, take_hotkey,
     virtual_screen_rect, MonitorRect,
 };
 use crate::i18n;
@@ -269,6 +269,7 @@ pub fn run_app(seasons_only: bool) {
     let mut cfg_dirty = false;
     let mut last_zorder_fix = Instant::now();
     let mut ctx_tracker = crate::context::ContextTracker::new();
+    register_chat_hotkey(); // Ctrl+Alt+C opens the chat (#15)
     // ponytail: AI reminders live in memory only (lost on restart); persist if users rely on long timers.
     let mut reminders: Vec<(Instant, String)> = Vec::new();
 
@@ -298,6 +299,9 @@ pub fn run_app(seasons_only: bool) {
     let mut next_frame = Instant::now();
     while running && !EXIT_REQUESTED.load(Ordering::SeqCst) {
         pump_messages();
+        if take_hotkey() {
+            dialogs.open(DialogPage::Chat);
+        }
         let raw_events = drain_events();
         let mut win_actions: Vec<WindowAction> = Vec::new();
         let mut sw_events: Vec<SeasonWorldEvent> = Vec::new();
