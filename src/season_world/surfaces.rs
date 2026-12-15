@@ -224,7 +224,14 @@ impl SurfaceTracker {
 
     pub fn maybe_scan(&mut self, ignore_hwnds: &[isize], excluded_rects: &[(i32, i32, i32, i32)]) {
         self.prune_excluded(excluded_rects);
-        if self.last_scan.elapsed() < Duration::from_millis(240) {
+        // Event-driven (#19): rescan right after Windows reports a window change
+        // (min. 50ms apart), otherwise only every 2s as a safety net.
+        let since = self.last_scan.elapsed();
+        let dirty = win_events::take_structure_dirty();
+        if !(dirty && since >= Duration::from_millis(50)) && since < Duration::from_secs(2) {
+            if dirty {
+                win_events::mark_structure_dirty(); // keep it for the next tick
+            }
             return;
         }
         self.last_scan = Instant::now();
@@ -261,6 +268,9 @@ impl SurfaceTracker {
     /// The full Z-order/occlusion rescan still runs on its 240ms cadence.
     /// Returns true when any ledge moved (caller should repaint now).
     pub fn track_positions(&mut self) -> bool {
+        if !win_events::take_moved() {
+            return false; // nothing moved since the last frame
+        }
         let monitors = all_monitors();
         let mut moved = false;
         for l in &mut self.ledges {
@@ -624,4 +634,55 @@ mod tests {
         // Flake above ledge does NOT deposit
         assert!(!win.deposit_crossing(250.0, 290.0, 260.0, 0.35));
     }
+}
+
+/// WinEvent hooks (#19): Windows tells us when windows move/appear/vanish,
+/// so the 60 FPS loop no longer queries every window's bounds every frame.
+pub mod win_events {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static MOVED: AtomicBool = AtomicBool::new(true);
+    static STRUCTURE: AtomicBool = AtomicBool::new(true);
+
+    pub fn take_moved() -> bool {
+        MOVED.swap(false, Ordering::Relaxed)
+    }
+    pub fn take_structure_dirty() -> bool {
+        STRUCTURE.swap(false, Ordering::Relaxed)
+    }
+    pub fn mark_structure_dirty() {
+        STRUCTURE.store(true, Ordering::Relaxed);
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn install() {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EVENT_OBJECT_CREATE, EVENT_OBJECT_LOCATIONCHANGE, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
+            WINEVENT_SKIPOWNPROCESS,
+        };
+        unsafe extern "system" fn cb(_: HWINEVENTHOOK, event: u32, _hwnd: HWND, obj: i32, _child: i32, _t: u32, _ms: u32) {
+            if obj != OBJID_WINDOW.0 {
+                return; // caret/cursor/etc.
+            }
+            if event == EVENT_OBJECT_LOCATIONCHANGE {
+                MOVED.store(true, Ordering::Relaxed);
+            } else {
+                STRUCTURE.store(true, Ordering::Relaxed);
+                MOVED.store(true, Ordering::Relaxed);
+            }
+        }
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| unsafe {
+            // CREATE..LOCATIONCHANGE covers create/destroy/show/hide/reorder/move/resize;
+            // FOREGROUND..MINIMIZEEND covers activation and (un)minimizing.
+            let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+            let _ = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(cb), 0, 0, flags);
+            let _ = SetWinEventHook(0x0003, 0x0017, None, Some(cb), 0, 0, flags);
+        });
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn install() {}
 }

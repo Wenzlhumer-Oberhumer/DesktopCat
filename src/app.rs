@@ -271,6 +271,7 @@ pub fn run_app(seasons_only: bool) {
     let mut last_zorder_fix = Instant::now();
     let mut ctx_tracker = crate::context::ContextTracker::new();
     register_chat_hotkey(); // Ctrl+Alt+C opens the chat (#15)
+    crate::season_world::surfaces::win_events::install();
     // ponytail: AI reminders live in memory only (lost on restart); persist if users rely on long timers.
     let mut reminders: Vec<(Instant, String)> = Vec::new();
 
