@@ -762,11 +762,22 @@ pub fn run_app(seasons_only: bool) {
                     };
                     let tx = bg_tx.clone();
                     let msg_clone = user_msg.clone();
-                    let ctx_line = if cfg.get_bool("context.enabled", true) {
+                    let mut ctx_line = if cfg.get_bool("context.enabled", true) {
                         ctx_tracker.prompt_line(i18n::lang() == "en")
                     } else {
                         String::new()
                     };
+                    // Personality drift (#5): long absence -> missed the user, a bit pouty.
+                    let now_s = chrono::Local::now().timestamp() as f64;
+                    if let Some((ts, _, _)) = store.recent_message_log(1).first() {
+                        if now_s - ts > 2.0 * 86400.0 {
+                            ctx_line.push_str(if i18n::lang() == "en" {
+                                " You haven't talked in days: you missed them and are a tiny bit pouty, then happy."
+                            } else {
+                                " Ihr habt tagelang nicht geredet: du hast den Nutzer vermisst, bist kurz ein bisschen beleidigt, dann glücklich."
+                            });
+                        }
+                    }
                     if cfg.get_bool("privacy.consent_given", false)
                         && cfg.get_bool("privacy.save_chats", true)
                     {
@@ -880,6 +891,33 @@ pub fn run_app(seasons_only: bool) {
                 }
                 BgResult::ChatReply { reply, user_msg } => {
                     let (reply, tools) = crate::context::extract_tools(&reply);
+                    if cfg.get_bool("voice.tts", true) {
+                        crate::voice::speak(&reply);
+                    }
+                    // Daily diary (#5): written once a day while the model is loaded anyway.
+                    let diary_key = format!("diary:{}", chrono::Local::now().format("%Y-%m-%d"));
+                    if store.get_stat(&diary_key).is_none() && crate::local_llm::is_local_ready(&cfg) {
+                        store.set_stat(&diary_key, "…");
+                        let (cfg_bg, store_bg) = (cfg.clone(), Arc::clone(&store));
+                        let pet = cfg.get_str("pet.name", "Kylie");
+                        std::thread::spawn(move || {
+                            let log: Vec<String> = store_bg
+                                .recent_messages(8)
+                                .into_iter()
+                                .map(|(u, a)| format!("User: {u} / {pet}: {a}"))
+                                .collect();
+                            let en = i18n::lang() == "en";
+                            let prompt = format!(
+                                "You are {pet}, a desktop pet. Write today's short, cute diary entry (2-3 sentences, first person, {}) about your day with your human, based on: {}",
+                                if en { "English" } else { "auf Deutsch" },
+                                log.join(" | ")
+                            );
+                            match crate::llm::ask_prompt(&cfg_bg, &prompt, 40.0, 140) {
+                                Ok(t) => store_bg.set_stat(&diary_key, t.trim()),
+                                Err(_) => store_bg.set_stat(&diary_key, ""),
+                            }
+                        });
+                    }
                     for t in tools {
                         match t {
                             crate::context::Tool::Timer { minutes, text } => {

@@ -15,6 +15,11 @@ pub struct ChatState {
     input: String,
     waiting: bool,
     loaded: bool,
+    /// Push-to-talk result from the background listener (#4).
+    heard: std::sync::Arc<std::sync::Mutex<Option<Result<String, String>>>>,
+    listening: bool,
+    voice_err: Option<String>,
+    show_diary: bool,
 }
 
 impl ChatState {
@@ -25,6 +30,10 @@ impl ChatState {
             input: String::new(),
             waiting: false,
             loaded: false,
+            heard: Default::default(),
+            listening: false,
+            voice_err: None,
+            show_diary: false,
         }
     }
 
@@ -86,10 +95,35 @@ pub fn ui(
     ui.horizontal(|ui| {
         ui.heading(RichText::new(format!("💬 {pet_name}")).color(COL_ACCENT).size(20.0));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new("Qwen 3.5 4B · lokal").color(COL_MUTED).size(12.0));
+            let tab = if st.show_diary { bi("💬 Chat", "💬 Chat") } else { bi("📔 Tagebuch", "📔 Diary") };
+            if ui.button(tab).clicked() {
+                st.show_diary = !st.show_diary;
+            }
+            let model = crate::local_llm::recommended_qwen_size().label();
+            ui.label(RichText::new(format!("{model} · lokal")).color(COL_MUTED).size(12.0));
         });
     });
     ui.add_space(6.0);
+
+    if st.show_diary {
+        diary_ui(ui, store, pet_name);
+        return;
+    }
+
+    // Push-to-talk result arrived?
+    let heard = st.heard.lock().unwrap().take();
+    if let Some(r) = heard {
+        st.listening = false;
+        match r {
+            Ok(t) if !st.waiting => {
+                st.push_user(t.clone());
+                actions.push(DialogAction::SendChat(t));
+                st.voice_err = None;
+            }
+            Ok(_) => {}
+            Err(e) => st.voice_err = Some(e),
+        }
+    }
 
     // Input row pinned to the bottom; history fills the rest.
     let mut send = false;
@@ -97,7 +131,7 @@ pub fn ui(
         .frame(egui::Frame::new().inner_margin(Margin::symmetric(0, 8)))
         .show_inside(ui, |ui| {
             ui.horizontal(|ui| {
-                let w = ui.available_width() - 96.0;
+                let w = ui.available_width() - 140.0;
                 let resp = ui.add_sized(
                     [w, 34.0],
                     egui::TextEdit::singleline(&mut st.input)
@@ -113,7 +147,27 @@ pub fn ui(
                 if accent_button(ui, bi("Senden", "Send")).clicked() {
                     send = true;
                 }
+                let mic = if st.listening { "🔴" } else { "🎤" };
+                if ui
+                    .add_enabled(!st.listening && !st.waiting, egui::Button::new(RichText::new(mic).size(18.0)))
+                    .on_hover_text(bi("Sprechen (Push-to-Talk)", "Speak (push-to-talk)"))
+                    .clicked()
+                {
+                    st.listening = true;
+                    let slot = st.heard.clone();
+                    let ctx2 = ctx.clone();
+                    std::thread::spawn(move || {
+                        *slot.lock().unwrap() = Some(crate::voice::listen());
+                        ctx2.request_repaint();
+                    });
+                }
             });
+            if let Some(e) = &st.voice_err {
+                ui.label(RichText::new(e).color(COL_MUTED).size(12.0));
+            }
+            if st.listening {
+                ui.label(RichText::new(bi("🎤 Ich höre zu…", "🎤 Listening…")).color(COL_ACCENT).size(12.0));
+            }
         });
 
     let msg = st.input.trim().to_string();
@@ -150,6 +204,29 @@ pub fn ui(
     if animating {
         ctx.request_repaint_after(Duration::from_millis(30));
     }
+}
+
+fn diary_ui(ui: &mut egui::Ui, store: &MemoryStore, pet_name: &str) {
+    let mut entries: Vec<(String, String)> = store
+        .all_stats()
+        .into_iter()
+        .filter_map(|(k, v)| k.strip_prefix("diary:").map(|d| (d.to_string(), v)))
+        .filter(|(_, v)| v.chars().count() > 3)
+        .collect();
+    entries.sort_by(|a, b| b.0.cmp(&a.0));
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        if entries.is_empty() {
+            ui.label(RichText::new(bi(
+                &format!("{pet_name} schreibt nach eurem ersten Chat des Tages einen Eintrag ✍️"),
+                &format!("{pet_name} writes an entry after your first chat of the day ✍️"),
+            )).color(COL_MUTED));
+        }
+        for (date, text) in entries {
+            ui.label(RichText::new(format!("📅 {date}")).color(COL_ACCENT).strong());
+            ui.label(RichText::new(text).color(COL_TEXT));
+            ui.add_space(10.0);
+        }
+    });
 }
 
 fn bubble(ui: &mut egui::Ui, is_user: bool, text: &str, max_w: f32) {

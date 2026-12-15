@@ -710,6 +710,17 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
             ))
             .color(COL_MUTED),
         );
+        ui.add_space(6.0);
+        for (key, de, en) in [
+            ("voice.tts", "🔊 Antworten vorlesen (Windows-Stimme)", "🔊 Read replies aloud (Windows voice)"),
+            ("context.enabled", "🖥 Desktop-Kontext: aktive App, Uhrzeit, Akku (bleibt lokal)", "🖥 Desktop context: active app, time, battery (stays local)"),
+        ] {
+            let mut on = cfg.get_bool(key, true);
+            if ui.checkbox(&mut on, bi(de, en)).changed() {
+                cfg.set_bool(key, on);
+                cfg.save();
+            }
+        }
     });
 
     section_card(ui, |ui| {
