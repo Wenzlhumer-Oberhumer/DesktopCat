@@ -127,7 +127,9 @@ fn gguf_is_size(p: &Path, size: QwenSize) -> bool {
     let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
     n.contains("qwen") && n.contains(&format!("-{}", size.file_tag()))
 }
-const LLAMA_CPP_RELEASE_API: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
+// llama.cpp publishes builds as pre-releases, so /releases/latest points at an old tag without
+// Windows zips: list recent releases and take the first one that has them.
+const LLAMA_CPP_RELEASE_API: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10";
 
 #[derive(Debug, Clone)]
 pub struct DownloadProgress {
@@ -757,7 +759,7 @@ pub fn download_runtime_and_model(
             downloaded: 0,
             total: 0,
         });
-        let rel: Value = agent
+        let rels: Value = agent
             .get(LLAMA_CPP_RELEASE_API)
             .set("Accept", "application/vnd.github+json")
             .set("User-Agent", "DesktopCat/6.0.0")
@@ -765,11 +767,12 @@ pub fn download_runtime_and_model(
             .map_err(|e| format!("GitHub API Fehler: {e}"))?
             .into_json()
             .map_err(|e| format!("GitHub JSON Fehler: {e}"))?;
-        let assets = rel
-            .get("assets")
-            .and_then(|a| a.as_array())
-            .ok_or_else(|| "Keine llama.cpp Release-Assets gefunden".to_string())?;
-        let (zip_name, zip_url) = select_llama_zip_asset(assets)
+        let (zip_name, zip_url) = rels
+            .as_array()
+            .ok_or_else(|| "Keine llama.cpp Releases gefunden".to_string())?
+            .iter()
+            .filter_map(|r| r.get("assets").and_then(|a| a.as_array()))
+            .find_map(|assets| select_llama_zip_asset(assets))
             .ok_or_else(|| "Kein win-vulkan-x64 / win-cpu-x64 Archiv gefunden".to_string())?;
         let zip_path = runtime_dir().join(&zip_name);
         stream_to_file(
