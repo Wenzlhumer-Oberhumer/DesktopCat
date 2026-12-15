@@ -85,6 +85,7 @@ enum BgResult {
     /// A better-fitting local Qwen model finished installing in the background.
     ModelInstalled(String),
     UpdateReady(PathBuf),
+    DeltaApplied(PathBuf),
     UpdateError(String),
 }
 
@@ -131,7 +132,17 @@ pub fn run_app(seasons_only: bool) {
         } else {
             "MochiDesktopPetMutex"
         };
-        let guard = tray::acquire_single_instance(mname);
+        let mut guard = tray::acquire_single_instance(mname);
+        if guard.is_none() && std::env::var("DESKTOPCAT_AFTER_UPDATE").is_ok() {
+            // Restarted by a delta update: the old process is still shutting down.
+            for _ in 0..50 {
+                std::thread::sleep(Duration::from_millis(200));
+                guard = tray::acquire_single_instance(mname);
+                if guard.is_some() {
+                    break;
+                }
+            }
+        }
         if guard.is_none() {
             log_line("Another instance is already running; exiting.");
             return;
@@ -139,6 +150,7 @@ pub fn run_app(seasons_only: bool) {
         guard
     };
 
+    crate::updater::cleanup_after_delta();
     let cfg = Config::load_default();
     if !smoke_test {
         run_migrations(&cfg);
@@ -243,7 +255,7 @@ pub fn run_app(seasons_only: bool) {
         } else {
             Vec::new()
         };
-    let mut pending_update: Option<(String, String, String, String)> = None;
+    let mut pending_update: Option<(String, String, String, String, Vec<crate::updater::DeltaPatch>)> = None;
     let mut current_weather: Option<WeatherInfo> = None;
 
     let mut last_care_t = Instant::now();
@@ -894,9 +906,22 @@ pub fn run_app(seasons_only: bool) {
                 }
                 WindowAction::DismissInteraction | WindowAction::DismissSpeech => {}
                 WindowAction::InstallUpdateNow => {
-                    if let Some((ver, _notes, setup_url, sha_url)) = pending_update.clone() {
+                    if let Some((ver, _notes, setup_url, sha_url, patches)) = pending_update.clone() {
                         let tx = bg_tx.clone();
                         std::thread::spawn(move || {
+                            // Delta first (#25): a few MB instead of the whole setup.
+                            if !patches.is_empty() {
+                                let ptx = tx.clone();
+                                match crate::updater::apply_delta(&patches, |pct| {
+                                    let _ = ptx.send(BgResult::UpdateProgress((pct.max(0) as f32) / 100.0));
+                                }) {
+                                    Ok(exe) => {
+                                        let _ = tx.send(BgResult::DeltaApplied(exe));
+                                        return;
+                                    }
+                                    Err(e) => log_line(&format!("Delta update failed, using full setup: {e}")),
+                                }
+                            }
                             let res = download_and_verify(
                                 &setup_url,
                                 &sha_url,
@@ -1029,8 +1054,9 @@ pub fn run_app(seasons_only: bool) {
                     notes,
                     setup_url,
                     sha_url,
+                    patches,
                 }) => {
-                    pending_update = Some((version.clone(), notes.clone(), setup_url, sha_url));
+                    pending_update = Some((version.clone(), notes.clone(), setup_url, sha_url, patches));
                     let (ax, ay) = if seasons_only {
                         let (vx, vy, vw, vh) = virtual_screen_rect();
                         (vx + vw / 2, vy + vh / 2)
@@ -1056,6 +1082,15 @@ pub fn run_app(seasons_only: bool) {
                 BgResult::UpdateProgress(p) => update_prompt.set_progress(p),
                 BgResult::UpdateReady(path) => {
                     if launch_installer(&path).is_ok() {
+                        running = false;
+                    } else {
+                        update_prompt.hide();
+                    }
+                }
+                BgResult::DeltaApplied(exe) => {
+                    log_line("Delta update applied; restarting");
+                    // The new instance waits for our single-instance mutex (DESKTOPCAT_AFTER_UPDATE).
+                    if std::process::Command::new(&exe).env("DESKTOPCAT_AFTER_UPDATE", "1").spawn().is_ok() {
                         running = false;
                     } else {
                         update_prompt.hide();

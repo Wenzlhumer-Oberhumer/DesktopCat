@@ -88,3 +88,34 @@ if (-not $SkipInstaller) {
         Write-Warning "Inno Setup 6 (ISCC.exe) not found; skipping installer."
     }
 }
+
+# Delta updates (#25): bsdiff patches from the previous release's exes to this build.
+# The updater patches the installed exe and checks the result against <prefix>-<ver>.exe.sha256;
+# any mismatch falls back to the full setup.
+# ponytail: assumes the old release's standalone exe == what Setup installed (true while unsigned);
+# if signing is enabled, sign the staged dist\DesktopCat exes too or patches will just fall back.
+$repo = "Wenzlhumer-Oberhumer/DesktopCat"
+$prev = $null
+if (Get-Command gh -ErrorAction SilentlyContinue) {
+    $prev = (gh release view --repo $repo --json tagName -q .tagName 2>$null)
+}
+if ($prev) { $prevVer = $prev.TrimStart('v', 'V') }
+if ($prev -and $prevVer -ne $Version) {
+    $oldDir = Join-Path $env:TEMP "dc-prev-$prevVer"
+    if (Test-Path $oldDir) { Remove-Item -Recurse -Force $oldDir }
+    gh release download $prev --repo $repo -D $oldDir -p "DesktopCat-Cat+Seasons-*.exe" -p "DesktopCat-SeasonsOnly-*.exe"
+    foreach ($pair in @(@("DesktopCat-Cat+Seasons", "DesktopCat.exe"), @("DesktopCat-SeasonsOnly", "DesktopCat-SeasonsOnly.exe"))) {
+        $prefix = $pair[0]
+        $newExe = Join-Path $appStage $pair[1]
+        $oldExe = Join-Path $oldDir "$prefix-$prevVer.exe"
+        if (!(Test-Path $oldExe)) { Write-Warning "No $oldExe; skipping delta for $prefix"; continue }
+        $patch = Join-Path $distRoot "$prefix-$prevVer-to-$Version.patch"
+        $p = Start-Process -FilePath $catExeSrc -ArgumentList "--mkpatch", "`"$oldExe`"", "`"$newExe`"", "`"$patch`"" -Wait -PassThru -NoNewWindow
+        if ($p.ExitCode -ne 0 -or !(Test-Path $patch)) { throw "mkpatch failed for $prefix" }
+        $hash = (Get-FileHash -Algorithm SHA256 $newExe).Hash.ToLower()
+        Set-Content -Path (Join-Path $distRoot "$prefix-$Version.exe.sha256") -Value "$hash  $prefix-$Version.exe" -Encoding Ascii
+        Write-Host ("Delta patch {0}: {1:N0} KB" -f $patch, ((Get-Item $patch).Length / 1KB)) -ForegroundColor Green
+    }
+} else {
+    Write-Host "No previous release found; skipping delta patches."
+}

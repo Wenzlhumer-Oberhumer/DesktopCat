@@ -20,8 +20,140 @@ pub enum UpdateCheckResult {
         notes: String,
         setup_url: String,
         sha_url: String,
+        /// Binary patches from exactly this version (#25); empty = full setup only.
+        patches: Vec<DeltaPatch>,
     },
     Error { error: String },
+}
+
+/// One bsdiff patch for an installed exe: `exe` (file name in the install dir) → new version.
+#[derive(Debug, Clone)]
+pub struct DeltaPatch {
+    pub exe: String,
+    pub patch_url: String,
+    pub sha_url: String,
+}
+
+/// Release asset prefixes of the two exes, keyed by their installed file name.
+const DELTA_EXES: &[(&str, &str)] = &[
+    ("DesktopCat.exe", "DesktopCat-Cat+Seasons"),
+    ("DesktopCat-SeasonsOnly.exe", "DesktopCat-SeasonsOnly"),
+];
+
+/// Patch asset name built by build.ps1: `<prefix>-<from>-to-<to>.patch`.
+pub fn patch_asset_name(prefix: &str, from: &str, to: &str) -> String {
+    format!("{prefix}-{from}-to-{to}.patch")
+}
+
+fn find_patches(assets: &[Value], new_version: &str) -> Vec<DeltaPatch> {
+    let url_of = |name: &str| {
+        assets
+            .iter()
+            .find(|a| a.get("name").and_then(|v| v.as_str()) == Some(name))
+            .and_then(|a| a.get("browser_download_url").and_then(|v| v.as_str()))
+            .map(str::to_string)
+    };
+    DELTA_EXES
+        .iter()
+        .filter_map(|(exe, prefix)| {
+            let patch_url = url_of(&patch_asset_name(prefix, VERSION, new_version))?;
+            let sha_url = url_of(&format!("{prefix}-{new_version}.exe.sha256"))?;
+            Some(DeltaPatch { exe: exe.to_string(), patch_url, sha_url })
+        })
+        .collect()
+}
+
+fn fetch(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, String> {
+    if !is_trusted_url(url) {
+        return Err(format!("URL nicht vertrauenswuerdig: {url}"));
+    }
+    let mut buf = Vec::new();
+    agent
+        .get(url)
+        .set("User-Agent", &format!("DesktopCat/{VERSION}"))
+        .call()
+        .map_err(|e| format!("Download fehlgeschlagen: {e}"))?
+        .into_reader()
+        .take(256 * 1024 * 1024)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
+    Ok(buf)
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(data))
+}
+
+/// Applies a bsdiff patch and checks the result against the published SHA-256.
+pub fn patch_bytes(old: &[u8], patch: &[u8], expected_sha: &str) -> Result<Vec<u8>, String> {
+    let mut new = Vec::new();
+    qbsdiff::Bspatch::new(patch)
+        .and_then(|p| p.apply(old, std::io::Cursor::new(&mut new)))
+        .map_err(|e| format!("Patch ungueltig: {e}"))?;
+    let actual = sha256_hex(&new);
+    if expected_sha.is_empty() || actual != expected_sha {
+        return Err(format!("SHA256-Abweichung nach Patch (erwartet {expected_sha}, erhalten {actual})"));
+    }
+    Ok(new)
+}
+
+pub fn make_patch(old: &[u8], new: &[u8]) -> std::io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    qbsdiff::Bsdiff::new(old, new).compare(std::io::Cursor::new(&mut out))?;
+    Ok(out)
+}
+
+/// Delta update (#25): patches every installed exe that has a patch, verifies each against
+/// its SHA-256, then swaps them in (the running exe is renamed to `.old`, which Windows
+/// allows). All-or-nothing: if any patch fails, nothing is replaced and the caller falls
+/// back to the full setup. Returns the path to restart.
+pub fn apply_delta(patches: &[DeltaPatch], mut on_progress: impl FnMut(i32)) -> Result<PathBuf, String> {
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = me.parent().ok_or("kein Programmordner")?.to_path_buf();
+    let my_name = me.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+    if !patches.iter().any(|p| p.exe.eq_ignore_ascii_case(&my_name)) {
+        return Err(format!("kein Patch fuer {my_name}"));
+    }
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(8))
+        .timeout(Duration::from_secs(120))
+        .build();
+    let present: Vec<&DeltaPatch> = patches.iter().filter(|p| dir.join(&p.exe).exists()).collect();
+    let mut staged = Vec::new();
+    for (i, p) in present.iter().enumerate() {
+        let target = dir.join(&p.exe);
+        let sha = String::from_utf8_lossy(&fetch(&agent, &p.sha_url)?)
+            .trim_start_matches('\u{feff}')
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_lowercase();
+        let patch = fetch(&agent, &p.patch_url)?;
+        let old = std::fs::read(&target).map_err(|e| format!("{}: {e}", p.exe))?;
+        let new = patch_bytes(&old, &patch, &sha)?;
+        let staged_path = target.with_extension("exe.new");
+        std::fs::write(&staged_path, &new).map_err(|e| format!("Schreibfehler: {e}"))?;
+        staged.push((staged_path, target));
+        on_progress(((i + 1) * 100 / present.len()) as i32);
+    }
+    for (staged_path, target) in &staged {
+        let old = target.with_extension("exe.old");
+        let _ = std::fs::remove_file(&old);
+        std::fs::rename(target, &old).map_err(|e| format!("Umbenennen fehlgeschlagen: {e}"))?;
+        if let Err(e) = std::fs::rename(staged_path, target) {
+            let _ = std::fs::rename(&old, target); // put the working exe back
+            return Err(format!("Ersetzen fehlgeschlagen: {e}"));
+        }
+    }
+    Ok(me)
+}
+
+/// Removes `*.exe.old` left behind by a delta update (they were locked while running).
+pub fn cleanup_after_delta() {
+    let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) else { return };
+    for (exe, _) in DELTA_EXES {
+        let _ = std::fs::remove_file(dir.join(exe).with_extension("exe.old"));
+    }
 }
 
 pub fn parse_version(v: &str) -> Vec<u64> {
@@ -129,8 +261,10 @@ pub fn check_latest_release(repo: Option<&str>, beta: bool) -> UpdateCheckResult
         };
     }
 
+    let new_version = tag.trim_start_matches(['v', 'V']).to_string();
     UpdateCheckResult::Available {
-        version: tag.trim_start_matches(['v', 'V']).to_string(),
+        patches: find_patches(&assets, &new_version),
+        version: new_version,
         notes: data
             .get("body")
             .and_then(|v| v.as_str())
@@ -287,6 +421,26 @@ pub fn launch_installer(setup_exe: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delta_patch_roundtrip_and_hash_check() {
+        let old: Vec<u8> = (0..200_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let mut new = old.clone();
+        new[1000..1100].fill(42);
+        new.extend_from_slice(b"new tail");
+        let patch = make_patch(&old, &new).unwrap();
+        assert!(patch.len() < new.len() / 10, "patch should be small: {}", patch.len());
+        assert_eq!(patch_bytes(&old, &patch, &sha256_hex(&new)).unwrap(), new);
+        // Wrong source (user has a different build) must be rejected, not installed.
+        assert!(patch_bytes(&new, &patch, &sha256_hex(&new)).is_err());
+        let assets = vec![
+            serde_json::json!({"name": patch_asset_name("DesktopCat-Cat+Seasons", VERSION, "99.0.0"), "browser_download_url": "https://github.com/p"}),
+            serde_json::json!({"name": "DesktopCat-Cat+Seasons-99.0.0.exe.sha256", "browser_download_url": "https://github.com/s"}),
+        ];
+        let found = find_patches(&assets, "99.0.0");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].exe, "DesktopCat.exe");
+    }
 
     #[test]
     fn semver_and_allowlist_work() {
