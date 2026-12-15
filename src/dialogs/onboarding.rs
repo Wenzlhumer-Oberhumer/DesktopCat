@@ -298,8 +298,8 @@ pub fn ui(
                         "• Right-click / Tray icon: Feed, Yarn, Laser, Photo Booth, Season World",
                     ));
                     ui.label(bi(
-                        "• Winter: Auf verschneite Fensterkanten klicken = Schnee sammeln → Schneebälle zum Schneemann stapeln!",
-                        "• Winter: Click snowy window edges to scoop snow → stack snowballs into a snowman!",
+                        "• Winter: Auf Schnee drücken, Maus gedrückt halten und über verschneite Kanten ziehen = Schneeball rollen → 3 Bälle aufeinanderziehen = Schneemann!",
+                        "• Winter: Press on snow, hold and drag along snowy edges to roll a snowball → drag 3 onto each other for a snowman!",
                     ));
                 }
                 _ => {

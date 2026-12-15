@@ -232,6 +232,29 @@ pub enum SeasonWorldEvent {
 }
 
 pub const SCOOPS_PER_BALL: u32 = 3;
+/// ponytail: tuning knob — about 300px of medium snow fills a ball.
+const ROLL_GAIN: f32 = 0.06;
+const BIN_PX_I: i32 = 8; // matches surfaces::BIN_PX
+
+fn ball_radius(size: f32, s: f32) -> f32 {
+    (8.0 + 24.0 * size.min(1.0)) * s
+}
+
+/// Draws the rolling ball centered on the cursor; `fill` 0..1 tints it bluish until it's big enough.
+fn draw_snowball(win: &mut crate::gfx::layered_window::LayeredWindow, cx: i32, cy: i32, r: f32, fill: f32) {
+    use crate::gfx::{Brush, Canvas, Pen};
+    use tiny_skia::{Color, Pixmap};
+    let d = (r * 2.0 + 8.0).ceil() as u32;
+    let Some(mut pm) = Pixmap::new(d, d) else { return };
+    let c0 = d as f32 / 2.0;
+    let mut c = Canvas::new(&mut pm);
+    let done = fill >= 1.0;
+    let rim = if done { Color::from_rgba8(120, 200, 140, 255) } else { Color::from_rgba8(150, 185, 220, 255) };
+    c.draw_ellipse_center(c0, c0, r, r, Some(&Brush::Solid(Color::from_rgba8(250, 252, 255, 245))), Some(Pen::round(rim, 2.0)));
+    c.draw_ellipse_center(c0 - r * 0.35, c0 - r * 0.35, r * 0.25, r * 0.25, Some(&Brush::Solid(Color::from_rgba8(215, 235, 255, 255))), None);
+    win.show();
+    win.present(&pm, cx - c0 as i32, cy - c0 as i32, 1.0);
+}
 
 pub struct SeasonWorldEngine {
     pub mode: WorldMode,
@@ -253,9 +276,8 @@ pub struct SeasonWorldEngine {
     starter_spawned: bool,
     lmb_was_down: bool,
     effects_enabled: bool,
-    /// Where/when the current left press started (scoop only on a short, still click).
-    press: Option<((i32, i32), Instant)>,
-    scoops: u32,
+    /// Snowball being rolled with the mouse: (size 0..=1+, click-through window that draws it).
+    rolling: Option<(f32, crate::gfx::layered_window::LayeredWindow)>,
 }
 
 impl SeasonWorldEngine {
@@ -284,8 +306,7 @@ impl SeasonWorldEngine {
             starter_spawned: false,
             lmb_was_down: false,
             effects_enabled: cfg.effects,
-            press: None,
-            scoops: 0,
+            rolling: None,
         };
         if engine.effects_visible() && engine.props_enabled {
             engine.props.spawn_starter(engine.active_theme.prop_kind());
@@ -398,59 +419,77 @@ impl SeasonWorldEngine {
     /// The overlay is click-through, so scooping polls the global mouse button instead of
     /// window messages. A left-click within the snow band on top of a window/taskbar edge
     /// scoops that snow; every SCOOPS_PER_BALL scoops spawn a snowball at the cursor.
+    /// Snowball rolling: press on snowy edge, hold and drag along snowy ledges — the ball
+    /// picks up snow and grows. Release a full ball (100%) to drop it; stack 3 for a snowman.
     fn poll_snow_scoop(&mut self, events: &mut Vec<SeasonWorldEvent>) {
         let down = left_button_down();
         let was = std::mem::replace(&mut self.lmb_was_down, down);
-        let pos = crate::gfx::layered_window::cursor_pos();
-        if down && !was {
-            self.press = Some((pos, Instant::now()));
-            return;
-        }
-        if down || !was {
-            return;
-        }
-        // Released: only a quick, stationary click scoops — dragging a title bar never does.
-        let Some((start, at)) = self.press.take() else { return };
-        if !is_scoop_click(start, pos, at.elapsed()) {
-            return;
-        }
-        let (cx, cy) = pos;
+        let (cx, cy) = crate::gfx::layered_window::cursor_pos();
         let s = crate::gfx::layered_window::monitor_for_point(cx, cy).dpi_scale();
-        let (fx, fy) = (cx as f32, cy as f32);
+
+        if down && !was && self.rolling.is_none() && self.snow_near(cx, cy, s) {
+            let win = crate::gfx::layered_window::LayeredWindow::new("DesktopCatSnowball", true, true, true);
+            self.rolling = Some((0.0, win));
+        }
+        let Some((size, _)) = self.rolling.as_ref() else { return };
+        let mut size = *size;
+
+        if down {
+            let r = ball_radius(size, s);
+            let got = self.collect_snow(cx, cy, r, s);
+            if got > 0.0 {
+                size += got * ROLL_GAIN;
+                self.overlay.force_render = true;
+            }
+            if let Some((sz, win)) = self.rolling.as_mut() {
+                *sz = size;
+                draw_snowball(win, cx, cy, ball_radius(size, s), size.min(1.0));
+            }
+            return;
+        }
+
+        // Released.
+        let Some((size, mut win)) = self.rolling.take() else { return };
+        win.hide();
+        let done = size >= 1.0;
+        if done && self.props_enabled {
+            self.props.spawn_at(PropKind::Snowman, cx, cy);
+        }
+        events.push(SeasonWorldEvent::SnowScooped {
+            progress: (size.min(1.0) * 100.0) as u32,
+            spawned: done,
+            x: cx,
+            y: cy,
+        });
+    }
+
+    /// Is there snow on a ledge right under the cursor?
+    fn snow_near(&self, cx: i32, cy: i32, s: f32) -> bool {
+        self.surfaces.ledges.iter().any(|l| {
+            let top = l.rect.1 as f32;
+            let fy = cy as f32;
+            if fy < top - 40.0 * s || fy > top + 2.0 * s || !l.visible_spans.iter().any(|&(a, b)| cx >= a && cx <= b) {
+                return false;
+            }
+            let bin = ((cx - l.rect.0) / BIN_PX_I).max(0) as usize;
+            l.heightfield.iter().skip(bin.saturating_sub(3)).take(7).any(|h| *h > 0.08)
+        })
+    }
+
+    fn collect_snow(&mut self, cx: i32, cy: i32, r: f32, s: f32) -> f32 {
+        let fy = cy as f32;
         let mut got = 0.0;
         for l in &mut self.surfaces.ledges {
             let top = l.rect.1 as f32;
-            // Snow sits above the edge; accept clicks a bit above and just below it.
-            if fy < top - 34.0 * s || fy > top + 10.0 * s {
+            if fy < top - 40.0 * s - r || fy > top + 12.0 * s + r {
                 continue;
             }
             if !l.visible_spans.iter().any(|&(a, b)| cx >= a && cx <= b) {
                 continue;
             }
-            got = l.clear_span(fx - 30.0 * s, fx + 30.0 * s);
-            if got > 0.0 {
-                break;
-            }
+            got += l.clear_span(cx as f32 - r, cx as f32 + r);
         }
-        // ponytail: tiny dustings don't count, so random title-bar clicks rarely scoop.
-        if got < 0.25 {
-            return;
-        }
-        self.scoops += 1;
-        let spawned = self.scoops >= SCOOPS_PER_BALL;
-        if spawned {
-            self.scoops = 0;
-            if self.props_enabled {
-                self.props.spawn_at(PropKind::Snowman, cx, cy);
-            }
-        }
-        self.overlay.force_render = true;
-        events.push(SeasonWorldEvent::SnowScooped {
-            progress: self.scoops,
-            spawned,
-            x: cx,
-            y: cy,
-        });
+        got
     }
 
     pub fn tick(&mut self, extra_ignore_hwnds: &[isize], events: &mut Vec<SeasonWorldEvent>) {
@@ -559,11 +598,12 @@ mod tests {
     }
 
     #[test]
-    fn scoop_click_rejects_drags_and_long_holds() {
-        let ms = Duration::from_millis;
-        assert!(super::is_scoop_click((100, 100), (103, 98), ms(120)));
-        assert!(!super::is_scoop_click((100, 100), (140, 100), ms(120))); // window drag
-        assert!(!super::is_scoop_click((100, 100), (100, 100), ms(900))); // long hold
+    fn snowball_grows_with_collected_snow_and_caps() {
+        // ~300px of half-full snow (37 bins * 0.5) should fill one ball.
+        let size = 37.0 * 0.5 * super::ROLL_GAIN;
+        assert!(size >= 1.0);
+        assert!(super::ball_radius(0.0, 1.0) < super::ball_radius(0.5, 1.0));
+        assert_eq!(super::ball_radius(5.0, 1.0), super::ball_radius(1.0, 1.0));
     }
 
     #[test]
@@ -641,9 +681,6 @@ mod tests {
     }
 }
 
-fn is_scoop_click(start: (i32, i32), end: (i32, i32), held: Duration) -> bool {
-    (start.0 - end.0).abs() <= 6 && (start.1 - end.1).abs() <= 6 && held < Duration::from_millis(350)
-}
 
 #[cfg(target_os = "windows")]
 fn left_button_down() -> bool {

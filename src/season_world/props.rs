@@ -148,8 +148,7 @@ impl PropData {
         self.id != other.id
             && self.kind == other.kind
             && self.kind.is_stackable()
-            && self.stage < 3
-            && other.stage < 3
+            && self.stage + other.stage <= 3
             && (self.x - other.x).abs() <= tol
             && (self.y - other.y).abs() <= tol
     }
@@ -430,7 +429,11 @@ impl PropManager {
                             .data
                             .can_merge_stage_scaled(&dragged_data, dragged_scale.max(other.scale))
                     }) {
-                        let completed = self.props[target_idx].data.advance_merge();
+                        // A 2-ball stack dropped on a ball makes a full snowman (stages add up).
+                        let mut completed = false;
+                        for _ in 0..dragged_data.stage {
+                            completed = self.props[target_idx].data.advance_merge();
+                        }
                         self.props[target_idx].data.pulse = 1.0;
                         self.props[target_idx].is_starter = false;
                         self.props[target_idx].dirty = true;

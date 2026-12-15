@@ -1273,17 +1273,16 @@ pub fn run_app(seasons_only: bool) {
                     play_sound("pop", Some(&cfg));
                     if !seasons_only && season_world.mode.shows_cat() && !cat_fullscreen_hidden {
                         let en = i18n::lang() == "en";
-                        let need = crate::season_world::SCOOPS_PER_BALL;
                         let msg = if spawned {
                             if en {
-                                "☃️ A snowball! Drag 3 snowballs onto each other to build a snowman!".to_string()
+                                "☃️ A snowball! Roll 3 and drag them onto each other to build a snowman!".to_string()
                             } else {
-                                "☃️ Ein Schneeball! Zieh 3 Schneebälle aufeinander für einen Schneemann!".to_string()
+                                "☃️ Ein Schneeball! Roll 3 Stück und zieh sie aufeinander für einen Schneemann!".to_string()
                             }
                         } else if en {
-                            format!("❄️ Snow scooped {progress}/{need}, keep clicking snowy edges!")
+                            format!("❄️ Ball only {progress}%, hold the mouse and roll it longer along snowy edges!")
                         } else {
-                            format!("❄️ Schnee gesammelt {progress}/{need}, klick weiter auf verschneite Kanten!")
+                            format!("❄️ Ball erst {progress}%, Maus gedrückt halten und länger über verschneite Kanten rollen!")
                         };
                         let (ax, ay) = pet.physics.head_anchor();
                         bubble.show(&msg, ax, ay, Some(4.0));
