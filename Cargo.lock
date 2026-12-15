@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "desktop_cat"
-version = "6.6.1"
+version = "6.8.0"
 dependencies = [
  "base64",
  "chrono",
