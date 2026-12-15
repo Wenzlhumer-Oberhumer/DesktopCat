@@ -64,6 +64,20 @@ if (-not $SkipInstaller) {
         if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
 
         $setupExe = Join-Path $distRoot "DesktopCat-Setup-$Version.exe"
+        # Optional code signing (#24): set DC_SIGN_PFX (+ DC_SIGN_PFX_PASSWORD) or DC_SIGN_CMD to enable.
+        if (Test-Path $setupExe) {
+            $toSign = @($setupExe, $catReleaseExe, $seasonsReleaseExe)
+            if ($env:DC_SIGN_CMD) {
+                foreach ($f in $toSign) { & $env:DC_SIGN_CMD $f; if ($LASTEXITCODE -ne 0) { throw "signing failed: $f" } }
+            } elseif ($env:DC_SIGN_PFX) {
+                $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1
+                if (-not $signtool) { throw "signtool.exe not found (install Windows SDK)" }
+                foreach ($f in $toSign) {
+                    & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $env:DC_SIGN_PFX /p $env:DC_SIGN_PFX_PASSWORD $f
+                    if ($LASTEXITCODE -ne 0) { throw "signing failed: $f" }
+                }
+            }
+        }
         if (Test-Path $setupExe) {
             $hash = (Get-FileHash -Algorithm SHA256 $setupExe).Hash.ToLower()
             $shaLine = "$hash  DesktopCat-Setup-$Version.exe"
