@@ -16,6 +16,11 @@ use crate::windows::WindowAction;
 pub const BUBBLE_W: i32 = 330;
 pub const INPUT_W: i32 = 390;
 pub const INPUT_H: i32 = 88;
+/// Logical → physical pixels for a monitor DPI scale.
+fn phys(v: i32, k: f32) -> i32 {
+    (v as f32 * k).round() as i32
+}
+
 const FADE_IN_SECS: f32 = 0.160;
 const FADE_OUT_SECS: f32 = 0.250;
 
@@ -104,6 +109,21 @@ impl SpeechBubble {
         self.render();
     }
 
+    /// Replace the text of a visible bubble without restarting the typewriter (streaming).
+    pub fn update_text(&mut self, text: &str) {
+        if !self.is_visible() {
+            return;
+        }
+        self.text = text.trim().to_string();
+        self.dirty = true;
+    }
+
+    /// Keep the bubble until typing is done plus `read_secs`.
+    pub fn finish_in_secs(&mut self, read_secs: f32) {
+        let left = self.text.chars().count().saturating_sub(self.revealed_chars()) as f32 / TYPE_CPS;
+        self.visible_until = Some(Instant::now() + Duration::from_secs_f32(left + read_secs));
+    }
+
     pub fn update_anchor(&mut self, anchor_x: i32, anchor_y: i32) {
         if self.is_visible()
             && ((self.anchor.0 - anchor_x).abs() > 2 || (self.anchor.1 - anchor_y).abs() > 2)
@@ -172,16 +192,11 @@ impl SpeechBubble {
         self.win_h = (CARD_M * 2.0 + ARROW_H + text_h + 26.0).ceil() as i32;
 
         let mon = monitor_for_point(self.anchor.0, self.anchor.1);
-        let place = place_floating_card(
-            self.anchor.0,
-            self.anchor.1,
-            self.win_w,
-            self.win_h,
-            mon.work,
-            true,
-        );
+        let k = mon.dpi_scale();
+        let (pw, ph) = (phys(self.win_w, k), phys(self.win_h, k));
+        let place = place_floating_card(self.anchor.0, self.anchor.1, pw, ph, mon.work, true);
 
-        let Some(mut pm) = Pixmap::new(self.win_w as u32, self.win_h as u32) else {
+        let Some(mut pm) = Pixmap::new(pw as u32, ph as u32) else {
             return;
         };
         let body = draw_card_chrome(
@@ -189,11 +204,12 @@ impl SpeechBubble {
             self.win_w as f32,
             self.win_h as f32,
             place.arrow_on_top,
-            place.arrow_local_x,
+            place.arrow_local_x / k,
             true,
         );
 
         let mut c = Canvas::new(&mut pm);
+        c.scale(k, k);
         c.draw_rounded_rect(
             RectF::new(body.x + 10.0, body.y + 12.0, 3.0, (body.h - 24.0).max(10.0)),
             1.5,
@@ -233,6 +249,7 @@ pub struct InputBar {
     pub anchor: (i32, i32),
     last_render: Instant,
     dirty: bool,
+    scale: f32,
 }
 
 impl InputBar {
@@ -247,6 +264,7 @@ impl InputBar {
             anchor: (500, 500),
             last_render: Instant::now(),
             dirty: false,
+            scale: 1.0,
         }
     }
 
@@ -282,6 +300,8 @@ impl InputBar {
                 return;
             }
             WinEventKind::LeftUp { x, y, .. } => {
+                // Window is physical px; hit-test in logical units.
+                let (x, y) = ((x as f32 / self.scale) as i32, (y as f32 / self.scale) as i32);
                 let send_x0 = INPUT_W as f32 - CARD_M - 46.0;
                 if x as f32 >= send_x0 && y >= 14 && y <= INPUT_H - 14 {
                     let msg = self.input.text.trim().to_string();
@@ -330,16 +350,12 @@ impl InputBar {
             return;
         }
         let mon = monitor_for_point(self.anchor.0, self.anchor.1);
-        let place = place_floating_card(
-            self.anchor.0,
-            self.anchor.1,
-            INPUT_W,
-            INPUT_H,
-            mon.work,
-            true,
-        );
+        let k = mon.dpi_scale();
+        self.scale = k;
+        let (pw, ph) = (phys(INPUT_W, k), phys(INPUT_H, k));
+        let place = place_floating_card(self.anchor.0, self.anchor.1, pw, ph, mon.work, true);
 
-        let Some(mut pm) = Pixmap::new(INPUT_W as u32, INPUT_H as u32) else {
+        let Some(mut pm) = Pixmap::new(pw as u32, ph as u32) else {
             return;
         };
         let body = draw_card_chrome(
@@ -347,11 +363,12 @@ impl InputBar {
             INPUT_W as f32,
             INPUT_H as f32,
             place.arrow_on_top,
-            place.arrow_local_x,
+            place.arrow_local_x / k,
             true,
         );
 
         let mut c = Canvas::new(&mut pm);
+        c.scale(k, k);
         let field_rect = RectF::new(body.x + 8.0, body.y + 8.0, body.w - 58.0, body.h - 16.0);
         draw_input_field(&mut c, field_rect, &self.input, &self.placeholder, 14.0);
 

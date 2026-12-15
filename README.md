@@ -1,11 +1,11 @@
-# Desktop Cat 🐾❄️ — Native Rust Edition (v6.0.2)
+# Desktop Cat 🐾❄️ — Native Rust Edition (v6.1.0)
 
 Dein kleines Desktop-Tamagotchi **Kylie** (+ 16 weitere Gefährten) für Windows — komplett auf **natives Rust** (`windows` + `tiny-skia` + `egui` + `rusqlite`) umgeschrieben, mit **Saison-Welt** für jede Jahreszeit und **lokalem Qwen 3.5 4B KI-Gehirn**!
 
 ## Zwei eigenständige Windows-Builds
 
-1. **`DesktopCat-Cat+Seasons-6.0.2.exe`** — Das volle Desktop-Cat-Erlebnis (alle 17 Charaktere, 28 Accessoires, Tamagotchi-Pflege, Wollknäuel, Laserpointer, Polaroid-Fotobox, lokales Qwen 3.5 4B Gehirn **+** Saison-Welt; jederzeit umschaltbar zwischen *Katze + Welt*, *Nur Saison-Welt* oder *Nur Katze*).
-2. **`DesktopCat-SeasonsOnly-6.0.2.exe`** — Schlanke Standalone-Version **nur für die Saison-Welt** (ohne Katze).
+1. **`DesktopCat-Cat+Seasons-6.1.0.exe`** — Das volle Desktop-Cat-Erlebnis (alle 17 Charaktere, 28 Accessoires, Tamagotchi-Pflege, Wollknäuel, Laserpointer, Polaroid-Fotobox, lokales Qwen 3.5 4B Gehirn **+** Saison-Welt; jederzeit umschaltbar zwischen *Katze + Welt*, *Nur Saison-Welt* oder *Nur Katze*).
+2. **`DesktopCat-SeasonsOnly-6.1.0.exe`** — Schlanke Standalone-Version **nur für die Saison-Welt** (ohne Katze).
 
 ## Highlights
 

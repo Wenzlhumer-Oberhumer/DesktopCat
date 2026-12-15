@@ -82,7 +82,12 @@ pub fn draw_card_chrome(
     arrow_local_x: f32,
     draw_arrow: bool,
 ) -> RectF {
+    // card_w/card_h are logical; a larger pixmap means HiDPI → draw scaled (returned rect stays logical).
+    let k = pm.width() as f32 / card_w.max(1.0);
     let mut c = Canvas::new(pm);
+    if (k - 1.0).abs() > 0.01 {
+        c.scale(k, k);
+    }
     let body_y = if draw_arrow && arrow_on_top {
         CARD_M + ARROW_H
     } else {

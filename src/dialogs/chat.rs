@@ -10,6 +10,8 @@ const TYPE_CPS: f32 = 38.0; // same speed as the speech bubble
 pub struct ChatState {
     /// (is_user, text, shown_at) — shown_at drives the typewriter for pet replies.
     log: Vec<(bool, String, Instant)>,
+    /// True while the last pet entry is a reply still being streamed in.
+    streaming: bool,
     input: String,
     waiting: bool,
     loaded: bool,
@@ -19,6 +21,7 @@ impl ChatState {
     pub fn new() -> Self {
         Self {
             log: Vec::new(),
+            streaming: false,
             input: String::new(),
             waiting: false,
             loaded: false,
@@ -27,7 +30,27 @@ impl ChatState {
 
     pub fn push_reply(&mut self, text: String) {
         self.waiting = false;
+        if std::mem::take(&mut self.streaming) {
+            if let Some(last) = self.log.last_mut() {
+                last.1 = text;
+                return;
+            }
+        }
         self.log.push((false, text, Instant::now()));
+    }
+
+    pub fn set_partial(&mut self, text: String) {
+        if text.is_empty() {
+            return;
+        }
+        if self.streaming {
+            if let Some(last) = self.log.last_mut() {
+                last.1 = text;
+            }
+        } else {
+            self.streaming = true;
+            self.log.push((false, text, Instant::now()));
+        }
     }
 
     /// Message typed elsewhere (bubble input bar) — mirror it here so the log stays complete.
@@ -118,7 +141,7 @@ pub fn ui(
                 };
                 bubble(ui, *is_user, &shown, max_w);
             }
-            if st.waiting {
+            if st.waiting && !st.streaming {
                 let dots = ".".repeat(1 + (ctx.input(|i| i.time) * 3.0) as usize % 3);
                 bubble(ui, false, &format!("{pet_name} {}{dots}", bi("tippt", "is typing")), max_w);
             }
@@ -147,4 +170,26 @@ fn bubble(ui: &mut egui::Ui, is_user: bool, text: &str, max_w: f32) {
             });
     });
     ui.add_space(6.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streaming_reply_updates_one_entry_and_echo_is_deduped() {
+        let mut st = ChatState::new();
+        st.loaded = true;
+        st.push_user("hi".into());
+        st.push_user("hi".into()); // app echo of our own message
+        assert_eq!(st.log.len(), 1);
+        st.set_partial("Hal".into());
+        st.set_partial("Hallo".into());
+        assert_eq!(st.log.len(), 2);
+        assert!(st.waiting, "input stays locked while streaming");
+        st.push_reply("Hallo du!".into());
+        assert_eq!(st.log.len(), 2);
+        assert_eq!(st.log[1].1, "Hallo du!");
+        assert!(!st.waiting && !st.streaming);
+    }
 }

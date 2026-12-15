@@ -369,6 +369,19 @@ impl LocalQwenManager {
         timeout_s: f64,
         max_tokens: i64,
     ) -> Result<String, String> {
+        self.chat_messages_stream(cfg, messages, timeout_s, max_tokens, None)
+    }
+
+    /// Like `chat_messages`, but with `on_partial` it streams (SSE) and calls it with the
+    /// cleaned text-so-far after every token chunk.
+    pub fn chat_messages_stream(
+        &self,
+        cfg: &Config,
+        messages: &[Value],
+        timeout_s: f64,
+        max_tokens: i64,
+        mut on_partial: Option<&mut dyn FnMut(&str)>,
+    ) -> Result<String, String> {
         let port = self.ensure_started(cfg)?;
         let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
         let agent = ureq::AgentBuilder::new()
@@ -381,9 +394,36 @@ impl LocalQwenManager {
             "temperature": 0.7,
             "top_p": 0.9,
             "max_tokens": max_tokens,
-            "stream": false,
+            "stream": on_partial.is_some(),
             "chat_template_kwargs": { "enable_thinking": false }
         });
+        if let Some(cb) = on_partial.as_mut() {
+            use std::io::BufRead;
+            let resp = agent
+                .post(&url)
+                .send_json(payload)
+                .map_err(|e| format!("Local Qwen request failed: {e}"))?;
+            let mut full = String::new();
+            for line in std::io::BufReader::new(resp.into_reader()).lines() {
+                let line = line.map_err(|e| format!("Local Qwen stream failed: {e}"))?;
+                let Some(data) = line.strip_prefix("data:") else { continue };
+                let data = data.trim();
+                if data == "[DONE]" {
+                    break;
+                }
+                let Ok(v) = serde_json::from_str::<Value>(data) else { continue };
+                if let Some(t) = v["choices"][0]["delta"]["content"].as_str() {
+                    full.push_str(t);
+                    cb(&strip_thinking_tags(&full));
+                }
+            }
+            if let Ok(mut guard) = self.state.lock() {
+                if let Some(ref mut srv) = *guard {
+                    srv.last_used = Instant::now();
+                }
+            }
+            return Ok(strip_thinking_tags(&full));
+        }
         let resp: Value = agent
             .post(&url)
             .send_json(payload)

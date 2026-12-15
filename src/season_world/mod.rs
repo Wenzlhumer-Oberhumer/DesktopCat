@@ -249,6 +249,8 @@ pub struct SeasonWorldEngine {
     pub props: PropManager,
     starter_spawned: bool,
     lmb_was_down: bool,
+    /// Where/when the current left press started (scoop only on a short, still click).
+    press: Option<((i32, i32), Instant)>,
     scoops: u32,
 }
 
@@ -277,6 +279,7 @@ impl SeasonWorldEngine {
             props: PropManager::new(always_on_top),
             starter_spawned: false,
             lmb_was_down: false,
+            press: None,
             scoops: 0,
         };
         if engine.mode.shows_world() && engine.props_enabled {
@@ -386,12 +389,21 @@ impl SeasonWorldEngine {
     /// scoops that snow; every SCOOPS_PER_BALL scoops spawn a snowball at the cursor.
     fn poll_snow_scoop(&mut self, events: &mut Vec<SeasonWorldEvent>) {
         let down = left_button_down();
-        let pressed = down && !self.lmb_was_down;
-        self.lmb_was_down = down;
-        if !pressed {
+        let was = std::mem::replace(&mut self.lmb_was_down, down);
+        let pos = crate::gfx::layered_window::cursor_pos();
+        if down && !was {
+            self.press = Some((pos, Instant::now()));
             return;
         }
-        let (cx, cy) = crate::gfx::layered_window::cursor_pos();
+        if down || !was {
+            return;
+        }
+        // Released: only a quick, stationary click scoops — dragging a title bar never does.
+        let Some((start, at)) = self.press.take() else { return };
+        if !is_scoop_click(start, pos, at.elapsed()) {
+            return;
+        }
+        let (cx, cy) = pos;
         let s = crate::gfx::layered_window::monitor_for_point(cx, cy).dpi_scale();
         let (fx, fy) = (cx as f32, cy as f32);
         let mut got = 0.0;
@@ -536,6 +548,14 @@ mod tests {
     }
 
     #[test]
+    fn scoop_click_rejects_drags_and_long_holds() {
+        let ms = Duration::from_millis;
+        assert!(super::is_scoop_click((100, 100), (103, 98), ms(120)));
+        assert!(!super::is_scoop_click((100, 100), (140, 100), ms(120))); // window drag
+        assert!(!super::is_scoop_click((100, 100), (100, 100), ms(900))); // long hold
+    }
+
+    #[test]
     fn heightfield_accumulates_and_clears_under_plow() {
         let mut ledge = surfaces::WindowLedge::new(1, (100, 200, 160, 80), false);
         assert_eq!(ledge.heightfield.len(), 20);
@@ -608,6 +628,10 @@ mod tests {
         assert_eq!(tracker.ledges.len(), 1);
         assert_eq!(tracker.ledges[0].hwnd, 20);
     }
+}
+
+fn is_scoop_click(start: (i32, i32), end: (i32, i32), held: Duration) -> bool {
+    (start.0 - end.0).abs() <= 6 && (start.1 - end.1).abs() <= 6 && held < Duration::from_millis(350)
 }
 
 #[cfg(target_os = "windows")]

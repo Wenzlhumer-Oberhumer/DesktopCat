@@ -53,6 +53,7 @@ pub fn ask_chat(
     user_name: &str,
     user_msg: &str,
     timeout_s: f64,
+    on_partial: Option<&mut dyn FnMut(&str)>,
 ) -> Result<String, String> {
     if !cfg.get_bool("ai.enabled", true) {
         return Err("AI disabled".to_string());
@@ -68,7 +69,9 @@ pub fn ask_chat(
     match AiProvider::from_cfg(cfg) {
         AiProvider::LocalQwen => {
             if local_llm::is_local_ready(cfg) {
-                if let Ok(ans) = global_qwen_manager().chat_messages(cfg, &msgs, timeout_s, 140) {
+                if let Ok(ans) =
+                    global_qwen_manager().chat_messages_stream(cfg, &msgs, timeout_s, 140, on_partial)
+                {
                     if !ans.is_empty() {
                         return Ok(ans);
                     }

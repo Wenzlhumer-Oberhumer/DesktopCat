@@ -4,7 +4,8 @@ use std::time::{Duration, Instant};
 use rand::Rng;
 use tiny_skia::{Color, Pixmap};
 
-use crate::gfx::layered_window::{LayeredWindow, MonitorRect};
+use crate::gfx::layered_window::{LayeredWindow, MonitorRect, Presenter};
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use crate::gfx::{Brush, Canvas, CurvePath, Pen, RectF};
 use crate::season_world::surfaces::{SurfaceTracker, WindowLedge, BIN_PX};
 use crate::season_world::{ActiveTheme, Intensity};
@@ -57,10 +58,38 @@ struct PatrolClearer {
     dpi_scale: f32,
 }
 
+/// Everything one monitor needs to draw a frame, owned so it can cross to the render thread.
+struct Frame {
+    mon: MonitorRect,
+    theme: ActiveTheme,
+    ledges_enabled: bool,
+    lights_enabled: bool,
+    particles_enabled: bool,
+    ledges: Vec<WindowLedge>,
+    particles: Vec<Particle>,
+    rockets: Vec<FireworkRocket>,
+    fireworks: Vec<FireworkBurst>,
+    patrol: Option<PatrolClearer>,
+    phase: f32,
+}
+
 struct MonitorOverlay {
     mon: MonitorRect,
     win: LayeredWindow,
-    pm: Option<Pixmap>,
+    /// Depth-1 queue to this monitor's render thread; a full queue = worker busy → skip frame.
+    tx: SyncSender<Frame>,
+}
+
+fn spawn_render_worker(mut presenter: Presenter) -> SyncSender<Frame> {
+    let (tx, rx) = sync_channel::<Frame>(1);
+    std::thread::spawn(move || {
+        let mut pm: Option<Pixmap> = None;
+        // Ends when the MonitorOverlay (and its sender) is dropped.
+        while let Ok(f) = rx.recv() {
+            render_monitor_overlay(&mut pm, &mut presenter, &f);
+        }
+    });
+    tx
 }
 
 pub struct OverlayRenderer {
@@ -141,12 +170,8 @@ impl OverlayRenderer {
                 if !fullscreen_monitors.contains(&idx) {
                     win.show();
                 }
-                let pm = if mon.full.2 > 0 && mon.full.3 > 0 {
-                    Pixmap::new(mon.full.2 as u32, mon.full.3 as u32)
-                } else {
-                    None
-                };
-                self.windows.push(MonitorOverlay { mon: *mon, win, pm });
+                let tx = spawn_render_worker(win.presenter());
+                self.windows.push(MonitorOverlay { mon: *mon, win, tx });
             }
         } else {
             for (idx, o) in self.windows.iter_mut().enumerate() {
@@ -576,19 +601,24 @@ impl OverlayRenderer {
                 ov.win.hide();
                 continue;
             }
-            render_monitor_overlay(
-                ov,
+            let frame = Frame {
+                mon: ov.mon,
                 theme,
                 ledges_enabled,
                 lights_enabled,
                 particles_enabled,
-                surfaces,
-                &self.particles,
-                &self.rockets,
-                &self.fireworks,
-                self.patrol.as_ref(),
-                self.light_phase,
-            );
+                ledges: surfaces.ledges.clone(),
+                particles: self.particles.clone(),
+                rockets: self.rockets.clone(),
+                fireworks: self.fireworks.clone(),
+                patrol: self.patrol.clone(),
+                phase: self.light_phase,
+            };
+            // ponytail: drop the frame if the worker is still drawing the last one (keeps main loop at 60 FPS).
+            match ov.tx.try_send(frame) {
+                Ok(()) | Err(TrySendError::Full(_)) => {}
+                Err(TrySendError::Disconnected(_)) => {}
+            }
         }
     }
 }
@@ -792,37 +822,38 @@ fn spawn_particle(theme: ActiveTheme, mon: &MonitorRect, rng: &mut impl Rng) -> 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_monitor_overlay(
-    ov: &mut MonitorOverlay,
-    theme: ActiveTheme,
-    ledges_enabled: bool,
-    lights_enabled: bool,
-    particles_enabled: bool,
-    surfaces: &SurfaceTracker,
-    particles: &[Particle],
-    rockets: &[FireworkRocket],
-    fireworks: &[FireworkBurst],
-    patrol: Option<&PatrolClearer>,
-    phase: f32,
-) {
-    let (mx, my, mw, mh) = ov.mon.full;
+fn render_monitor_overlay(pm_slot: &mut Option<Pixmap>, presenter: &mut Presenter, f: &Frame) {
+    let Frame {
+        mon,
+        theme,
+        ledges_enabled,
+        lights_enabled,
+        particles_enabled,
+        ref ledges,
+        ref particles,
+        ref rockets,
+        ref fireworks,
+        ref patrol,
+        phase,
+    } = *f;
+    let patrol = patrol.as_ref();
+    let (mx, my, mw, mh) = mon.full;
     if mw <= 0 || mh <= 0 {
         return;
     }
-    let need_alloc = ov
-        .pm
+    let need_alloc = pm_slot
         .as_ref()
         .map(|p| p.width() != mw as u32 || p.height() != mh as u32)
         .unwrap_or(true);
     if need_alloc {
-        ov.pm = Pixmap::new(mw as u32, mh as u32);
+        *pm_slot = Pixmap::new(mw as u32, mh as u32);
     }
-    let Some(pm) = ov.pm.as_mut() else {
+    let Some(pm) = pm_slot.as_mut() else {
         return;
     };
     pm.data_mut().fill(0);
 
-    let s = ov.mon.dpi_scale();
+    let s = mon.dpi_scale();
     let mut c = Canvas::new(pm);
     let ox = mx as f32;
     let oy = my as f32;
@@ -832,7 +863,7 @@ fn render_monitor_overlay(
     // 1. Layer 1: Window-top string lights / seasonal garlands (clamped inside monitor!)
     if lights_enabled {
         let min_span_w = 120.0 * s;
-        for ledge in &surfaces.ledges {
+        for ledge in ledges {
             if ledge.is_taskbar {
                 continue;
             }
@@ -854,7 +885,7 @@ fn render_monitor_overlay(
 
     // 2. Layer 2: Heightfield ledges (snowbanks / grass+flowers / beach+waves / autumn leaves / mist / confetti / aurora)
     if ledges_enabled {
-        for ledge in &surfaces.ledges {
+        for ledge in ledges {
             let ly = ledge.rect.1 as f32 - oy;
             if ly < -36.0 * s || ly > mhf + 32.0 * s {
                 continue;
@@ -903,7 +934,7 @@ fn render_monitor_overlay(
         draw_particle(&mut c, theme, p, px, py, s, phase);
     }
 
-    ov.win.present(pm, mx, my, 1.0);
+    presenter.present(pm, mx, my, 1.0);
 }
 
 #[allow(clippy::too_many_arguments)]

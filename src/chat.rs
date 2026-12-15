@@ -252,6 +252,7 @@ pub fn ask_chat_reply(
     facts: &[String],
     care: Option<CareStats>,
     season_label: Option<&str>,
+    on_partial: Option<&mut dyn FnMut(&str)>,
 ) -> (String, bool) {
     let raw_worn = cfg.get_str("fun.worn", "");
     let worn: Vec<String> = raw_worn
@@ -267,7 +268,7 @@ pub fn ask_chat_reply(
     let sys = build_system_prompt(meta, user, facts, care, season_label, worn_opt);
     let tail_start = history.len().saturating_sub(MAX_TURNS);
     let timeout = cfg.get_f64("ai.timeout_s", 30.0);
-    match llm::ask_chat(cfg, &sys, &history[tail_start..], user, text, timeout) {
+    match llm::ask_chat(cfg, &sys, &history[tail_start..], user, text, timeout, on_partial) {
         Ok(reply) if !reply.is_empty() => (reply, true),
         _ => (offline_reply(meta), false),
     }

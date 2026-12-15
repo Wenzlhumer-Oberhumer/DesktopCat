@@ -377,6 +377,20 @@ mod imp {
         dib_w: i32,
         dib_h: i32,
         visible: bool,
+        /// false for a `Presenter` sharing another window's HWND (must not destroy it).
+        owns_hwnd: bool,
+    }
+
+    /// Draws into an existing layered window from another thread with its own DIB.
+    /// UpdateLayeredWindow is safe to call off the window's owning thread.
+    pub struct Presenter(LayeredWindow);
+    // SAFETY: only holds an HWND (process-global handle) + a DIB/DC used exclusively by the owning thread.
+    unsafe impl Send for Presenter {}
+
+    impl Presenter {
+        pub fn present(&mut self, pm: &Pixmap, x: i32, y: i32, global_alpha: f32) {
+            self.0.present(pm, x, y, global_alpha);
+        }
     }
 
     impl LayeredWindow {
@@ -420,12 +434,27 @@ mod imp {
                     dib_w: 0,
                     dib_h: 0,
                     visible: false,
+                    owns_hwnd: true,
                 }
             }
         }
 
         pub fn id(&self) -> isize {
             self.hwnd.0 as isize
+        }
+
+        pub fn presenter(&self) -> Presenter {
+            Presenter(LayeredWindow {
+                hwnd: self.hwnd,
+                mem_dc: HDC::default(),
+                hbitmap: HBITMAP::default(),
+                old_obj: HGDIOBJ::default(),
+                bits: std::ptr::null_mut(),
+                dib_w: 0,
+                dib_h: 0,
+                visible: true,
+                owns_hwnd: false,
+            })
         }
 
         pub fn hwnd(&self) -> HWND {
@@ -617,7 +646,7 @@ mod imp {
         fn drop(&mut self) {
             self.free_dib();
             unsafe {
-                if !self.hwnd.0.is_null() {
+                if self.owns_hwnd && !self.hwnd.0.is_null() {
                     let _ = DestroyWindow(self.hwnd);
                 }
             }

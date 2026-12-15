@@ -19,6 +19,7 @@ pub struct OnboardingState {
     pub world_mode: String,
     pub season_theme: String,
     pub consent_local_memory: bool,
+    pub autostart: bool,
 }
 
 impl OnboardingState {
@@ -33,6 +34,7 @@ impl OnboardingState {
             world_mode: cfg.get_str("season_world.mode", "cat_and_world"),
             season_theme: cfg.get_str("season_world.theme", "auto"),
             consent_local_memory: cfg.get_bool("privacy.consent_given", false),
+            autostart: cfg.get_bool("autostart", true),
         }
     }
 }
@@ -280,8 +282,8 @@ pub fn ui(
                         "• Left-click me: Open chat input",
                     ));
                     ui.label(bi(
-                        "• Doppelklick: Kleiner Gruß & Freudentanz 💃",
-                        "• Double-click: Quick greeting & happy bounce 💃",
+                        "• Doppelklick: Großes Chatfenster mit Qwen 3.5 4B 💬",
+                        "• Double-click: Big chat window with Qwen 3.5 4B 💬",
                     ));
                     ui.label(bi(
                         "• Ziehen & Werfen: Physikalisch abprallen lassen!",
@@ -296,8 +298,8 @@ pub fn ui(
                         "• Right-click / Tray icon: Feed, Yarn, Laser, Photo Booth, Season World",
                     ));
                     ui.label(bi(
-                        "• Saison-Props: Auf Fenster-Oberkanten ziehen & 3-stufig stapeln (z. B. Schneemann)!",
-                        "• Season Props: Drag onto window tops & stack 3 pieces (e.g. Snowman)!",
+                        "• Winter: Auf verschneite Fensterkanten klicken = Schnee sammeln → Schneebälle zum Schneemann stapeln!",
+                        "• Winter: Click snowy window edges to scoop snow → stack snowballs into a snowman!",
                     ));
                 }
                 _ => {
@@ -313,6 +315,11 @@ pub fn ui(
                         )
                     };
                     ui.label(RichText::new(msg).size(14.5).color(COL_TEXT));
+                    ui.add_space(10.0);
+                    ui.checkbox(
+                        &mut st.autostart,
+                        bi("🚀 Beim Windows-Start automatisch öffnen", "🚀 Start automatically with Windows"),
+                    );
                 }
             });
     });
@@ -342,6 +349,8 @@ pub fn ui(
                     cfg.set_bool("privacy.remember", st.consent_local_memory);
                     cfg.set_bool("privacy.use_history", st.consent_local_memory);
                     cfg.set_bool("first_run_done", true);
+                    cfg.set_bool("autostart", st.autostart);
+                    crate::dialogs::settings::set_windows_autostart(st.autostart);
                     cfg.save();
                     actions.push(DialogAction::OnboardingFinished);
                     actions.push(DialogAction::ConfigChanged);

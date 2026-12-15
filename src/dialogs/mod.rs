@@ -49,6 +49,7 @@ pub enum DialogAction {
 enum DialogCmd {
     Open(DialogPage),
     ChatReply(String),
+    ChatPartial(String),
     ChatUser(String),
     Shutdown,
 }
@@ -99,6 +100,12 @@ impl DialogHost {
     pub fn push_chat_reply(&self, text: &str) {
         if let Some(ref tx) = self.cmd_tx {
             let _ = tx.send(DialogCmd::ChatReply(text.to_string()));
+        }
+    }
+
+    pub fn push_chat_partial(&self, text: &str) {
+        if let Some(ref tx) = self.cmd_tx {
+            let _ = tx.send(DialogCmd::ChatPartial(text.to_string()));
         }
     }
 
@@ -342,7 +349,46 @@ pub fn apply_cozy_theme(ctx: &egui::Context) {
     visuals.widgets.active.corner_radius = CornerRadius::same(8);
     visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(255, 143, 177, 100);
     visuals.selection.stroke = Stroke::new(1.5, COL_ACCENT);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, COL_TEXT);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, COL_TEXT);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, COL_ACCENT.gamma_multiply(0.6));
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(66, 70, 84));
+    visuals.window_corner_radius = CornerRadius::same(14);
+    visuals.striped = true;
     ctx.set_visuals(visuals);
+
+    // Roomier, more readable layout for every dialog.
+    ctx.style_mut(|style| {
+        use egui::{FontId, TextStyle};
+        style.spacing.item_spacing = Vec2::new(10.0, 8.0);
+        style.spacing.button_padding = Vec2::new(14.0, 7.0);
+        style.spacing.interact_size.y = 30.0;
+        style.spacing.slider_width = 200.0;
+        style.spacing.scroll.bar_width = 8.0;
+        style.text_styles = [
+            (TextStyle::Heading, FontId::proportional(22.0)),
+            (TextStyle::Body, FontId::proportional(15.0)),
+            (TextStyle::Button, FontId::proportional(15.0)),
+            (TextStyle::Small, FontId::proportional(12.5)),
+            (TextStyle::Monospace, FontId::monospace(13.5)),
+        ]
+        .into();
+    });
+}
+
+/// Pill-style tab button; returns true when clicked.
+pub fn tab_pill(ui: &mut egui::Ui, selected: bool, text: &str) -> bool {
+    let (fill, fg) = if selected {
+        (COL_ACCENT, Color32::from_rgb(24, 24, 30))
+    } else {
+        (COL_PANEL, COL_TEXT)
+    };
+    ui.add(
+        egui::Button::new(RichText::new(text).color(fg).strong())
+            .fill(fill)
+            .corner_radius(CornerRadius::same(255)),
+    )
+    .clicked()
 }
 
 pub fn section_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
@@ -438,6 +484,10 @@ impl eframe::App for DialogHostApp {
                 }
                 DialogCmd::ChatReply(t) => {
                     self.chat_state.push_reply(t);
+                    ctx.request_repaint();
+                }
+                DialogCmd::ChatPartial(t) => {
+                    self.chat_state.set_partial(t);
                     ctx.request_repaint();
                 }
                 DialogCmd::ChatUser(t) => self.chat_state.push_user(t),

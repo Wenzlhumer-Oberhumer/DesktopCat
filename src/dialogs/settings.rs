@@ -167,25 +167,19 @@ pub fn ui(
                 .size(20.0),
         );
         ui.add_space(12.0);
+        let mut tabs: Vec<(SettingsTab, &str)> = Vec::new();
         if !seasons_only {
-            ui.selectable_value(
-                &mut st.tab,
-                SettingsTab::General,
-                bi("🐾 Allgemein & Pflege", "🐾 General & Care"),
-            );
-            ui.selectable_value(
-                &mut st.tab,
-                SettingsTab::AiBrain,
-                bi("🧠 KI-Gehirn (Qwen 3.5 4B)", "🧠 AI Brain (Qwen 3.5 4B)"),
-            );
+            tabs.push((SettingsTab::General, bi("🐾 Allgemein & Pflege", "🐾 General & Care")));
+            tabs.push((SettingsTab::AiBrain, bi("🧠 KI-Gehirn", "🧠 AI Brain")));
         } else {
             st.tab = SettingsTab::SeasonWorld;
         }
-        ui.selectable_value(
-            &mut st.tab,
-            SettingsTab::SeasonWorld,
-            bi("❄ Saison-Welt", "❄ Season World"),
-        );
+        tabs.push((SettingsTab::SeasonWorld, bi("❄ Saison-Welt", "❄ Season World")));
+        for (tab, label) in tabs {
+            if crate::dialogs::tab_pill(ui, st.tab == tab, label) {
+                st.tab = tab;
+            }
+        }
     });
     ui.add_space(8.0);
 
@@ -532,7 +526,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                         )
                     };
                     let t0 = Instant::now();
-                    let res = llm::ask_chat(&cfg_bg, &sys, &[], uname, prompt, 60.0);
+                    let res = llm::ask_chat(&cfg_bg, &sys, &[], uname, prompt, 60.0, None);
                     let elapsed = t0.elapsed().as_secs_f64();
                     let mut g = shared.lock().unwrap();
                     g.active = false;
@@ -764,7 +758,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
 }
 
 #[cfg(target_os = "windows")]
-fn set_windows_autostart(enable: bool) {
+pub fn set_windows_autostart(enable: bool) {
     use windows::core::PCWSTR;
     use windows::Win32::System::Registry::{
         RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY_CURRENT_USER, KEY_WRITE,
@@ -808,4 +802,4 @@ fn set_windows_autostart(enable: bool) {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn set_windows_autostart(_enable: bool) {}
+pub fn set_windows_autostart(_enable: bool) {}
