@@ -80,6 +80,8 @@ enum BgResult {
     Weather(Option<WeatherInfo>),
     UpdateCheck(UpdateCheckResult),
     UpdateProgress(f32),
+    /// A better-fitting local Qwen model finished installing in the background.
+    ModelInstalled(String),
     UpdateReady(PathBuf),
     UpdateError(String),
 }
@@ -265,6 +267,30 @@ pub fn run_app(seasons_only: bool) {
     let mut streaming_reply = false;
     // ponytail: hot-path writes (drag/scale) batch into one disk write per second.
     let mut cfg_dirty = false;
+    let mut last_zorder_fix = Instant::now();
+
+    // Install/upgrade the Qwen model that fits this PC (4B or 9B) silently in the background.
+    if !smoke_test
+        && !seasons_only
+        && cfg.get_bool("ai.enabled", true)
+        && cfg.get_str("ai.provider", "local_qwen") == "local_qwen"
+    {
+        let cfg_bg = cfg.clone();
+        let tx = bg_tx.clone();
+        std::thread::spawn(move || {
+            let before = crate::local_llm::find_local_gguf(&cfg_bg);
+            let want = crate::local_llm::recommended_qwen_size();
+            log_line(&format!("Qwen auto-select: {}", want.label()));
+            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            match crate::local_llm::download_runtime_and_model(&cfg_bg, cancel, |_| {}) {
+                Ok(p) if before.as_ref() != Some(&p) => {
+                    let _ = tx.send(BgResult::ModelInstalled(want.label().to_string()));
+                }
+                Ok(_) => {}
+                Err(e) => log_line(&format!("Qwen auto-install failed: {e}")),
+            }
+        });
+    }
     let mut last_cfg_flush = Instant::now();
     let mut next_frame = Instant::now();
     while running && !EXIT_REQUESTED.load(Ordering::SeqCst) {
@@ -923,6 +949,17 @@ pub fn run_app(seasons_only: bool) {
                     update_prompt.hide();
                 }
                 BgResult::UpdateCheck(_) => {}
+                BgResult::ModelInstalled(label) => {
+                    if !cat_fullscreen_hidden {
+                        let (ax, ay) = pet.physics.head_anchor();
+                        let msg = if i18n::lang() == "en" {
+                            format!("🧠 New brain installed: {label}! I'm smarter now 🐾")
+                        } else {
+                            format!("🧠 Neues Gehirn installiert: {label}! Jetzt bin ich schlauer 🐾")
+                        };
+                        bubble.show(&msg, ax, ay, Some(6.0));
+                    }
+                }
             }
         }
 
@@ -998,6 +1035,11 @@ pub fn run_app(seasons_only: bool) {
             update_prompt.win.id(),
         ];
         season_world.tick(&ignore, &mut sw_events);
+        // ponytail: re-assert Z-order every 0.5s (cheap) — other windows/raises can reshuffle it.
+        if last_zorder_fix.elapsed() >= Duration::from_millis(500) {
+            last_zorder_fix = Instant::now();
+            season_world.overlay.place_below(pet.win.id());
+        }
 
         // Per-monitor fullscreen protection (300ms poll)
         if !smoke_test && last_full_t.elapsed() >= Duration::from_millis(300) {

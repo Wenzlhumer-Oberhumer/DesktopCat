@@ -30,6 +30,7 @@ pub struct UpdatePrompt {
     anchor: (i32, i32),
     install_btn: ButtonRect,
     later_btn: ButtonRect,
+    scale: f32,
 }
 
 impl UpdatePrompt {
@@ -44,6 +45,7 @@ impl UpdatePrompt {
             anchor: (500, 500),
             install_btn: ButtonRect::new(0.0, 0.0, 0.0, 0.0),
             later_btn: ButtonRect::new(0.0, 0.0, 0.0, 0.0),
+            scale: 1.0,
         }
     }
 
@@ -81,8 +83,8 @@ impl UpdatePrompt {
             return;
         }
         if let WinEventKind::LeftUp { x, y, .. } = ev.kind {
-            let lx = x as f32;
-            let ly = y as f32;
+            let lx = x as f32 / self.scale;
+            let ly = y as f32 / self.scale;
             if self.later_btn.contains(lx, ly) {
                 self.hide();
                 actions.push(WindowAction::UpdateLater);
@@ -99,15 +101,11 @@ impl UpdatePrompt {
             return;
         };
         let mon = monitor_for_point(self.anchor.0, self.anchor.1);
-        let place = place_floating_card(
-            self.anchor.0,
-            self.anchor.1,
-            UPD_W,
-            UPD_H,
-            mon.work,
-            true,
-        );
-        let Some(mut pm) = Pixmap::new(UPD_W as u32, UPD_H as u32) else {
+        let k = mon.dpi_scale();
+        self.scale = k;
+        let (pw, ph) = ((UPD_W as f32 * k).round() as i32, (UPD_H as f32 * k).round() as i32);
+        let place = place_floating_card(self.anchor.0, self.anchor.1, pw, ph, mon.work, true);
+        let Some(mut pm) = Pixmap::new(pw as u32, ph as u32) else {
             return;
         };
         let body = draw_card_chrome(
@@ -115,10 +113,11 @@ impl UpdatePrompt {
             UPD_W as f32,
             UPD_H as f32,
             place.arrow_on_top,
-            place.arrow_local_x,
+            place.arrow_local_x / k,
             false,
         );
         let mut c = Canvas::new(&mut pm);
+        c.scale(k, k);
 
         c.draw_text_baseline(
             FontStyle::Bold,

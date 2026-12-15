@@ -516,6 +516,21 @@ mod imp {
             self.raise(topmost);
         }
 
+        /// Put this window directly below `above` in the Z-order (same topmost band).
+        pub fn place_below(&self, above: isize) {
+            unsafe {
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    HWND(above as _),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
+        }
+
         pub fn set_click_through(&self, on: bool) {
             unsafe {
                 let cur = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);

@@ -57,6 +57,7 @@ pub struct InteractionCard {
     win_h: i32,
     dirty: bool,
     last_render: Instant,
+    scale: f32,
 }
 
 impl InteractionCard {
@@ -75,6 +76,7 @@ impl InteractionCard {
             win_h: 210,
             dirty: false,
             last_render: Instant::now(),
+            scale: 1.0,
         }
     }
 
@@ -109,8 +111,8 @@ impl InteractionCard {
             return;
         }
         if let WinEventKind::LeftDown { x, y, .. } = ev.kind {
-            let lx = x as f32;
-            let ly = y as f32;
+            let lx = x as f32 / self.scale;
+            let ly = y as f32 / self.scale;
             if !self.close_btn.contains(lx, ly)
                 && !self.pause_btn.contains(lx, ly)
                 && !self.send_btn.contains(lx, ly)
@@ -200,16 +202,14 @@ impl InteractionCard {
         self.win_h = (CARD_M * 2.0 + ARROW_H + 34.0 + prompt_h + 106.0).ceil() as i32;
 
         let mon = monitor_for_point(self.anchor.0, self.anchor.1);
-        let place = place_floating_card(
-            self.anchor.0,
-            self.anchor.1,
-            ICARD_W,
-            self.win_h,
-            mon.work,
-            true,
-        );
+        // HiDPI: draw in logical units, window in physical pixels (crisp & readable on 4K).
+        let k = mon.dpi_scale();
+        self.scale = k;
+        let pw = (ICARD_W as f32 * k).round() as i32;
+        let ph = (self.win_h as f32 * k).round() as i32;
+        let place = place_floating_card(self.anchor.0, self.anchor.1, pw, ph, mon.work, true);
 
-        let Some(mut pm) = Pixmap::new(ICARD_W as u32, self.win_h as u32) else {
+        let Some(mut pm) = Pixmap::new(pw as u32, ph as u32) else {
             return;
         };
         let body = draw_card_chrome(
@@ -217,10 +217,11 @@ impl InteractionCard {
             ICARD_W as f32,
             self.win_h as f32,
             place.arrow_on_top,
-            place.arrow_local_x,
+            place.arrow_local_x / k,
             true,
         );
         let mut c = Canvas::new(&mut pm);
+        c.scale(k, k);
 
         let badge_col = match data.kind {
             InteractionKind::Question => accent_pink(),

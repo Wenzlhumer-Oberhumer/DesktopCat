@@ -14,6 +14,117 @@ pub const DEFAULT_HF_REPOS: &[&str] = &[
     "lmstudio-community/Qwen3.5-4B-GGUF",
 ];
 pub const DEFAULT_QUANT: &str = "Q4_K_M";
+pub const HF_REPOS_9B: &[&str] = &[
+    "unsloth/Qwen3.5-9B-GGUF",
+    "lmstudio-community/Qwen3.5-9B-GGUF",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QwenSize {
+    B4,
+    B9,
+}
+
+impl QwenSize {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::B4 => "Qwen 3.5 4B",
+            Self::B9 => "Qwen 3.5 9B",
+        }
+    }
+    fn repos(self) -> &'static [&'static str] {
+        match self {
+            Self::B4 => DEFAULT_HF_REPOS,
+            Self::B9 => HF_REPOS_9B,
+        }
+    }
+    fn file_tag(self) -> &'static str {
+        match self {
+            Self::B4 => "4b",
+            Self::B9 => "9b",
+        }
+    }
+}
+
+const GIB: u64 = 1 << 30;
+
+/// 9B (Q4_K_M ≈ 5.7 GB) only when it fits fully in VRAM and leaves RAM headroom.
+/// ponytail: thresholds are the calibration knob if 9B turns out slow on some cards.
+pub fn pick_qwen_size(vram_bytes: u64, ram_bytes: u64) -> QwenSize {
+    if vram_bytes >= 8 * GIB && ram_bytes >= 16 * GIB {
+        QwenSize::B9
+    } else {
+        QwenSize::B4
+    }
+}
+
+pub fn recommended_qwen_size() -> QwenSize {
+    pick_qwen_size(max_gpu_vram_bytes(), total_ram_bytes())
+}
+
+/// Largest dedicated VRAM of any display adapter (registry value is exact above 4 GB).
+#[cfg(target_os = "windows")]
+fn max_gpu_vram_bytes() -> u64 {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_ANY};
+    let mut best = 0u64;
+    for i in 0..64 {
+        let key: Vec<u16> = format!(
+            r"SYSTEM\CurrentControlSet\Control\Class\{{4d36e968-e325-11ce-bfc1-08002be10318}}\{i:04}"
+        )
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+        let val: Vec<u16> = "HardwareInformation.qwMemorySize\0".encode_utf16().collect();
+        let mut v: u64 = 0;
+        let mut sz = std::mem::size_of::<u64>() as u32;
+        let ok = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                PCWSTR(key.as_ptr()),
+                PCWSTR(val.as_ptr()),
+                RRF_RT_ANY,
+                None,
+                Some(&mut v as *mut u64 as *mut _),
+                Some(&mut sz),
+            )
+        };
+        if ok.is_ok() {
+            best = best.max(v);
+        }
+    }
+    best
+}
+
+#[cfg(not(target_os = "windows"))]
+fn max_gpu_vram_bytes() -> u64 {
+    0
+}
+
+#[cfg(target_os = "windows")]
+fn total_ram_bytes() -> u64 {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut m = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        if GlobalMemoryStatusEx(&mut m).is_ok() {
+            return m.ullTotalPhys;
+        }
+    }
+    0
+}
+
+#[cfg(not(target_os = "windows"))]
+fn total_ram_bytes() -> u64 {
+    0
+}
+
+fn gguf_is_size(p: &Path, size: QwenSize) -> bool {
+    let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
+    n.contains("qwen") && n.contains(&format!("-{}", size.file_tag()))
+}
 const LLAMA_CPP_RELEASE_API: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
 
 #[derive(Debug, Clone)]
@@ -88,7 +199,10 @@ pub fn find_local_gguf(cfg: &Config) -> Option<PathBuf> {
             })
             .collect();
         ggufs.sort();
-        // Prefer Qwen3.5-4B Q4_K_M if multiple
+        // Prefer the larger 9B if present, then Qwen3.5-4B Q4_K_M
+        if let Some(best) = ggufs.iter().find(|p| gguf_is_size(p, QwenSize::B9)) {
+            return Some(best.clone());
+        }
         if let Some(best) = ggufs.iter().find(|p| {
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
             name.contains("qwen") && name.contains("q4_k_m")
@@ -687,18 +801,16 @@ pub fn download_runtime_and_model(
         }
     }
 
-    // 2. Download Qwen 3.5 4B Q4_K_M GGUF if missing
+    // 2. Download the Qwen model that fits this PC (4B or 9B). An installed 4B is
+    //    upgraded to 9B when the hardware allows it; the 4B stays as fallback.
+    let want = recommended_qwen_size();
     if let Some(existing) = find_local_gguf(cfg) {
-        return Ok(existing);
-    }
-    let configured_repo = cfg.get_str("ai.local_model_repo", DEFAULT_HF_REPOS[0]);
-    let quant = cfg.get_str("ai.local_model_quant", DEFAULT_QUANT);
-    let mut repos = vec![configured_repo];
-    for r in DEFAULT_HF_REPOS {
-        if !repos.iter().any(|x| x == r) {
-            repos.push((*r).to_string());
+        if want == QwenSize::B4 || gguf_is_size(&existing, QwenSize::B9) {
+            return Ok(existing);
         }
     }
+    let quant = cfg.get_str("ai.local_model_quant", DEFAULT_QUANT);
+    let repos: Vec<String> = want.repos().iter().map(|r| r.to_string()).collect();
 
     let mut chosen: Option<(String, String, u64)> = None;
     for repo in &repos {
@@ -713,7 +825,7 @@ pub fn download_runtime_and_model(
         }
     }
     let (repo, filename, expected_size) = chosen
-        .ok_or_else(|| "Konnte Qwen3.5-4B Q4_K_M GGUF auf HuggingFace nicht finden".to_string())?;
+        .ok_or_else(|| format!("Konnte {} {quant} GGUF auf HuggingFace nicht finden", want.label()))?;
     let dl_url = format!("https://huggingface.co/{repo}/resolve/main/{filename}");
     let base_name = Path::new(&filename)
         .file_name()
@@ -730,7 +842,7 @@ pub fn download_runtime_and_model(
         &big_agent,
         &dl_url,
         &dest,
-        "Lade Qwen 3.5 4B Modell...",
+        &format!("Lade {} Modell...", want.label()),
         expected_size,
         &cancel,
         &mut on_progress,
@@ -739,12 +851,24 @@ pub fn download_runtime_and_model(
     cfg.set_str("ai.local_model_path", &dest.to_string_lossy());
     cfg.set_str("ai.provider", "local_qwen");
     cfg.save();
+    // A running server still holds the old model; the next chat restarts it with the new one.
+    global_qwen_manager().stop();
     Ok(dest)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picks_9b_only_with_enough_vram_and_ram() {
+        assert_eq!(pick_qwen_size(12 * GIB, 32 * GIB), QwenSize::B9);
+        assert_eq!(pick_qwen_size(8 * GIB, 16 * GIB), QwenSize::B9);
+        assert_eq!(pick_qwen_size(6 * GIB, 32 * GIB), QwenSize::B4);
+        assert_eq!(pick_qwen_size(16 * GIB, 8 * GIB), QwenSize::B4);
+        assert!(gguf_is_size(Path::new("Qwen3.5-9B-Q4_K_M.gguf"), QwenSize::B9));
+        assert!(!gguf_is_size(Path::new("Qwen3.5-4B-Q4_K_M.gguf"), QwenSize::B9));
+    }
 
     #[test]
     fn strip_thinking_tags_handles_closed_and_unclosed() {

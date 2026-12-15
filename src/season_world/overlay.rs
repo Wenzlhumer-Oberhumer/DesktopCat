@@ -149,6 +149,13 @@ impl OverlayRenderer {
         }
     }
 
+    /// Keep the snow layer beneath the pet so piles never cover it.
+    pub fn place_below(&self, above: isize) {
+        for w in &self.windows {
+            w.win.place_below(above);
+        }
+    }
+
     pub fn hide(&mut self) {
         for w in &mut self.windows {
             w.win.hide();
@@ -473,13 +480,14 @@ impl OverlayRenderer {
                 if !in_fs && pat.x >= pat.x_min - 12.0 * s && pat.x <= pat.x_max + 12.0 * s {
                     self.patrol = Some(pat);
                 } else {
-                    self.patrol_cooldown = rng.gen_range(20.0..36.0);
+                    self.patrol_cooldown = 6.0;
                 }
             } else {
+                // Snow piles up over time; the plow only comes once a ledge is really full.
                 self.patrol_cooldown -= dt;
-                if self.patrol_cooldown <= 0.0 {
+                if self.patrol_cooldown <= 0.0 && needs_plow(&surfaces.ledges) {
                     self.spawn_patrol(surfaces, monitors, fullscreen_monitors);
-                    self.patrol_cooldown = rng.gen_range(22.0..38.0);
+                    self.patrol_cooldown = 6.0;
                 }
             }
         } else {
@@ -524,7 +532,7 @@ impl OverlayRenderer {
         });
 
         // Advance particles + segment-crossing ledge accumulation
-        let dep_amount = 0.095 * mult;
+        let dep_amount = 0.03 * mult; // ponytail: ~a few minutes to fill a ledge; tune here
         for p in &mut self.particles {
             p.life += dt;
             let prev_y = p.y;
@@ -567,11 +575,7 @@ impl OverlayRenderer {
 
         // Super gentle decay ONLY when falling animations are active so snowbanks/leaf piles
         // build up visibly and stay cozy until cleared by the patrol clearer!
-        if particles_enabled {
-            for l in &mut surfaces.ledges {
-                l.decay(dt * 0.002);
-            }
-        }
+        // No melting: snow only grows until the plow clears it.
 
         // Remove expired, fullscreen-monitor, or out-of-bounds particles
         self.particles.retain(|p| {
@@ -621,6 +625,17 @@ impl OverlayRenderer {
             }
         }
     }
+}
+
+/// A ledge is "too full" when its average snow height passes PLOW_FILL.
+pub const PLOW_FILL: f32 = 0.7;
+
+fn needs_plow(ledges: &[WindowLedge]) -> bool {
+    ledges.iter().any(|l| {
+        !l.visible_spans.is_empty()
+            && !l.heightfield.is_empty()
+            && l.heightfield.iter().sum::<f32>() / l.heightfield.len() as f32 >= PLOW_FILL
+    })
 }
 
 fn point_in_rect(x: f32, y: f32, r: (i32, i32, i32, i32)) -> bool {
@@ -2730,5 +2745,21 @@ fn draw_particle(
                 draw_four_point_star(c, px, py, ps, Color::from_rgba8(r, g, b, alpha));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod plow_tests {
+    use super::*;
+
+    #[test]
+    fn plow_only_when_a_ledge_is_full() {
+        let mut l = WindowLedge::new(1, (0, 100, 400, 300), false);
+        l.heightfield.fill(0.3);
+        assert!(!needs_plow(std::slice::from_ref(&l)));
+        l.heightfield.fill(0.8);
+        assert!(needs_plow(std::slice::from_ref(&l)));
+        l.clear_span(0.0, 400.0);
+        assert!(!needs_plow(std::slice::from_ref(&l)));
     }
 }
