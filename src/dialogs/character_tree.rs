@@ -211,6 +211,35 @@ pub fn ui(
                                     .color(COL_TEXT),
                             );
                             ui.label(RichText::new(info.species()).color(COL_MUTED));
+                            // Extra pets (#9): up to two companions next to the main pet.
+                            let main = cfg.get_str("pet.character", "cat_mochi");
+                            let mut list: Vec<String> = cfg
+                                .get_str("pets.companions", "")
+                                .split(',')
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty())
+                                .collect();
+                            let id = state.selected_char.clone();
+                            if id != main {
+                                let has = list.contains(&id);
+                                let label = if has {
+                                    bi("➖ Begleiter entfernen", "➖ Remove companion")
+                                } else {
+                                    bi("➕ Als Begleiter dazuholen", "➕ Add as companion")
+                                };
+                                if ui.add_enabled(has || list.len() < 2, egui::Button::new(label)).clicked() {
+                                    if has {
+                                        list.retain(|c| *c != id);
+                                    } else {
+                                        list.push(id);
+                                    }
+                                    cfg.set_str("pets.companions", &list.join(","));
+                                    cfg.save();
+                                }
+                                if !has && list.len() >= 2 {
+                                    ui.label(RichText::new(bi("Max. 2 Begleiter", "Max 2 companions")).color(COL_MUTED).size(11.0));
+                                }
+                            }
                         });
                     });
 

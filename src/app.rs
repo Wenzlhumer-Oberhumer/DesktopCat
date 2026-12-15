@@ -172,6 +172,7 @@ pub fn run_app(seasons_only: bool) {
     };
     let bed_visible = cfg.get_bool("furniture.bed_visible", true);
 
+    let companion_sprites = sprites.clone();
     let mut pet = PetWindow::new(
         &char_id,
         scale,
@@ -272,6 +273,10 @@ pub fn run_app(seasons_only: bool) {
     let mut ctx_tracker = crate::context::ContextTracker::new();
     // Room furniture (#7), rebuilt whenever cfg "room.items" changes.
     let mut collectible = crate::windows::collectible::Collectible::new();
+    // Extra pets (#9): cfg "pets.companions" = "char_id,char_id" (max 2).
+    let mut companions_raw = String::from("?");
+    let mut companions: Vec<PetWindow> = Vec::new();
+    let mut companion_meet = Instant::now();
     let mut room_raw = String::new();
     let mut room: Vec<crate::windows::furniture::Furniture> = Vec::new();
     register_chat_hotkey(); // Ctrl+Alt+C opens the chat (#15)
@@ -335,6 +340,10 @@ pub fn run_app(seasons_only: bool) {
                         format!("✨ {name} gefangen! (+3🍪, Sammlung: {n})")
                     };
                     bubble.show(&msg, ax, ay, Some(5.0));
+                }
+                for c in &mut companions {
+                    let mut ignored = Vec::new(); // companions are drag-only; clicks stay with the main pet
+                    c.handle_event(ev, &mut ignored);
                 }
                 let mut moved = false;
                 for f in &mut room {
@@ -1309,6 +1318,32 @@ pub fn run_app(seasons_only: bool) {
                 }
 
                 pet.tick(allow_wander, &mut win_actions);
+                let want = if pet.visible_enabled && !pet.fullscreen_hidden {
+                    cfg.get_str("pets.companions", "")
+                } else {
+                    String::new()
+                };
+                if want != companions_raw {
+                    companions_raw = want.clone();
+                    companions.clear();
+                    for (i, id) in want.split(',').map(str::trim).filter(|s| !s.is_empty()).take(2).enumerate() {
+                        let (px, py) = (pet.physics.x as i32, pet.physics.y as i32);
+                        let mut c = PetWindow::new(id, pet.physics.scale * 0.85, opacity, always_on_top, multi_monitor, false, Some((px - 160 * (i as i32 + 1), py)), companion_sprites.clone());
+                        c.set_weather_accessories(compute_auto_accessories(&cfg, id, None));
+                        companions.push(c);
+                    }
+                }
+                for c in &mut companions {
+                    let mut ignored = Vec::new();
+                    c.tick(allow_wander, &mut ignored);
+                    // They play together when they meet (at most every 20s).
+                    let dist = (c.physics.x - pet.physics.x).abs();
+                    if dist < 120.0 && companion_meet.elapsed() > Duration::from_secs(20) {
+                        companion_meet = Instant::now();
+                        c.physics.set_reaction(PetState::Dance, 2.5);
+                        pet.physics.set_reaction(PetState::Success, 2.0);
+                    }
+                }
                 yarn.tick(
                     pet.physics.x + pet.physics.window_size() as f32 * 0.5,
                     pet.physics.y + 172.0 * pet.physics.scale,
