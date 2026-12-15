@@ -47,6 +47,8 @@ impl QwenSize {
 }
 
 const GIB: u64 = 1 << 30;
+/// ponytail: long enough for a back-and-forth chat without reloading the model each message.
+pub const IDLE_UNLOAD: Duration = Duration::from_secs(60);
 
 /// 9B (Q4_K_M ≈ 5.7 GB) only when it fits fully in VRAM and leaves RAM headroom.
 /// ponytail: thresholds are the calibration knob if 9B turns out slow on some cards.
@@ -342,15 +344,12 @@ impl LocalQwenManager {
         }
     }
 
-    pub fn check_idle_unload(&self, cfg: &Config) {
-        let mins = cfg.get_i64("ai.local_idle_unload_min", 10);
-        if mins <= 0 {
-            return;
-        }
+    /// Qwen only lives while chatting: unload IDLE_UNLOAD after the last reply to free RAM/VRAM.
+    pub fn check_idle_unload(&self, _cfg: &Config) {
         let expired = {
             let mut guard = self.state.lock().unwrap();
             if let Some(ref srv) = *guard {
-                if srv.last_used.elapsed() >= Duration::from_secs((mins as u64) * 60) {
+                if srv.last_used.elapsed() >= IDLE_UNLOAD {
                     guard.take()
                 } else {
                     None

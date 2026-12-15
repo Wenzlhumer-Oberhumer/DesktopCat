@@ -703,13 +703,13 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
             ));
             ui.add(egui::DragValue::new(&mut st.gpu_layers).range(0..=99));
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(bi(
-                "VRAM Auto-Unload nach Inaktivität (Min.):",
-                "VRAM auto-unload after inactivity (min):",
-            ));
-            ui.add(egui::DragValue::new(&mut st.idle_unload).range(0..=120));
-        });
+        ui.label(
+            RichText::new(bi(
+                "💤 Qwen läuft nur beim Chatten und wird 1 Minute nach der letzten Antwort automatisch beendet (RAM/VRAM frei).",
+                "💤 Qwen only runs while chatting and stops 1 minute after the last reply (frees RAM/VRAM).",
+            ))
+            .color(COL_MUTED),
+        );
     });
 
     section_card(ui, |ui| {

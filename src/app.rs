@@ -1350,7 +1350,7 @@ pub fn run_app(seasons_only: bool) {
             });
         }
 
-        if last_idle_unload_t.elapsed() >= Duration::from_secs(60) {
+        if last_idle_unload_t.elapsed() >= Duration::from_secs(5) {
             last_idle_unload_t = Instant::now();
             global_qwen_manager().check_idle_unload(&cfg);
         }
