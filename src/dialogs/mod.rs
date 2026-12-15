@@ -1,4 +1,5 @@
 pub mod character_tree;
+pub mod chat;
 pub mod friendship;
 pub mod onboarding;
 pub mod season_hub;
@@ -24,6 +25,7 @@ pub enum DialogPage {
     Friendship,
     SeasonHub,
     Snooze,
+    Chat,
 }
 
 #[derive(Debug, Clone)]
@@ -41,10 +43,13 @@ pub enum DialogAction {
     FeedPet,
     PlayWithPet,
     OnboardingFinished,
+    SendChat(String),
 }
 
 enum DialogCmd {
     Open(DialogPage),
+    ChatReply(String),
+    ChatUser(String),
     Shutdown,
 }
 
@@ -88,6 +93,19 @@ impl DialogHost {
         self.cmd_tx = Some(cmd_tx);
         self.act_rx = Some(act_rx);
         self.thread = Some(handle);
+    }
+
+    /// Forward chat traffic to the chat window (no-op if the dialog thread never started).
+    pub fn push_chat_reply(&self, text: &str) {
+        if let Some(ref tx) = self.cmd_tx {
+            let _ = tx.send(DialogCmd::ChatReply(text.to_string()));
+        }
+    }
+
+    pub fn push_chat_user(&self, text: &str) {
+        if let Some(ref tx) = self.cmd_tx {
+            let _ = tx.send(DialogCmd::ChatUser(text.to_string()));
+        }
     }
 
     pub fn drain_actions(&self) -> Vec<DialogAction> {
@@ -143,6 +161,7 @@ fn page_spec(page: DialogPage) -> (&'static str, [f32; 2]) {
             if en { "Snooze Timer" } else { "Schlummer-Timer" },
             [400.0, 330.0],
         ),
+        DialogPage::Chat => (if en { "Desktop Cat — Chat" } else { "Desktop Cat — Chat" }, [480.0, 640.0]),
     }
 }
 
@@ -357,6 +376,7 @@ struct DialogHostApp {
     settings_state: settings::SettingsState,
     onboarding_state: onboarding::OnboardingState,
     tree_state: character_tree::CharacterTreeState,
+    chat_state: chat::ChatState,
 }
 
 impl DialogHostApp {
@@ -384,6 +404,7 @@ impl DialogHostApp {
             settings_state,
             onboarding_state,
             tree_state,
+            chat_state: chat::ChatState::new(),
         }
     }
 
@@ -415,6 +436,11 @@ impl eframe::App for DialogHostApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
+                DialogCmd::ChatReply(t) => {
+                    self.chat_state.push_reply(t);
+                    ctx.request_repaint();
+                }
+                DialogCmd::ChatUser(t) => self.chat_state.push_user(t),
                 DialogCmd::Shutdown => {
                     self.shutting_down = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -477,6 +503,10 @@ impl eframe::App for DialogHostApp {
                     }
                     DialogPage::Snooze => {
                         snooze::ui(ui, &mut actions, &mut close_now);
+                    }
+                    DialogPage::Chat => {
+                        let name = self.cfg.get_str("pet.name", "Kylie");
+                        chat::ui(ui, ctx, &self.store, &name, &mut self.chat_state, &mut actions);
                     }
                 }
             });

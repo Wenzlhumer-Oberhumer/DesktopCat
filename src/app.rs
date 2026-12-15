@@ -985,6 +985,7 @@ pub fn run_app(seasons_only: bool) {
         // Dialog actions from background egui thread
         for d_act in dialogs.drain_actions() {
             match d_act {
+                DialogAction::SendChat(msg) => win_actions.push(WindowAction::SendChat(msg)),
                 DialogAction::ConfigChanged | DialogAction::OnboardingFinished => {
                     let cid = cfg.get_str("pet.character", "cat_mochi");
                     let char_changed = cid != pet.character_id;
@@ -1119,18 +1120,9 @@ pub fn run_app(seasons_only: bool) {
                     play_sound("purr", Some(&cfg));
                     let _ = add_friendship_points(&store, "bubble", None);
                 }
+                // Single click = quick chat in the speech bubble.
                 WindowAction::ClickedCat => {
-                    play_sound("meow_purr", Some(&cfg));
                     if !cat_fullscreen_hidden {
-                        let line = offline_reply(&chat_meta_for(&pet.character_id, &cfg));
-                        let (ax, ay) = pet.physics.head_anchor();
-                        bubble.show(&line, ax, ay, None);
-                    }
-                }
-                // Double-click = chat with the AI companion (local Qwen 3.5 4B).
-                WindowAction::DoubleClickedCat => {
-                    if !cat_fullscreen_hidden {
-                        bubble.hide();
                         let (ax, ay) = pet.physics.head_anchor();
                         let ph = if i18n::lang() == "en" {
                             "Message your companion..."
@@ -1139,6 +1131,11 @@ pub fn run_app(seasons_only: bool) {
                         };
                         input_bar.open(ax, ay, ph);
                     }
+                }
+                // Double-click = big chat window (local Qwen 3.5 4B); replies also show in the bubble.
+                WindowAction::DoubleClickedCat => {
+                    play_sound("meow_purr", Some(&cfg));
+                    dialogs.open(DialogPage::Chat);
                 }
                 WindowAction::ScaleChanged(s) => {
                     cfg.set_f64("pet.scale", s as f64);
@@ -1173,6 +1170,7 @@ pub fn run_app(seasons_only: bool) {
                 }
                 WindowAction::LaserFinished => {}
                 WindowAction::SendChat(user_msg) => {
+                    dialogs.push_chat_user(&user_msg);
                     let _ = add_friendship_points(&store, "chat", None);
                     pet.physics.set_working(35.0);
                     if !cat_fullscreen_hidden {
@@ -1323,6 +1321,7 @@ pub fn run_app(seasons_only: bool) {
                         store.add_message("assistant", &reply, &pet.character_id);
                     }
                     pet.physics.working_until = None;
+                    dialogs.push_chat_reply(&reply);
                     if !cat_fullscreen_hidden {
                         let (ax, ay) = pet.physics.head_anchor();
                         bubble.show(&reply, ax, ay, None);
