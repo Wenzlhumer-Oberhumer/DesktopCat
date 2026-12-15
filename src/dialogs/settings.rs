@@ -712,6 +712,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
         );
         ui.add_space(6.0);
         for (key, de, en) in [
+            ("gfx.gpu", "🎮 Saison-Effekte auf der Grafikkarte zeichnen (Neustart nötig)", "🎮 Render season effects on the GPU (restart required)"),
             ("update.beta", "🧪 Beta-Kanal: Vorabversionen früher bekommen", "🧪 Beta channel: get pre-releases early"),
             ("voice.tts", "🔊 Antworten vorlesen (Windows-Stimme)", "🔊 Read replies aloud (Windows voice)"),
             ("context.enabled", "🖥 Desktop-Kontext: aktive App, Uhrzeit, Akku (bleibt lokal)", "🖥 Desktop context: active app, time, battery (stays local)"),

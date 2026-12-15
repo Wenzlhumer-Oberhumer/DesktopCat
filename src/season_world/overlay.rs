@@ -76,20 +76,61 @@ struct Frame {
 struct MonitorOverlay {
     mon: MonitorRect,
     win: LayeredWindow,
+    /// GPU (DirectComposition) window; rebuilt as a CPU window if the GPU path fails.
+    composited: bool,
     /// Depth-1 queue to this monitor's render thread; a full queue = worker busy → skip frame.
     tx: SyncSender<Frame>,
 }
 
-fn spawn_render_worker(mut presenter: Presenter) -> SyncSender<Frame> {
+fn spawn_render_worker(mut presenter: Presenter, composited: bool) -> SyncSender<Frame> {
     let (tx, rx) = sync_channel::<Frame>(1);
     std::thread::spawn(move || {
         let mut pm: Option<Pixmap> = None;
+        let mut gpu: Option<crate::gfx::d2d::GpuTarget> = None;
+        let mut gpu_failed = !composited;
         // Ends when the MonitorOverlay (and its sender) is dropped.
+        // DESKTOPCAT_PROFILE=1 logs the average frame cost every 300 frames (#17 measurement).
+        let profile = std::env::var("DESKTOPCAT_PROFILE").is_ok();
+        let (mut n, mut total) = (0u32, std::time::Duration::ZERO);
         while let Ok(f) = rx.recv() {
-            render_monitor_overlay(&mut pm, &mut presenter, &f);
+            let t0 = Instant::now();
+            if !gpu_failed && gpu.is_none() {
+                let (_, _, w, h) = f.mon.full;
+                gpu = crate::gfx::d2d::GpuTarget::new(presenter.hwnd(), w.max(1) as u32, h.max(1) as u32);
+                if gpu.is_none() {
+                    gpu_failed = true;
+                    fail_gpu("init");
+                }
+            }
+            if gpu_failed && composited {
+                continue; // window is being rebuilt as a CPU window by the main thread
+            }
+            if !render_monitor_overlay(&mut pm, &mut gpu, &mut presenter, &f) {
+                gpu_failed = true;
+                fail_gpu("frame");
+            }
+            if profile {
+                total += t0.elapsed();
+                n += 1;
+                if n == 300 {
+                    crate::app::log_line(&format!(
+                        "PROFILE overlay {}x{}: {:.2} ms/frame (render+present)",
+                        f.mon.full.2,
+                        f.mon.full.3,
+                        total.as_secs_f64() * 1000.0 / n as f64
+                    ));
+                    (n, total) = (0, std::time::Duration::ZERO);
+                }
+            }
         }
     });
     tx
+}
+
+/// Turns GPU rendering off for this session; `sync_monitors` then rebuilds CPU windows.
+fn fail_gpu(stage: &str) {
+    crate::app::log_line(&format!("GPU overlay {stage} failed, falling back to CPU rendering"));
+    crate::gfx::GPU_ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub struct OverlayRenderer {
@@ -163,7 +204,9 @@ impl OverlayRenderer {
     }
 
     fn sync_monitors(&mut self, monitors: &[MonitorRect], fullscreen_monitors: &[usize]) {
+        let gpu = crate::gfx::gpu_wanted();
         let same = self.windows.len() == monitors.len()
+            && self.windows.iter().all(|o| o.composited == gpu)
             && self
                 .windows
                 .iter()
@@ -172,13 +215,16 @@ impl OverlayRenderer {
         if !same {
             self.windows.clear();
             for (idx, mon) in monitors.iter().enumerate() {
-                let mut win =
-                    LayeredWindow::new("DesktopCatSeasonOverlay", self.always_on_top, true, true);
+                let mut win = if gpu {
+                    LayeredWindow::new_composited("DesktopCatSeasonOverlay", self.always_on_top)
+                } else {
+                    LayeredWindow::new("DesktopCatSeasonOverlay", self.always_on_top, true, true)
+                };
                 if !fullscreen_monitors.contains(&idx) {
                     win.show();
                 }
-                let tx = spawn_render_worker(win.presenter());
-                self.windows.push(MonitorOverlay { mon: *mon, win, tx });
+                let tx = spawn_render_worker(win.presenter(), gpu);
+                self.windows.push(MonitorOverlay { mon: *mon, win, composited: gpu, tx });
             }
         } else {
             for (idx, o) in self.windows.iter_mut().enumerate() {
@@ -837,7 +883,42 @@ fn spawn_particle(theme: ActiveTheme, mon: &MonitorRect, rng: &mut impl Rng) -> 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_monitor_overlay(pm_slot: &mut Option<Pixmap>, presenter: &mut Presenter, f: &Frame) {
+/// Returns false only when the GPU path failed.
+fn render_monitor_overlay(
+    pm_slot: &mut Option<Pixmap>,
+    gpu: &mut Option<crate::gfx::d2d::GpuTarget>,
+    presenter: &mut Presenter,
+    f: &Frame,
+) -> bool {
+    let (mx, my, mw, mh) = f.mon.full;
+    if mw <= 0 || mh <= 0 {
+        return true;
+    }
+    // GPU path (#17): Direct2D draws into a DirectComposition swapchain; nothing is copied back.
+    if let Some(g) = gpu.as_mut() {
+        if presenter.present_gpu(g, mw, mh, mx, my, |c| draw_scene(c, f)) {
+            return true;
+        }
+        *gpu = None;
+        return false;
+    }
+    let need_alloc = pm_slot
+        .as_ref()
+        .map(|p| p.width() != mw as u32 || p.height() != mh as u32)
+        .unwrap_or(true);
+    if need_alloc {
+        *pm_slot = Pixmap::new(mw as u32, mh as u32);
+    }
+    let Some(pm) = pm_slot.as_mut() else {
+        return true;
+    };
+    pm.data_mut().fill(0);
+    draw_scene(&mut Canvas::new(pm), f);
+    presenter.present(pm, mx, my, 1.0);
+    true
+}
+
+fn draw_scene(c: &mut Canvas, f: &Frame) {
     let Frame {
         mon,
         theme,
@@ -853,23 +934,8 @@ fn render_monitor_overlay(pm_slot: &mut Option<Pixmap>, presenter: &mut Presente
     } = *f;
     let patrol = patrol.as_ref();
     let (mx, my, mw, mh) = mon.full;
-    if mw <= 0 || mh <= 0 {
-        return;
-    }
-    let need_alloc = pm_slot
-        .as_ref()
-        .map(|p| p.width() != mw as u32 || p.height() != mh as u32)
-        .unwrap_or(true);
-    if need_alloc {
-        *pm_slot = Pixmap::new(mw as u32, mh as u32);
-    }
-    let Some(pm) = pm_slot.as_mut() else {
-        return;
-    };
-    pm.data_mut().fill(0);
-
+    let _ = (mw, mh);
     let s = mon.dpi_scale();
-    let mut c = Canvas::new(pm);
     let ox = mx as f32;
     let oy = my as f32;
     let mwf = mw as f32;
@@ -893,7 +959,7 @@ fn render_monitor_overlay(pm_slot: &mut Option<Pixmap>, presenter: &mut Presente
                 if x1 - x0 < min_span_w {
                     continue;
                 }
-                draw_string_lights(&mut c, theme, x0, x1, ly, s, phase, ledge.hwnd);
+                draw_string_lights(c, theme, x0, x1, ly, s, phase, ledge.hwnd);
             }
         }
     }
@@ -905,7 +971,7 @@ fn render_monitor_overlay(pm_slot: &mut Option<Pixmap>, presenter: &mut Presente
             if ly < -36.0 * s || ly > mhf + 32.0 * s {
                 continue;
             }
-            draw_heightfield_ledge(&mut c, theme, ledge, ox, oy, mwf, mhf, s, phase);
+            draw_heightfield_ledge(c, theme, ledge, ox, oy, mwf, mhf, s, phase);
         }
     }
 
@@ -914,7 +980,7 @@ fn render_monitor_overlay(pm_slot: &mut Option<Pixmap>, presenter: &mut Presente
         let px = pat.x - ox;
         let py = pat.y - oy;
         if px >= -80.0 * s && px <= mwf + 80.0 * s && py >= -60.0 * s && py <= mhf + 60.0 * s {
-            draw_patrol_clearer(&mut c, theme, px, py, pat.dir, s, phase);
+            draw_patrol_clearer(c, theme, px, py, pat.dir, s, phase);
         }
     }
 
@@ -925,7 +991,7 @@ fn render_monitor_overlay(pm_slot: &mut Option<Pixmap>, presenter: &mut Presente
         if rx < -40.0 * s || rx > mwf + 40.0 * s || ry < -40.0 * s || ry > mhf + 40.0 * s {
             continue;
         }
-        draw_firework_rocket(&mut c, rk, ox, oy, s);
+        draw_firework_rocket(c, rk, ox, oy, s);
     }
 
     for fw in fireworks {
@@ -934,7 +1000,7 @@ fn render_monitor_overlay(pm_slot: &mut Option<Pixmap>, presenter: &mut Presente
         if fx < -160.0 * s || fx > mwf + 160.0 * s || fy < -160.0 * s || fy > mhf + 160.0 * s {
             continue;
         }
-        draw_firework_burst(&mut c, fw, fx, fy, s);
+        draw_firework_burst(c, fw, fx, fy, s);
     }
 
     for p in particles {
@@ -946,10 +1012,9 @@ fn render_monitor_overlay(pm_slot: &mut Option<Pixmap>, presenter: &mut Presente
         if px < -36.0 * s || px > mwf + 36.0 * s || py < -36.0 * s || py > mhf + 36.0 * s {
             continue;
         }
-        draw_particle(&mut c, theme, p, px, py, s, phase);
+        draw_particle(c, theme, p, px, py, s, phase);
     }
 
-    presenter.present(pm, mx, my, 1.0);
 }
 
 #[allow(clippy::too_many_arguments)]

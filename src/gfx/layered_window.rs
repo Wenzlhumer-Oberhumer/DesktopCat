@@ -176,7 +176,8 @@ mod imp {
         WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
         WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR,
         WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-        WS_EX_TRANSPARENT, WS_POPUP,
+        WS_EX_TRANSPARENT, WS_POPUP, SetLayeredWindowAttributes, LWA_ALPHA, WS_EX_NOREDIRECTIONBITMAP,
+        SWP_NOZORDER,
     };
 
     const CLASS_NAME: &str = "DesktopCatLayeredWindowClass";
@@ -379,6 +380,8 @@ mod imp {
         visible: bool,
         /// false for a `Presenter` sharing another window's HWND (must not destroy it).
         owns_hwnd: bool,
+        /// Last rect set by `present_gpu` (composited windows are placed with SetWindowPos).
+        placed: (i32, i32, i32, i32),
     }
 
     /// Draws into an existing layered window from another thread with its own DIB.
@@ -391,14 +394,63 @@ mod imp {
         pub fn present(&mut self, pm: &Pixmap, x: i32, y: i32, global_alpha: f32) {
             self.0.present(pm, x, y, global_alpha);
         }
+
+        pub fn hwnd(&self) -> HWND {
+            self.0.hwnd
+        }
+
+        /// GPU path (#17): place the composited window, then Direct2D draws and presents
+        /// on the GPU. Returns false if the GPU failed.
+        pub fn present_gpu(
+            &mut self,
+            gpu: &mut crate::gfx::d2d::GpuTarget,
+            w: i32,
+            h: i32,
+            x: i32,
+            y: i32,
+            draw: impl FnOnce(&mut crate::gfx::Canvas),
+        ) -> bool {
+            let win = &mut self.0;
+            if win.placed != (x, y, w, h) {
+                unsafe {
+                    let _ = SetWindowPos(win.hwnd, None, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+                }
+                win.placed = (x, y, w, h);
+            }
+            gpu.frame(w as u32, h as u32, |g| {
+                let mut dummy = Pixmap::new(1, 1).expect("1x1 pixmap");
+                draw(&mut crate::gfx::Canvas::new_gpu(&mut dummy, g));
+            })
+        }
     }
 
     impl LayeredWindow {
+        /// Click-through overlay window for GPU rendering (#17): no redirection bitmap, the
+        /// DirectComposition swapchain is its only content. LWA_ALPHA keeps it "layered" so
+        /// WS_EX_TRANSPARENT still passes clicks through.
+        pub fn new_composited(title: &str, topmost: bool) -> Self {
+            let w = Self::create(title, topmost, true, true, WS_EX_NOREDIRECTIONBITMAP);
+            unsafe {
+                let _ = SetLayeredWindowAttributes(w.hwnd, COLORREF(0), 255, LWA_ALPHA);
+            }
+            w
+        }
+
         pub fn new(title: &str, topmost: bool, click_through: bool, no_activate: bool) -> Self {
+            Self::create(title, topmost, click_through, no_activate, Default::default())
+        }
+
+        fn create(
+            title: &str,
+            topmost: bool,
+            click_through: bool,
+            no_activate: bool,
+            extra: windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE,
+        ) -> Self {
             ensure_class_registered();
             let cls = to_wide(CLASS_NAME);
             let ttl = to_wide(title);
-            let mut ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW;
+            let mut ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | extra;
             if topmost {
                 ex |= WS_EX_TOPMOST;
             }
@@ -435,6 +487,7 @@ mod imp {
                     dib_h: 0,
                     visible: false,
                     owns_hwnd: true,
+                    placed: (0, 0, 0, 0),
                 }
             }
         }
@@ -454,6 +507,7 @@ mod imp {
                 dib_h: 0,
                 visible: true,
                 owns_hwnd: false,
+                placed: (0, 0, 0, 0),
             })
         }
 
@@ -633,6 +687,12 @@ mod imp {
                 for (d, &v) in dst.iter_mut().zip(src_u32) {
                     *d = (v & 0xFF00_FF00) | ((v >> 16) & 0xFF) | ((v & 0xFF) << 16);
                 }
+            }
+            self.update_layered(x, y, w, h, global_alpha);
+        }
+
+        fn update_layered(&self, x: i32, y: i32, w: i32, h: i32, global_alpha: f32) {
+            unsafe {
                 let pt_dst = POINT { x, y };
                 let sz = SIZE { cx: w, cy: h };
                 let pt_src = POINT { x: 0, y: 0 };

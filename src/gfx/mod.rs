@@ -462,6 +462,9 @@ pub fn crescent_moon_path(cx1: f32, cy1: f32, r1: f32, cx2: f32, cy2: f32, r2: f
 
 pub struct Canvas<'a> {
     pub pixmap: &'a mut Pixmap,
+    /// When set, path draws go to Direct2D instead of `pixmap` (clips/text/pixmaps are CPU-only).
+    #[cfg(target_os = "windows")]
+    gpu: Option<&'a d2d::GpuTarget>,
     stack: Vec<(Transform, Option<Mask>)>,
     pub transform: Transform,
     clip: Option<Mask>,
@@ -471,10 +474,19 @@ impl<'a> Canvas<'a> {
     pub fn new(pixmap: &'a mut Pixmap) -> Self {
         Self {
             pixmap,
+            #[cfg(target_os = "windows")]
+            gpu: None,
             stack: Vec::new(),
             transform: Transform::identity(),
             clip: None,
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn new_gpu(dummy: &'a mut Pixmap, gpu: &'a d2d::GpuTarget) -> Self {
+        let mut c = Self::new(dummy);
+        c.gpu = Some(gpu);
+        c
     }
 
     pub fn save(&mut self) {
@@ -563,6 +575,11 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn draw_skia_path(&mut self, path: &Path, brush: Option<&Brush>, pen: Option<Pen>) {
+        #[cfg(target_os = "windows")]
+        if let Some(g) = self.gpu {
+            g.draw_path(path, brush, pen, self.transform);
+            return;
+        }
         if let Some(b) = brush {
             let paint = self.make_paint(b);
             self.pixmap.fill_path(
@@ -600,6 +617,11 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn draw_ellipse(&mut self, rect: RectF, brush: Option<&Brush>, pen: Option<Pen>) {
+        #[cfg(target_os = "windows")]
+        if let Some(g) = self.gpu {
+            g.ellipse(rect, brush, pen, self.transform);
+            return;
+        }
         let mut p = CurvePath::new();
         p.add_ellipse(rect);
         self.draw_path(&p, brush, pen);
@@ -610,6 +632,11 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn draw_rect(&mut self, rect: RectF, brush: Option<&Brush>, pen: Option<Pen>) {
+        #[cfg(target_os = "windows")]
+        if let Some(g) = self.gpu {
+            g.rounded_rect(rect, 0.0, 0.0, brush, pen, self.transform);
+            return;
+        }
         if let Some(r) = Rect::from_xywh(rect.x, rect.y, rect.w.max(0.01), rect.h.max(0.01)) {
             let sk = PathBuilder::from_rect(r);
             self.draw_skia_path(&sk, brush, pen);
@@ -617,12 +644,22 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn draw_rounded_rect(&mut self, rect: RectF, rx: f32, ry: f32, brush: Option<&Brush>, pen: Option<Pen>) {
+        #[cfg(target_os = "windows")]
+        if let Some(g) = self.gpu {
+            g.rounded_rect(rect, rx, ry, brush, pen, self.transform);
+            return;
+        }
         let mut p = CurvePath::new();
         p.add_rounded_rect(rect, rx, ry);
         self.draw_path(&p, brush, pen);
     }
 
     pub fn draw_line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, pen: Pen) {
+        #[cfg(target_os = "windows")]
+        if let Some(g) = self.gpu {
+            g.line(x0, y0, x1, y1, pen, self.transform);
+            return;
+        }
         let mut pb = PathBuilder::new();
         pb.move_to(x0, y0);
         pb.line_to(x1, y1);
@@ -704,4 +741,19 @@ pub fn new_pixmap(w: u32, h: u32) -> Pixmap {
 
 pub fn angle_sin(deg: f32) -> f32 {
     (deg * PI / 180.0).sin()
+}
+
+#[cfg(target_os = "windows")]
+pub mod d2d;
+
+/// GPU overlay rendering on/off (cfg "gfx.gpu", default on); read by the render workers.
+pub static GPU_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// True when overlays should use the GPU path: enabled in settings, a hardware D3D11
+/// device exists, and no GPU failure happened this session.
+pub fn gpu_wanted() -> bool {
+    #[cfg(target_os = "windows")]
+    return GPU_ENABLED.load(std::sync::atomic::Ordering::Relaxed) && d2d::hardware_available();
+    #[cfg(not(target_os = "windows"))]
+    false
 }
