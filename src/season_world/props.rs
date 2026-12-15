@@ -276,6 +276,21 @@ impl PropManager {
         }
     }
 
+    /// Spawns a prop centred at a screen point (e.g. where snow was scooped), dropped onto
+    /// the work-area floor of that monitor so it lands somewhere it can be dragged from.
+    pub fn spawn_at(&mut self, kind: PropKind, x: i32, _y: i32) {
+        self.spawn(kind);
+        let mon = monitor_for_point(x, _y);
+        if let Some(p) = self.props.last_mut() {
+            p.scale = mon.dpi_scale();
+            let (pw, ph) = prop_dims(p.scale);
+            p.data.x = (x - pw / 2).clamp(mon.work.0, mon.work.0 + mon.work.2 - pw);
+            p.data.y = mon.work.1 + mon.work.3 - ph + prop_foot_pad(p.scale) - 2;
+            p.data.pulse = 1.0;
+            p.dirty = true;
+        }
+    }
+
     pub fn spawn(&mut self, kind: PropKind) {
         if self.props.len() >= MAX_PROPS {
             self.props.remove(0);

@@ -74,6 +74,8 @@ pub struct OverlayRenderer {
     light_phase: f32,
     last_tick: Instant,
     last_render: Instant,
+    /// Set when a tracked window moved: repaint this frame instead of waiting for the 30 FPS slot.
+    pub force_render: bool,
 }
 
 impl OverlayRenderer {
@@ -89,6 +91,7 @@ impl OverlayRenderer {
             light_phase: 0.0,
             last_tick: Instant::now(),
             last_render: Instant::now() - Duration::from_secs(1),
+            force_render: false,
         }
     }
 
@@ -562,9 +565,10 @@ impl OverlayRenderer {
         });
 
         // Render overlays at ~30 FPS (ONLY non-fullscreen monitors, reusing persistent Pixmaps!)
-        if now.duration_since(self.last_render) < Duration::from_millis(33) {
+        if !self.force_render && now.duration_since(self.last_render) < Duration::from_millis(33) {
             return;
         }
+        self.force_render = false;
         self.last_render = now;
 
         for (idx, ov) in self.windows.iter_mut().enumerate() {

@@ -31,6 +31,8 @@ pub fn bubble_alpha_curve(elapsed_secs: f32, remaining_secs: f32) -> f32 {
     fade_in.min(fade_out).clamp(0.0, 1.0)
 }
 
+const TYPE_CPS: f32 = 38.0;
+
 pub struct SpeechBubble {
     pub win: LayeredWindow,
     pub text: String,
@@ -91,7 +93,7 @@ impl SpeechBubble {
         }
         let secs = duration_secs.unwrap_or_else(|| {
             (5.5 + self.text.chars().count() as f32 * 0.055).clamp(6.0, 15.0)
-        });
+        }) + self.text.chars().count() as f32 / TYPE_CPS;
         let now = Instant::now();
         self.anchor = (anchor_x, anchor_y);
         self.shown_at = Some(now);
@@ -109,6 +111,16 @@ impl SpeechBubble {
             self.anchor = (anchor_x, anchor_y);
             self.dirty = true;
         }
+    }
+
+    /// Typewriter reveal: chars shown so far (~38 chars/s).
+    fn revealed_chars(&self) -> usize {
+        let t = self.shown_at.map(|s| s.elapsed().as_secs_f32()).unwrap_or(99.0);
+        (t * TYPE_CPS) as usize
+    }
+
+    pub fn is_typing(&self) -> bool {
+        self.is_visible() && self.revealed_chars() < self.text.chars().count()
     }
 
     pub fn hide(&mut self) {
@@ -136,7 +148,7 @@ impl SpeechBubble {
                 return;
             }
             let alpha = self.current_alpha(now);
-            if self.dirty || (alpha - self.last_alpha).abs() >= 0.018 {
+            if self.dirty || self.is_typing() || (alpha - self.last_alpha).abs() >= 0.018 {
                 self.dirty = false;
                 self.render();
             }
@@ -151,7 +163,9 @@ impl SpeechBubble {
         self.last_alpha = alpha;
 
         let inner_w = BUBBLE_W as f32 - CARD_M * 2.0 - 28.0;
+        // Layout uses the full text so the bubble doesn't grow while typing.
         let lines = wrap_text(FontStyle::Regular, 14.0, &self.text, inner_w);
+        let mut budget = self.revealed_chars();
         let line_h = 20.0;
         let text_h = (lines.len().max(1) as f32 * line_h).max(24.0);
         self.win_w = BUBBLE_W;
@@ -190,10 +204,16 @@ impl SpeechBubble {
 
         let mut y = body.y + 26.0;
         for line in &lines {
+            if budget == 0 {
+                break;
+            }
+            let n = line.chars().count();
+            let shown: String = line.chars().take(budget).collect();
+            budget = budget.saturating_sub(n + 1);
             c.draw_text_baseline(
                 FontStyle::Regular,
                 14.0,
-                line,
+                &shown,
                 body.x + 20.0,
                 y,
                 text_white(),

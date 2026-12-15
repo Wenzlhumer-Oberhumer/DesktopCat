@@ -1,6 +1,6 @@
 ; Inno Setup 6 Script fuer Desktop Cat (Pure Rust Edition)
 #ifndef AppVersion
-#define AppVersion "6.0.0"
+#define AppVersion "6.0.1"
 #endif
 
 [Setup]

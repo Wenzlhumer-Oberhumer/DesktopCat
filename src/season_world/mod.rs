@@ -224,7 +224,11 @@ pub enum SeasonWorldEvent {
     FireworkLaunched,
     WishJarActivated,
     PatrolClearerSpawned(ActiveTheme),
+    /// Player scooped snow off a window/taskbar edge. `progress` = scoops toward the next snowball (0..SCOOPS_PER_BALL); `spawned` = a snowball prop was just made.
+    SnowScooped { progress: u32, spawned: bool, x: i32, y: i32 },
 }
+
+pub const SCOOPS_PER_BALL: u32 = 3;
 
 pub struct SeasonWorldEngine {
     pub mode: WorldMode,
@@ -244,6 +248,8 @@ pub struct SeasonWorldEngine {
     pub overlay: OverlayRenderer,
     pub props: PropManager,
     starter_spawned: bool,
+    lmb_was_down: bool,
+    scoops: u32,
 }
 
 impl SeasonWorldEngine {
@@ -270,6 +276,8 @@ impl SeasonWorldEngine {
             overlay: OverlayRenderer::new(always_on_top),
             props: PropManager::new(always_on_top),
             starter_spawned: false,
+            lmb_was_down: false,
+            scoops: 0,
         };
         if engine.mode.shows_world() && engine.props_enabled {
             engine.props.spawn_starter(engine.active_theme.prop_kind());
@@ -373,6 +381,55 @@ impl SeasonWorldEngine {
         }
     }
 
+    /// The overlay is click-through, so scooping polls the global mouse button instead of
+    /// window messages. A left-click within the snow band on top of a window/taskbar edge
+    /// scoops that snow; every SCOOPS_PER_BALL scoops spawn a snowball at the cursor.
+    fn poll_snow_scoop(&mut self, events: &mut Vec<SeasonWorldEvent>) {
+        let down = left_button_down();
+        let pressed = down && !self.lmb_was_down;
+        self.lmb_was_down = down;
+        if !pressed {
+            return;
+        }
+        let (cx, cy) = crate::gfx::layered_window::cursor_pos();
+        let s = crate::gfx::layered_window::monitor_for_point(cx, cy).dpi_scale();
+        let (fx, fy) = (cx as f32, cy as f32);
+        let mut got = 0.0;
+        for l in &mut self.surfaces.ledges {
+            let top = l.rect.1 as f32;
+            // Snow sits above the edge; accept clicks a bit above and just below it.
+            if fy < top - 34.0 * s || fy > top + 10.0 * s {
+                continue;
+            }
+            if !l.visible_spans.iter().any(|&(a, b)| cx >= a && cx <= b) {
+                continue;
+            }
+            got = l.clear_span(fx - 30.0 * s, fx + 30.0 * s);
+            if got > 0.0 {
+                break;
+            }
+        }
+        // ponytail: tiny dustings don't count, so random title-bar clicks rarely scoop.
+        if got < 0.25 {
+            return;
+        }
+        self.scoops += 1;
+        let spawned = self.scoops >= SCOOPS_PER_BALL;
+        if spawned {
+            self.scoops = 0;
+            if self.props_enabled {
+                self.props.spawn_at(PropKind::Snowman, cx, cy);
+            }
+        }
+        self.overlay.force_render = true;
+        events.push(SeasonWorldEvent::SnowScooped {
+            progress: self.scoops,
+            spawned,
+            x: cx,
+            y: cy,
+        });
+    }
+
     pub fn tick(&mut self, extra_ignore_hwnds: &[isize], events: &mut Vec<SeasonWorldEvent>) {
         let mut ignore = self.own_hwnds();
         ignore.extend_from_slice(extra_ignore_hwnds);
@@ -398,6 +455,12 @@ impl SeasonWorldEngine {
             .collect();
 
         self.surfaces.maybe_scan(&ignore, &excluded_rects);
+        if self.surfaces.track_positions() {
+            self.overlay.force_render = true;
+        }
+        if self.ledges_enabled && self.active_theme == ActiveTheme::Winter {
+            self.poll_snow_scoop(events);
+        }
 
         self.overlay.tick(
             self.active_theme,
@@ -545,4 +608,15 @@ mod tests {
         assert_eq!(tracker.ledges.len(), 1);
         assert_eq!(tracker.ledges[0].hwnd, 20);
     }
+}
+
+#[cfg(target_os = "windows")]
+fn left_button_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn left_button_down() -> bool {
+    false
 }

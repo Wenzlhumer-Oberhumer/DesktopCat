@@ -1120,7 +1120,17 @@ pub fn run_app(seasons_only: bool) {
                     let _ = add_friendship_points(&store, "bubble", None);
                 }
                 WindowAction::ClickedCat => {
+                    play_sound("meow_purr", Some(&cfg));
                     if !cat_fullscreen_hidden {
+                        let line = offline_reply(&chat_meta_for(&pet.character_id, &cfg));
+                        let (ax, ay) = pet.physics.head_anchor();
+                        bubble.show(&line, ax, ay, None);
+                    }
+                }
+                // Double-click = chat with the AI companion (local Qwen 3.5 4B).
+                WindowAction::DoubleClickedCat => {
+                    if !cat_fullscreen_hidden {
+                        bubble.hide();
                         let (ax, ay) = pet.physics.head_anchor();
                         let ph = if i18n::lang() == "en" {
                             "Message your companion..."
@@ -1128,14 +1138,6 @@ pub fn run_app(seasons_only: bool) {
                             "Schreib mir etwas..."
                         };
                         input_bar.open(ax, ay, ph);
-                    }
-                }
-                WindowAction::DoubleClickedCat => {
-                    play_sound("meow_purr", Some(&cfg));
-                    if !cat_fullscreen_hidden {
-                        let line = offline_reply(&chat_meta_for(&pet.character_id, &cfg));
-                        let (ax, ay) = pet.physics.head_anchor();
-                        bubble.show(&line, ax, ay, None);
                     }
                 }
                 WindowAction::ScaleChanged(s) => {
@@ -1173,6 +1175,10 @@ pub fn run_app(seasons_only: bool) {
                 WindowAction::SendChat(user_msg) => {
                     let _ = add_friendship_points(&store, "chat", None);
                     pet.physics.set_working(35.0);
+                    if !cat_fullscreen_hidden {
+                        let (ax, ay) = pet.physics.head_anchor();
+                        bubble.show("💭 …", ax, ay, Some(60.0));
+                    }
                     if !cat_fullscreen_hidden
                         && cfg.get_str("ai.provider", "local_qwen") == "local_qwen"
                         && global_qwen_manager().status(&cfg) == LocalStatus::ReadyStopped
@@ -1317,10 +1323,11 @@ pub fn run_app(seasons_only: bool) {
                         store.add_message("assistant", &reply, &pet.character_id);
                     }
                     pet.physics.working_until = None;
-                    pet.physics.set_reaction(PetState::Success, 2.2);
                     if !cat_fullscreen_hidden {
                         let (ax, ay) = pet.physics.head_anchor();
                         bubble.show(&reply, ax, ay, None);
+                        // "Talking" animation while the bubble types the reply out.
+                        pet.physics.set_working(reply.chars().count() as f32 / 38.0 + 0.4);
                         play_sound("meow", Some(&cfg));
                     }
                 }
@@ -1561,6 +1568,26 @@ pub fn run_app(seasons_only: bool) {
                     play_sound("snow_crunch", Some(&cfg));
                 }
                 SeasonWorldEvent::PatrolClearerSpawned(_) => {}
+                SeasonWorldEvent::SnowScooped { progress, spawned, .. } => {
+                    play_sound("pop", Some(&cfg));
+                    if !seasons_only && season_world.mode.shows_cat() && !cat_fullscreen_hidden {
+                        let en = i18n::lang() == "en";
+                        let need = crate::season_world::SCOOPS_PER_BALL;
+                        let msg = if spawned {
+                            if en {
+                                "☃️ A snowball! Drag 3 snowballs onto each other to build a snowman!".to_string()
+                            } else {
+                                "☃️ Ein Schneeball! Zieh 3 Schneebälle aufeinander für einen Schneemann!".to_string()
+                            }
+                        } else if en {
+                            format!("❄️ Snow scooped {progress}/{need}, keep clicking snowy edges!")
+                        } else {
+                            format!("❄️ Schnee gesammelt {progress}/{need}, klick weiter auf verschneite Kanten!")
+                        };
+                        let (ax, ay) = pet.physics.head_anchor();
+                        bubble.show(&msg, ax, ay, Some(4.0));
+                    }
+                }
             }
         }
 

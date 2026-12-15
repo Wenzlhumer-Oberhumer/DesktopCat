@@ -255,6 +255,65 @@ impl SurfaceTracker {
 /// Clamps a window rect so maximized DWM frame borders (e.g. `-8px` above the top
 /// of the monitor) align cleanly with `mon.full.1`, preventing string lights from
 /// clipping off the top edge of the screen.
+impl SurfaceTracker {
+    /// Cheap per-frame follow: re-reads each tracked window's bounds and shifts its
+    /// ledge (rect + visible spans) so snow sticks to windows while they are dragged.
+    /// The full Z-order/occlusion rescan still runs on its 240ms cadence.
+    /// Returns true when any ledge moved (caller should repaint now).
+    pub fn track_positions(&mut self) -> bool {
+        let monitors = all_monitors();
+        let mut moved = false;
+        for l in &mut self.ledges {
+            if l.is_taskbar || l.hwnd <= 0 {
+                continue;
+            }
+            let Some(raw) = window_bounds(l.hwnd) else { continue };
+            let r = clamp_window_rect_to_monitors(raw, &monitors);
+            if r == l.rect {
+                continue;
+            }
+            let dx = r.0 - l.rect.0;
+            for sp in &mut l.visible_spans {
+                sp.0 += dx;
+                sp.1 += dx;
+            }
+            if r.2 != l.rect.2 {
+                l.visible_spans = vec![(r.0, r.0 + r.2)];
+            }
+            l.resize_keeping_heights(r);
+            moved = true;
+        }
+        moved
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn window_bounds(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+    unsafe {
+        let h = HWND(hwnd as _);
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+            return None;
+        }
+        let mut r = RECT::default();
+        DwmGetWindowAttribute(
+            h,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut r as *mut RECT as *mut _,
+            std::mem::size_of::<RECT>() as u32,
+        )
+        .ok()?;
+        Some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn window_bounds(_hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+    None
+}
+
 pub fn clamp_window_rect_to_monitors(
     rect: (i32, i32, i32, i32),
     monitors: &[MonitorRect],
