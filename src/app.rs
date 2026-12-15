@@ -15,8 +15,8 @@ use crate::daily::{bedtime_due, should_ask_curious};
 use crate::dialogs::{DialogAction, DialogHost, DialogPage};
 use crate::fun::{add_friendship_points, points_per_event, shutter_wav};
 use crate::gfx::layered_window::{
-    all_monitors, cursor_pos, drain_events, open_path_or_url, pump_messages, virtual_screen_rect,
-    MonitorRect,
+    all_monitors, cursor_pos, drain_events, enable_dpi_awareness, open_path_or_url, pump_messages,
+    virtual_screen_rect, MonitorRect,
 };
 use crate::i18n;
 use crate::local_llm::{global_qwen_manager, LocalStatus};
@@ -119,10 +119,17 @@ mod tray {
     const CMD_THEME_HALLOWEEN: u32 = 1045;
     const CMD_THEME_NEWYEAR: u32 = 1046;
     const CMD_THEME_STARRY: u32 = 1047;
+    const CMD_TOGGLE_PARTICLES: u32 = 1049;
+    const CMD_RESTORE_DESKTOP: u32 = 1034;
+    const CMD_AI_RIDDLE: u32 = 1060;
+    const CMD_AI_STORY: u32 = 1061;
+    const CMD_AI_BOOST: u32 = 1062;
     const CMD_TOGGLE_LIGHTS: u32 = 1050;
     const CMD_TOGGLE_PILEUP: u32 = 1051;
     const CMD_TOGGLE_PATROL: u32 = 1052;
     const CMD_TOGGLE_PROPS: u32 = 1053;
+    const CMD_TOGGLE_WALLPAPER: u32 = 1054;
+    const CMD_TOGGLE_WINCOLORS: u32 = 1055;
 
     #[derive(Debug, Clone, Copy)]
     pub enum TraySignal {
@@ -152,14 +159,21 @@ mod tray {
         Quit,
         SetWorldMode(&'static str),
         SetTheme(&'static str),
+        ToggleParticles,
         ToggleLights,
         TogglePileup,
         TogglePatrol,
         ToggleProps,
+        ToggleWallpaper,
+        ToggleWinColors,
         OpenSeasonHub,
         TriggerSeasonEvent,
         SpawnSeasonProp,
         ClearSeasonLedges,
+        RestoreDesktopTheme,
+        AiRiddle,
+        AiStory,
+        AiBoost,
     }
 
     pub struct MutexGuard(windows::Win32::Foundation::HANDLE);
@@ -295,6 +309,7 @@ mod tray {
             TRAY_SIGNALS.with(|v| v.borrow_mut().drain(..).collect())
         }
 
+        #[allow(clippy::too_many_arguments)]
         pub fn popup_menu(
             &self,
             sx: i32,
@@ -305,10 +320,13 @@ mod tray {
             bed_visible: bool,
             world_mode: &str,
             theme: &str,
+            particles: bool,
             lights: bool,
             pileup: bool,
             patrol: bool,
             props: bool,
+            wallpaper: bool,
+            win_colors: bool,
         ) -> Option<MenuCmd> {
             fn w(s: &str) -> Vec<u16> {
                 s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -351,10 +369,17 @@ mod tray {
                 let _ = AppendMenuW(target_season, MF_POPUP, themes_menu.0 as usize, PCWSTR(t_th.as_ptr()));
                 let _ = AppendMenuW(target_season, MF_SEPARATOR, 0, PCWSTR::null());
                 for (id, lbl, on) in [
+                    (
+                        CMD_TOGGLE_PARTICLES,
+                        "❄ Fallende Animationen (Schnee/Laub)",
+                        particles,
+                    ),
                     (CMD_TOGGLE_LIGHTS, "💡 Lichterketten", lights),
                     (CMD_TOGGLE_PILEUP, "🏔 Schnee / Ablagerung", pileup),
                     (CMD_TOGGLE_PATROL, "🚜 Räum-Events", patrol),
                     (CMD_TOGGLE_PROPS, "⛄ Interaktive Props", props),
+                    (CMD_TOGGLE_WALLPAPER, "🖼 Saison-Hintergrundbild", wallpaper),
+                    (CMD_TOGGLE_WINCOLORS, "🎨 Windows-Akzentfarben", win_colors),
                 ] {
                     let fl = MF_STRING | if on { MF_CHECKED } else { MF_UNCHECKED };
                     let t = w(lbl);
@@ -365,6 +390,7 @@ mod tray {
                     (CMD_SEASON_EVENT, "🚜 Event / Schneepflug auslösen"),
                     (CMD_SEASON_PROP, "⛄ Prop spawnen"),
                     (CMD_SEASON_CLEAR, "🧹 Ablagerungen räumen"),
+                    (CMD_RESTORE_DESKTOP, "↩ Original-Desktop wiederherstellen"),
                     (CMD_SEASON_HUB, "⚙ Saison-Welt Zentrale..."),
                 ] {
                     let t = w(lbl);
@@ -378,6 +404,9 @@ mod tray {
                         (CMD_YARN, "🧶 Wollknäuel werfen"),
                         (CMD_LASER, "🔴 Laserpointer"),
                         (CMD_PHOTO, "📸 Polaroid-Foto aufnehmen"),
+                        (CMD_AI_RIDDLE, "🧩 KI-Rätsel"),
+                        (CMD_AI_STORY, "📖 Mini-Story"),
+                        (CMD_AI_BOOST, "💖 Aufmunterung"),
                     ] {
                         let t = w(lbl);
                         let _ = AppendMenuW(menu, MF_STRING, id as usize, PCWSTR(t.as_ptr()));
@@ -449,6 +478,10 @@ mod tray {
                     CMD_SEASON_EVENT => Some(MenuCmd::TriggerSeasonEvent),
                     CMD_SEASON_PROP => Some(MenuCmd::SpawnSeasonProp),
                     CMD_SEASON_CLEAR => Some(MenuCmd::ClearSeasonLedges),
+                    CMD_RESTORE_DESKTOP => Some(MenuCmd::RestoreDesktopTheme),
+                    CMD_AI_RIDDLE => Some(MenuCmd::AiRiddle),
+                    CMD_AI_STORY => Some(MenuCmd::AiStory),
+                    CMD_AI_BOOST => Some(MenuCmd::AiBoost),
                     CMD_THEME_AUTO => Some(MenuCmd::SetTheme("auto")),
                     CMD_THEME_WINTER => Some(MenuCmd::SetTheme("winter")),
                     CMD_THEME_SPRING => Some(MenuCmd::SetTheme("spring")),
@@ -457,10 +490,13 @@ mod tray {
                     CMD_THEME_HALLOWEEN => Some(MenuCmd::SetTheme("halloween")),
                     CMD_THEME_NEWYEAR => Some(MenuCmd::SetTheme("new_year")),
                     CMD_THEME_STARRY => Some(MenuCmd::SetTheme("starry_night")),
+                    CMD_TOGGLE_PARTICLES => Some(MenuCmd::ToggleParticles),
                     CMD_TOGGLE_LIGHTS => Some(MenuCmd::ToggleLights),
                     CMD_TOGGLE_PILEUP => Some(MenuCmd::TogglePileup),
                     CMD_TOGGLE_PATROL => Some(MenuCmd::TogglePatrol),
                     CMD_TOGGLE_PROPS => Some(MenuCmd::ToggleProps),
+                    CMD_TOGGLE_WALLPAPER => Some(MenuCmd::ToggleWallpaper),
+                    CMD_TOGGLE_WINCOLORS => Some(MenuCmd::ToggleWinColors),
                     _ => None,
                 }
             }
@@ -499,6 +535,8 @@ enum BgResult {
 }
 
 pub fn run_app(seasons_only: bool) {
+    enable_dpi_awareness();
+
     let smoke_test = std::env::var("DESKTOPCAT_SMOKE_TEST")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
@@ -626,7 +664,12 @@ pub fn run_app(seasons_only: bool) {
     }
 
     let (bg_tx, bg_rx): (Sender<BgResult>, Receiver<BgResult>) = mpsc::channel();
-    let mut chat_history: Vec<(String, String)> = Vec::new();
+    let mut chat_history: Vec<(String, String)> =
+        if cfg.get_bool("privacy.consent_given", false) && cfg.get_bool("privacy.use_history", true) {
+            store.recent_messages(8)
+        } else {
+            Vec::new()
+        };
     let mut pending_update: Option<(String, String, String, String)> = None;
     let mut current_weather: Option<WeatherInfo> = None;
 
@@ -641,6 +684,8 @@ pub fn run_app(seasons_only: bool) {
     let mut next_chatter_at = Instant::now() + Duration::from_secs(rand::thread_rng().gen_range(240..420));
     let mut last_bedtime_shown: Option<f64> = None;
     let mut paused_fullscreen = false;
+    let mut last_theme_apply: Option<(ActiveTheme, bool, bool)> = None;
+    let mut last_theme_check = Instant::now() - Duration::from_secs(10);
     let mut cat_fullscreen_hidden = false;
     let mut bed_fullscreen_hidden = false;
     let mut running = true;
@@ -700,10 +745,13 @@ pub fn run_app(seasons_only: bool) {
                             bed.visible_enabled,
                             wm,
                             &sw.theme,
+                            sw.particles,
                             sw.string_lights,
                             sw.window_ledges,
                             sw.patrol_clearer,
                             sw.interactive_props,
+                            sw.desktop_wallpaper,
+                            sw.windows_colors,
                         ) {
                             match cmd {
                                 tray::MenuCmd::Feed => {
@@ -799,6 +847,13 @@ pub fn run_app(seasons_only: bool) {
                                     let tip_now = build_tray_tooltip(seasons_only, &cfg, season_world.mode, season_world.active_theme);
                                     th.add_or_update(&tip_now);
                                 }
+                                tray::MenuCmd::ToggleParticles => {
+                                    cfg.set_bool("season_world.particles", !sw.particles);
+                                    cfg.save();
+                                    let mut swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
+                                    if seasons_only { swc.mode = "world_only".to_string(); }
+                                    season_world.apply_config(&swc, pet.always_on_top);
+                                }
                                 tray::MenuCmd::ToggleLights => {
                                     cfg.set_bool("season_world.window_lights", !sw.string_lights);
                                     cfg.save();
@@ -827,12 +882,42 @@ pub fn run_app(seasons_only: bool) {
                                     if seasons_only { swc.mode = "world_only".to_string(); }
                                     season_world.apply_config(&swc, pet.always_on_top);
                                 }
+                                tray::MenuCmd::ToggleWallpaper => {
+                                    cfg.set_bool("season_world.desktop_wallpaper", !sw.desktop_wallpaper);
+                                    cfg.save();
+                                    last_theme_check = Instant::now() - Duration::from_secs(10);
+                                }
+                                tray::MenuCmd::ToggleWinColors => {
+                                    cfg.set_bool("season_world.windows_colors", !sw.windows_colors);
+                                    cfg.save();
+                                    last_theme_check = Instant::now() - Duration::from_secs(10);
+                                }
                                 tray::MenuCmd::OpenSeasonHub => dialogs.open(DialogPage::SeasonHub),
                                 tray::MenuCmd::TriggerSeasonEvent => {
                                     sw_events.push(season_world.trigger_special_event());
                                 }
                                 tray::MenuCmd::SpawnSeasonProp => season_world.spawn_prop(),
                                 tray::MenuCmd::ClearSeasonLedges => season_world.clear_ledges(),
+                                tray::MenuCmd::RestoreDesktopTheme => {
+                                    cfg.set_bool("season_world.desktop_wallpaper", false);
+                                    cfg.set_bool("season_world.windows_colors", false);
+                                    cfg.save();
+                                    last_theme_apply = None;
+                                    std::thread::spawn(|| {
+                                        let _ = crate::season_world::desktop_theme::restore_original_theme();
+                                    });
+                                }
+                                tray::MenuCmd::AiRiddle | tray::MenuCmd::AiStory | tray::MenuCmd::AiBoost => {
+                                    let kind = match cmd {
+                                        tray::MenuCmd::AiRiddle => "riddle",
+                                        tray::MenuCmd::AiStory => "story",
+                                        _ => "boost",
+                                    };
+                                    win_actions.push(WindowAction::SendChat(crate::chat::special_ai_prompt(
+                                        kind,
+                                        &i18n::lang(),
+                                    )));
+                                }
                             }
                         }
                     }
@@ -853,7 +938,7 @@ pub fn run_app(seasons_only: bool) {
                         &pet.character_id,
                         current_weather.as_ref(),
                     ));
-                    pet.physics.scale = (cfg.get_f64("pet.scale", 1.0) as f32).clamp(0.5, 2.5);
+                    pet.physics.scale = (cfg.get_f64("pet.scale", 1.0) as f32).clamp(0.5, 3.0);
                     pet.opacity = (cfg.get_f64("pet.opacity", 1.0) as f32).clamp(0.3, 1.0);
                     pet.set_topmost(cfg.get_bool("pet.always_on_top", true));
                     pet.multi_monitor = cfg.get_bool("pet.multi_monitor", false);
@@ -1042,13 +1127,25 @@ pub fn run_app(seasons_only: bool) {
                     }
                     let cfg_bg = cfg.clone();
                     let char_bg = pet.character_id.clone();
-                    let hist_bg = chat_history.clone();
-                    let facts_bg: Vec<String> = store
-                        .facts()
-                        .into_iter()
-                        .take(10)
-                        .map(|f| f.text)
-                        .collect();
+                    let hist_bg = if cfg.get_bool("privacy.consent_given", false)
+                        && cfg.get_bool("privacy.use_history", true)
+                    {
+                        chat_history.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    let facts_bg: Vec<String> = if cfg.get_bool("privacy.consent_given", false)
+                        && cfg.get_bool("privacy.remember", true)
+                    {
+                        store
+                            .facts()
+                            .into_iter()
+                            .take(10)
+                            .map(|f| f.text)
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
                     let care_bg = Some(get_care_stats(&cfg));
                     let season_lbl = if let Some(ref w) = current_weather {
                         format!("{:?} ({})", season_world.active_theme, w.desc)
@@ -1057,7 +1154,18 @@ pub fn run_app(seasons_only: bool) {
                     };
                     let tx = bg_tx.clone();
                     let msg_clone = user_msg.clone();
-                    store.add_message("user", &user_msg, &pet.character_id);
+                    if cfg.get_bool("privacy.consent_given", false)
+                        && cfg.get_bool("privacy.save_chats", true)
+                    {
+                        store.add_message("user", &user_msg, &pet.character_id);
+                    }
+                    if cfg.get_bool("privacy.consent_given", false)
+                        && cfg.get_bool("privacy.remember", true)
+                    {
+                        if let Some(fact) = crate::chat::extract_memory_fact(&user_msg) {
+                            store.add_fact(&fact, None, "fact");
+                        }
+                    }
                     std::thread::spawn(move || {
                         let meta = chat_meta_for(&char_bg, &cfg_bg);
                         let user_name = cfg_bg.get_str("pet.user_name", "Boss");
@@ -1083,7 +1191,11 @@ pub fn run_app(seasons_only: bool) {
                     question_text,
                     answer,
                 } => {
-                    store.add_fact(&format!("{question_text} → {answer}"), None, "fact");
+                    if cfg.get_bool("privacy.consent_given", false)
+                        && cfg.get_bool("privacy.remember", true)
+                    {
+                        store.add_fact(&format!("{question_text} → {answer}"), None, "fact");
+                    }
                     let _ = add_friendship_points(&store, "curious", None);
                     pet.physics.set_reaction(PetState::Success, 2.5);
                     play_sound("chirp", Some(&cfg));
@@ -1139,7 +1251,11 @@ pub fn run_app(seasons_only: bool) {
                     if chat_history.len() > 8 {
                         chat_history.remove(0);
                     }
-                    store.add_message("assistant", &reply, &pet.character_id);
+                    if cfg.get_bool("privacy.consent_given", false)
+                        && cfg.get_bool("privacy.save_chats", true)
+                    {
+                        store.add_message("assistant", &reply, &pet.character_id);
+                    }
                     pet.physics.working_until = None;
                     pet.physics.set_reaction(PetState::Success, 2.2);
                     if !cat_fullscreen_hidden {
@@ -1198,6 +1314,24 @@ pub fn run_app(seasons_only: bool) {
                     update_prompt.hide();
                 }
                 BgResult::UpdateCheck(_) => {}
+            }
+        }
+
+        // Seasonal desktop wallpaper & Windows accent color (throttled, background thread)
+        if !smoke_test && last_theme_check.elapsed() >= Duration::from_secs(2) {
+            last_theme_check = Instant::now();
+            let swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
+            let wp = swc.desktop_wallpaper && season_world.mode.shows_world();
+            let colors = swc.windows_colors && season_world.mode.shows_world();
+            let desired = (season_world.active_theme, wp, colors);
+            if (wp || colors) && last_theme_apply != Some(desired) {
+                last_theme_apply = Some(desired);
+                let theme_now = season_world.active_theme;
+                std::thread::spawn(move || {
+                    crate::season_world::desktop_theme::apply_seasonal_theme(theme_now, wp, colors);
+                });
+            } else if !wp && !colors {
+                last_theme_apply = None;
             }
         }
 

@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use crate::gfx::layered_window::{all_monitors, rect_covers_monitor, MonitorRect};
+
 pub const BIN_PX: i32 = 8;
 
 #[derive(Debug, Clone)]
@@ -32,7 +34,36 @@ impl WindowLedge {
         self.rect = rect;
     }
 
+    /// Seeds a gentle organic starter drift so newly discovered taskbars and window
+    /// ledges look alive and cozy immediately instead of starting empty.
+    pub fn seed_starter_drift(&mut self) {
+        let len = self.heightfield.len();
+        if len == 0 {
+            return;
+        }
+        let phase = ((self.hwnd.wrapping_mul(2654435761_isize) & 0xFFFF) as f32) * 0.01;
+        let (base, amp) = if self.is_taskbar {
+            (0.22_f32, 0.12_f32)
+        } else {
+            (0.15_f32, 0.08_f32)
+        };
+        for (i, h) in self.heightfield.iter_mut().enumerate() {
+            let x = i as f32;
+            let wave = (x * 0.17 + phase).sin() * 0.65 + (x * 0.073 + phase * 1.7).cos() * 0.35;
+            let edge_taper = if len > 4 {
+                let d_edge = i.min(len - 1 - i) as f32;
+                ((d_edge + 1.0) / 3.0).clamp(0.45, 1.0)
+            } else {
+                1.0
+            };
+            *h = ((base + amp * wave) * edge_taper).clamp(0.04, 0.65);
+        }
+    }
+
     pub fn deposit(&mut self, world_x: f32, amount: f32) {
+        if amount <= 0.0 || !world_x.is_finite() || self.heightfield.is_empty() {
+            return;
+        }
         let rel = ((world_x - self.rect.0 as f32) / BIN_PX as f32).floor() as isize;
         let len = self.heightfield.len() as isize;
         if rel < 0 || rel >= len {
@@ -40,15 +71,42 @@ impl WindowLedge {
         }
         let idx = rel as usize;
         self.heightfield[idx] = (self.heightfield[idx] + amount).clamp(0.0, 1.0);
-        // Slight Gaussian spread to neighbors so snowbanks look smooth
+        // Smooth Gaussian spread to neighbors so snowbanks look plush and continuous
         if idx > 0 {
             self.heightfield[idx - 1] =
-                (self.heightfield[idx - 1] + amount * 0.45).clamp(0.0, 1.0);
+                (self.heightfield[idx - 1] + amount * 0.55).clamp(0.0, 1.0);
         }
         if idx + 1 < self.heightfield.len() {
             self.heightfield[idx + 1] =
-                (self.heightfield[idx + 1] + amount * 0.45).clamp(0.0, 1.0);
+                (self.heightfield[idx + 1] + amount * 0.55).clamp(0.0, 1.0);
         }
+        if idx > 1 {
+            self.heightfield[idx - 2] =
+                (self.heightfield[idx - 2] + amount * 0.22).clamp(0.0, 1.0);
+        }
+        if idx + 2 < self.heightfield.len() {
+            self.heightfield[idx + 2] =
+                (self.heightfield[idx + 2] + amount * 0.22).clamp(0.0, 1.0);
+        }
+    }
+
+    /// Deposits into this ledge if a falling particle moving from `prev_y` to `cur_y`
+    /// at horizontal coordinate `x` crossed the ledge's top edge within a visible span.
+    /// Returns `true` when the crossing hit and deposited.
+    pub fn deposit_crossing(&mut self, prev_y: f32, cur_y: f32, x: f32, amount: f32) -> bool {
+        if amount <= 0.0 || !prev_y.is_finite() || !cur_y.is_finite() || !x.is_finite() {
+            return false;
+        }
+        let top = self.rect.1 as f32;
+        if cur_y < prev_y || prev_y > top + 2.0 || cur_y < top - 2.0 {
+            return false;
+        }
+        let xi = x.round() as i32;
+        if !self.visible_spans.iter().any(|&(sa, sb)| xi >= sa && xi <= sb) {
+            return false;
+        }
+        self.deposit(x, amount);
+        true
     }
 
     pub fn decay(&mut self, factor: f32) {
@@ -140,6 +198,7 @@ impl SurfaceTracker {
     pub fn clear_all_heights(&mut self) {
         for l in &mut self.ledges {
             l.heightfield.fill(0.0);
+            self.heights_cache.insert(l.hwnd, l.heightfield.clone());
         }
         for v in self.heights_cache.values_mut() {
             v.fill(0.0);
@@ -183,11 +242,115 @@ impl SurfaceTracker {
             if let Some(old) = self.heights_cache.get(&hwnd) {
                 let n = old.len().min(ledge.heightfield.len());
                 ledge.heightfield[..n].copy_from_slice(&old[..n]);
+            } else {
+                ledge.seed_starter_drift();
             }
             ledge.visible_spans = visible_spans;
             next.push(ledge);
         }
         self.ledges = next;
+    }
+}
+
+/// Clamps a window rect so maximized DWM frame borders (e.g. `-8px` above the top
+/// of the monitor) align cleanly with `mon.full.1`, preventing string lights from
+/// clipping off the top edge of the screen.
+pub fn clamp_window_rect_to_monitors(
+    rect: (i32, i32, i32, i32),
+    monitors: &[MonitorRect],
+) -> (i32, i32, i32, i32) {
+    let (mut x, mut y, mut w, mut h) = rect;
+    if w <= 0 || h <= 0 || monitors.is_empty() {
+        return rect;
+    }
+    let cx = x + w / 2;
+    let cy = y + h / 2;
+    let target_mon = monitors
+        .iter()
+        .find(|m| {
+            cx >= m.full.0
+                && cx < m.full.0 + m.full.2
+                && cy >= m.full.1
+                && cy < m.full.1 + m.full.3
+        })
+        .or_else(|| {
+            monitors.iter().max_by_key(|m| {
+                let ix0 = x.max(m.full.0);
+                let iy0 = y.max(m.full.1);
+                let ix1 = (x + w).min(m.full.0 + m.full.2);
+                let iy1 = (y + h).min(m.full.1 + m.full.3);
+                if ix1 > ix0 && iy1 > iy0 {
+                    (ix1 - ix0) as i64 * (iy1 - iy0) as i64
+                } else {
+                    0
+                }
+            })
+        });
+
+    if let Some(mon) = target_mon {
+        // Clamp top edge so maximized windows with -8px DWM frame overhang sit at mon.full.1
+        if y < mon.full.1 && y + h > mon.full.1 {
+            let delta = mon.full.1 - y;
+            y = mon.full.1;
+            h = (h - delta).max(1);
+        }
+        // Clamp small horizontal DWM border overhangs (<= 16px) so they don't bleed onto adjacent monitors
+        if x < mon.full.0 && mon.full.0 - x <= 16 && x + w > mon.full.0 {
+            let delta = mon.full.0 - x;
+            x = mon.full.0;
+            w = (w - delta).max(1);
+        }
+        let mon_right = mon.full.0 + mon.full.2;
+        if x + w > mon_right && (x + w) - mon_right <= 16 && x < mon_right {
+            w = (mon_right - x).max(1);
+        }
+    }
+    (x, y, w, h)
+}
+
+/// Ensures every non-fullscreen monitor with taskbar space has a taskbar ledge so
+/// snowbanks / flowers / waves / autumn leaves ALWAYS accumulate on every monitor.
+pub fn synthesize_missing_taskbars(
+    result: &mut Vec<(isize, (i32, i32, i32, i32), Vec<(i32, i32)>, bool)>,
+    monitors: &[MonitorRect],
+    excluded_rects: &[(i32, i32, i32, i32)],
+) {
+    for (mon_idx, mon) in monitors.iter().enumerate() {
+        let is_excluded = excluded_rects
+            .iter()
+            .any(|&ex| ex == mon.full || rect_covers_monitor(ex, mon.full));
+        if is_excluded {
+            continue;
+        }
+        let has_taskbar_area = mon.work.3 < mon.full.3 || mon.work.1 > mon.full.1;
+        if !has_taskbar_area || mon.work.2 <= 0 {
+            continue;
+        }
+        let already_present = result.iter().any(|&(_, (rx, ry, rw, _), ref spans, is_tb)| {
+            if !is_tb || spans.is_empty() {
+                return false;
+            }
+            let cx = rx + rw / 2;
+            cx >= mon.full.0
+                && cx < mon.full.0 + mon.full.2
+                && ry >= mon.full.1 - 8
+                && ry <= mon.full.1 + mon.full.3 + 8
+        });
+        if already_present {
+            continue;
+        }
+        let bar_y = mon.work.1 + mon.work.3;
+        let bar_h = (mon.full.1 + mon.full.3 - bar_y).max(36);
+        let rect = (mon.work.0, bar_y, mon.work.2, bar_h);
+        let spans = if excluded_rects.is_empty() {
+            vec![(rect.0, rect.0 + rect.2)]
+        } else {
+            subtract_occlusion(rect.0, rect.0 + rect.2, rect.1, 16, excluded_rects)
+        };
+        if !spans.is_empty() {
+            let synthetic_hwnd = -(mon_idx as isize + 100);
+            result.push((synthetic_hwnd, rect, spans, true));
+        }
     }
 }
 
@@ -282,10 +445,17 @@ fn enumerate_ledges(
         let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut _ as isize));
     }
 
+    let monitors = all_monitors();
     let mut result = Vec::new();
     let mut occluders: Vec<(i32, i32, i32, i32)> = excluded_rects.to_vec();
+    let mut normal_count = 0usize;
 
-    for (hwnd, rect, is_taskbar) in ctx.windows {
+    for (hwnd, raw_rect, is_taskbar) in ctx.windows {
+        let rect = if is_taskbar {
+            raw_rect
+        } else {
+            clamp_window_rect_to_monitors(raw_rect, &monitors)
+        };
         let (x, y, w, _) = rect;
         let spans = if is_taskbar {
             if excluded_rects.is_empty() {
@@ -296,20 +466,103 @@ fn enumerate_ledges(
         } else {
             subtract_occlusion(x, x + w, y, 16, &occluders)
         };
-        if !spans.is_empty() && result.len() < 18 {
+        if !spans.is_empty() && (is_taskbar || normal_count < 18) {
             result.push((hwnd, rect, spans, is_taskbar));
+            if !is_taskbar {
+                normal_count += 1;
+            }
         }
         if !is_taskbar {
             occluders.push(rect);
         }
     }
+
+    synthesize_missing_taskbars(&mut result, &monitors, excluded_rects);
     result
 }
 
 #[cfg(not(target_os = "windows"))]
 fn enumerate_ledges(
     _ignore_hwnds: &[isize],
-    _excluded_rects: &[(i32, i32, i32, i32)],
+    excluded_rects: &[(i32, i32, i32, i32)],
 ) -> Vec<(isize, (i32, i32, i32, i32), Vec<(i32, i32)>, bool)> {
-    Vec::new()
+    let monitors = all_monitors();
+    let mut result = Vec::new();
+    synthesize_missing_taskbars(&mut result, &monitors, excluded_rects);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn synthesize_missing_taskbars_covers_both_1080p_and_4k_monitors() {
+        let monitors = vec![
+            MonitorRect {
+                full: (0, 0, 1920, 1080),
+                work: (0, 0, 1920, 1040),
+                is_primary: true,
+            },
+            MonitorRect {
+                full: (1920, 0, 3840, 2160),
+                work: (1920, 0, 3840, 2100),
+                is_primary: false,
+            },
+        ];
+        // Suppose only monitor 0 had a real Shell_TrayWnd detected
+        let mut ledges = vec![(1234isize, (0, 1040, 1920, 40), vec![(0, 1920)], true)];
+        synthesize_missing_taskbars(&mut ledges, &monitors, &[]);
+
+        assert_eq!(ledges.len(), 2);
+        let virt = &ledges[1];
+        assert_eq!(virt.0, -101);
+        assert_eq!(virt.1, (1920, 2100, 3840, 60));
+        assert_eq!(virt.2, vec![(1920, 5760)]);
+        assert!(virt.3);
+
+        // Fullscreen monitor must NOT receive a synthetic taskbar
+        let mut ledges_fs = Vec::new();
+        synthesize_missing_taskbars(&mut ledges_fs, &monitors, &[(1920, 0, 3840, 2160)]);
+        assert_eq!(ledges_fs.len(), 1);
+        assert_eq!(ledges_fs[0].0, -100);
+        assert_eq!(ledges_fs[0].1, (0, 1040, 1920, 40));
+    }
+
+    #[test]
+    fn clamp_maximized_window_removes_negative_dwm_top_overhang() {
+        let monitors = vec![
+            MonitorRect {
+                full: (0, 0, 1920, 1080),
+                work: (0, 0, 1920, 1040),
+                is_primary: true,
+            },
+            MonitorRect {
+                full: (1920, 0, 3840, 2160),
+                work: (1920, 0, 3840, 2100),
+                is_primary: false,
+            },
+        ];
+        let clamped = clamp_window_rect_to_monitors((1912, -8, 3856, 2108), &monitors);
+        assert_eq!(clamped, (1920, 0, 3840, 2100));
+    }
+
+    #[test]
+    fn starter_drift_and_deposit_crossing_work_reliably() {
+        let mut tb = WindowLedge::new(-100, (0, 1040, 1920, 40), true);
+        tb.seed_starter_drift();
+        let avg: f32 = tb.heightfield.iter().sum::<f32>() / tb.heightfield.len() as f32;
+        assert!(avg > 0.14 && avg < 0.34, "unexpected taskbar avg {avg}");
+
+        let mut win = WindowLedge::new(42, (200, 300, 400, 200), false);
+        win.visible_spans = vec![(200, 350), (450, 600)];
+        // Fast falling flake crosses y=300 from 285 -> 318 inside visible span
+        assert!(win.deposit_crossing(285.0, 318.0, 260.0, 0.35));
+        let bin = ((260.0 - 200.0) / BIN_PX as f32) as usize;
+        assert!(win.heightfield[bin] >= 0.34);
+        // Crossing inside occluded middle gap (350..450) does NOT deposit
+        assert!(!win.deposit_crossing(285.0, 318.0, 400.0, 0.35));
+        // Flake above ledge does NOT deposit
+        assert!(!win.deposit_crossing(250.0, 290.0, 260.0, 0.35));
+    }
 }

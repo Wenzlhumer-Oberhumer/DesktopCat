@@ -18,18 +18,38 @@ pub const MAX_PROPS: usize = 4;
 const LEDGE_SNAP_DIST: i32 = 42;
 const PROP_FOOT_PAD: i32 = 8;
 
-/// Finds the nearest visible window top edge (`ledge.rect.1`) within `42px` of `prop_y + PROP_H`
+pub fn prop_dims(scale: f32) -> (i32, i32) {
+    let s = scale.clamp(0.75, 2.5);
+    (
+        ((PROP_W as f32) * s).round() as i32,
+        ((PROP_H as f32) * s).round() as i32,
+    )
+}
+
+fn prop_foot_pad(scale: f32) -> i32 {
+    ((PROP_FOOT_PAD as f32) * scale.clamp(0.75, 2.5)).round() as i32
+}
+
+/// Finds the nearest visible window top edge (`ledge.rect.1`) within `42px * scale` of `prop_y + ph`
 /// where the prop's horizontal center lies inside one of `ledge.visible_spans`.
 /// Returns the snapped `prop.y` so the prop's base rests neatly on top of the window edge.
-pub fn snap_prop_to_ledges(prop_x: i32, prop_y: i32, ledges: &[WindowLedge]) -> Option<i32> {
-    let prop_cx = prop_x + PROP_W / 2;
-    let prop_bottom = prop_y + PROP_H;
+pub fn snap_prop_to_ledges_scaled(
+    prop_x: i32,
+    prop_y: i32,
+    scale: f32,
+    ledges: &[WindowLedge],
+) -> Option<i32> {
+    let (pw, ph) = prop_dims(scale);
+    let foot = prop_foot_pad(scale);
+    let snap_dist = ((LEDGE_SNAP_DIST as f32) * scale.clamp(1.0, 2.5)).round() as i32;
+    let prop_cx = prop_x + pw / 2;
+    let prop_bottom = prop_y + ph;
     let mut best: Option<(i32, i32)> = None; // (dist, ledge_y)
 
     for ledge in ledges {
         let ledge_y = ledge.rect.1;
         let dist = (ledge_y - prop_bottom).abs();
-        if dist > LEDGE_SNAP_DIST {
+        if dist > snap_dist {
             continue;
         }
         let in_span = ledge
@@ -44,7 +64,14 @@ pub fn snap_prop_to_ledges(prop_x: i32, prop_y: i32, ledges: &[WindowLedge]) -> 
         }
     }
 
-    best.map(|(_, ledge_y)| ledge_y - PROP_H + PROP_FOOT_PAD)
+    best.map(|(_, ledge_y)| ledge_y - ph + foot)
+}
+
+/// Finds the nearest visible window top edge (`ledge.rect.1`) within `42px` of `prop_y + PROP_H`
+/// where the prop's horizontal center lies inside one of `ledge.visible_spans`.
+/// Returns the snapped `prop.y` so the prop's base rests neatly on top of the window edge.
+pub fn snap_prop_to_ledges(prop_x: i32, prop_y: i32, ledges: &[WindowLedge]) -> Option<i32> {
+    snap_prop_to_ledges_scaled(prop_x, prop_y, 1.0, ledges)
 }
 
 fn monitor_index_for_point(x: i32, y: i32, monitors: &[MonitorRect]) -> Option<usize> {
@@ -113,13 +140,18 @@ impl PropData {
     }
 
     pub fn can_merge_stage(&self, other: &Self) -> bool {
+        self.can_merge_stage_scaled(other, 1.0)
+    }
+
+    pub fn can_merge_stage_scaled(&self, other: &Self, scale: f32) -> bool {
+        let tol = (68.0 * scale.clamp(1.0, 2.5)).round() as i32;
         self.id != other.id
             && self.kind == other.kind
             && self.kind.is_stackable()
             && self.stage < 3
             && other.stage < 3
-            && (self.x - other.x).abs() <= 68
-            && (self.y - other.y).abs() <= 68
+            && (self.x - other.x).abs() <= tol
+            && (self.y - other.y).abs() <= tol
     }
 
     /// Advances stage by 1 (capped at 3). Returns `true` when reaching final stage 3.
@@ -134,6 +166,9 @@ impl PropData {
 struct PropInstance {
     data: PropData,
     win: LayeredWindow,
+    pm: Option<Pixmap>,
+    scale: f32,
+    is_starter: bool,
     dragging: bool,
     drag_offset: (i32, i32),
     moved_in_drag: bool,
@@ -164,11 +199,59 @@ impl PropManager {
         self.props.iter().map(|p| p.win.id()).collect()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.props.is_empty()
+    }
+
     pub fn prop_center(&self, hwnd: isize) -> Option<(i32, i32)> {
-        self.props
-            .iter()
-            .find(|p| p.win.id() == hwnd)
-            .map(|p| (p.data.x + PROP_W / 2, p.data.y + PROP_H / 2))
+        self.props.iter().find(|p| p.win.id() == hwnd).map(|p| {
+            let (pw, ph) = prop_dims(p.scale);
+            (p.data.x + pw / 2, p.data.y + ph / 2)
+        })
+    }
+
+    pub fn sync_starter_theme(&mut self, kind: PropKind) {
+        for p in &mut self.props {
+            if p.is_starter {
+                p.data.kind = kind;
+                p.data.stage = if kind.is_stackable() { 2 } else { 1 };
+                p.data.pulse = 0.6;
+                p.dirty = true;
+            }
+        }
+    }
+
+    pub fn spawn_starter(&mut self, kind: PropKind) {
+        if !self.props.is_empty() {
+            return;
+        }
+        let mon = primary_monitor();
+        let scale = mon.dpi_scale();
+        let (pw, ph) = prop_dims(scale);
+        let foot = prop_foot_pad(scale);
+        let x = mon.work.0 + ((mon.work.2 as f32 * 0.22).round() as i32).min((mon.work.2 - pw - 40).max(20));
+        let y = mon.work.1 + mon.work.3 - ph + foot - 2;
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut win = LayeredWindow::new("DesktopCatSeasonProp", self.always_on_top, false, true);
+        win.set_cursor(CursorShape::Hand);
+        win.show();
+        let mut data = PropData::new(id, kind, x, y);
+        if kind.is_stackable() {
+            data.stage = 2;
+        }
+        self.props.push(PropInstance {
+            data,
+            win,
+            pm: None,
+            scale,
+            is_starter: true,
+            dragging: false,
+            drag_offset: (0, 0),
+            moved_in_drag: false,
+            hidden_for_fullscreen: false,
+            dirty: true,
+        });
     }
 
     pub fn set_topmost(&mut self, topmost: bool) {
@@ -198,11 +281,15 @@ impl PropManager {
             self.props.remove(0);
         }
         let mon = primary_monitor();
+        let scale = mon.dpi_scale();
+        let (pw, ph) = prop_dims(scale);
+        let foot = prop_foot_pad(scale);
         let mut rng = rand::thread_rng();
-        let x = rng.gen_range(
-            (mon.work.0 + 80)..(mon.work.0 + mon.work.2 - PROP_W - 80).max(mon.work.0 + 90),
-        );
-        let y = mon.work.1 + mon.work.3 - PROP_H - 2;
+        let pad = (80.0 * scale).round() as i32;
+        let x_lo = mon.work.0 + pad;
+        let x_hi = (mon.work.0 + mon.work.2 - pw - pad).max(x_lo + 10);
+        let x = rng.gen_range(x_lo..x_hi);
+        let y = mon.work.1 + mon.work.3 - ph + foot - 2;
         let id = self.next_id;
         self.next_id += 1;
         let mut win = LayeredWindow::new("DesktopCatSeasonProp", self.always_on_top, false, true);
@@ -211,6 +298,9 @@ impl PropManager {
         self.props.push(PropInstance {
             data: PropData::new(id, kind, x, y),
             win,
+            pm: None,
+            scale,
+            is_starter: false,
             dragging: false,
             drag_offset: (0, 0),
             moved_in_drag: false,
@@ -259,9 +349,15 @@ impl PropManager {
                         let ny = gy - p.drag_offset.1;
                         if (nx - p.data.x).abs() > 3 || (ny - p.data.y).abs() > 3 {
                             p.moved_in_drag = true;
+                            p.is_starter = false;
                         }
                         p.data.x = nx;
                         p.data.y = ny;
+                        let (pw, ph) = prop_dims(p.scale);
+                        let mon_scale = monitor_for_point(nx + pw / 2, ny + ph / 2).dpi_scale();
+                        if (mon_scale - p.scale).abs() > 0.02 {
+                            p.scale = mon_scale;
+                        }
                         p.dirty = true;
                         if p.data.kind.is_stackable() && p.data.stage < 3 {
                             moved_kind = Some(p.data.kind);
@@ -287,12 +383,19 @@ impl PropManager {
                     was_moved = p.moved_in_drag;
                     p.win.set_capture(false);
                     p.win.set_cursor(CursorShape::Hand);
-                    if let Some(snapped_y) = snap_prop_to_ledges(p.data.x, p.data.y, ledges) {
+                    if let Some(snapped_y) = snap_prop_to_ledges_scaled(p.data.x, p.data.y, p.scale, ledges) {
                         p.data.y = snapped_y;
                     } else {
-                        let mon = monitor_for_point(p.data.x + PROP_W / 2, p.data.y + PROP_H / 2);
-                        let floor_y = mon.work.1 + mon.work.3 - PROP_H - 2;
-                        if (p.data.y - floor_y).abs() < 34 {
+                        let (pw, ph) = prop_dims(p.scale);
+                        let mon = monitor_for_point(p.data.x + pw / 2, p.data.y + ph / 2);
+                        p.scale = mon.dpi_scale();
+                        let (_, ph2) = prop_dims(p.scale);
+                        let foot2 = prop_foot_pad(p.scale);
+                        let floor_y = mon.work.1 + mon.work.3 - ph2 + foot2 - 2;
+                        let floor_snap = (38.0 * p.scale).round() as i32;
+                        if (p.data.y - floor_y).abs() < floor_snap {
+                            p.data.y = floor_y;
+                        } else if (p.data.y + ph2 - foot2) > mon.work.1 + mon.work.3 {
                             p.data.y = floor_y;
                         }
                     }
@@ -306,13 +409,15 @@ impl PropManager {
                 if was_moved {
                     // Check 3-stage stacking merge onto another prop
                     let dragged_data = self.props[idx].data.clone();
-                    if let Some(target_idx) = self
-                        .props
-                        .iter()
-                        .position(|other| other.data.can_merge_stage(&dragged_data))
-                    {
+                    let dragged_scale = self.props[idx].scale;
+                    if let Some(target_idx) = self.props.iter().position(|other| {
+                        other
+                            .data
+                            .can_merge_stage_scaled(&dragged_data, dragged_scale.max(other.scale))
+                    }) {
                         let completed = self.props[target_idx].data.advance_merge();
                         self.props[target_idx].data.pulse = 1.0;
+                        self.props[target_idx].is_starter = false;
                         self.props[target_idx].dirty = true;
                         let target_kind = self.props[target_idx].data.kind;
                         self.props.remove(idx);
@@ -354,9 +459,20 @@ impl PropManager {
         // Immediate per-monitor fullscreen hiding (never throttled by render interval)
         let monitors = all_monitors();
         for p in &mut self.props {
-            let cx = p.data.x + PROP_W / 2;
-            let cy = p.data.y + PROP_H / 2;
-            let on_fullscreen = monitor_index_for_point(cx, cy, &monitors)
+            let (pw, ph) = prop_dims(p.scale);
+            let cx = p.data.x + pw / 2;
+            let cy = p.data.y + ph / 2;
+            let mon_idx = monitor_index_for_point(cx, cy, &monitors);
+            if let Some(idx) = mon_idx {
+                if let Some(m) = monitors.get(idx) {
+                    let s = m.dpi_scale();
+                    if (s - p.scale).abs() > 0.02 {
+                        p.scale = s;
+                        p.dirty = true;
+                    }
+                }
+            }
+            let on_fullscreen = mon_idx
                 .map(|m_idx| fullscreen_monitors.contains(&m_idx))
                 .unwrap_or(false);
             if on_fullscreen {
@@ -389,7 +505,7 @@ impl PropManager {
             .props
             .iter()
             .find(|p| p.dragging && p.data.kind.is_stackable() && p.data.stage < 3)
-            .map(|p| p.data.clone());
+            .map(|p| (p.data.clone(), p.scale));
 
         let phase = self.anim_phase;
         for p in &mut self.props {
@@ -400,13 +516,13 @@ impl PropManager {
                 p.data.pulse = (p.data.pulse - dt * 1.4).max(0.0);
                 p.dirty = true;
             }
-            let merge_hint = if let Some(ref dragged) = dragged_prop {
+            let merge_hint = if let Some((ref dragged, dragged_scale)) = dragged_prop {
                 if dragged.id != p.data.id
                     && dragged.kind == p.data.kind
                     && p.data.kind.is_stackable()
                     && p.data.stage < 3
                 {
-                    if p.data.can_merge_stage(dragged) {
+                    if p.data.can_merge_stage_scaled(dragged, dragged_scale.max(p.scale)) {
                         1.0
                     } else {
                         0.55
@@ -423,23 +539,44 @@ impl PropManager {
             // Gently animate ambient props
             if matches!(
                 p.data.kind,
-                PropKind::JackOLanternTotem | PropKind::PumpkinLantern | PropKind::StarWishJar
+                PropKind::JackOLanternTotem
+                    | PropKind::PumpkinLantern
+                    | PropKind::StarWishJar
+                    | PropKind::FireworkLauncher
             ) {
                 p.dirty = true;
             }
             if p.dirty {
                 p.dirty = false;
-                render_prop(&mut p.win, &p.data, merge_hint, phase);
+                render_prop(&mut p.win, &mut p.pm, p.scale, &p.data, merge_hint, phase);
             }
         }
     }
 }
 
-fn render_prop(win: &mut LayeredWindow, d: &PropData, merge_hint: f32, anim_phase: f32) {
-    let Some(mut pm) = Pixmap::new(PROP_W as u32, PROP_H as u32) else {
+fn render_prop(
+    win: &mut LayeredWindow,
+    pm_cache: &mut Option<Pixmap>,
+    scale: f32,
+    d: &PropData,
+    merge_hint: f32,
+    anim_phase: f32,
+) {
+    let s = scale.clamp(0.75, 2.5);
+    let (pw, ph) = prop_dims(s);
+    let need_alloc = pm_cache
+        .as_ref()
+        .map(|p| p.width() != pw as u32 || p.height() != ph as u32)
+        .unwrap_or(true);
+    if need_alloc {
+        *pm_cache = Pixmap::new(pw as u32, ph as u32);
+    }
+    let Some(pm) = pm_cache.as_mut() else {
         return;
     };
-    let mut c = Canvas::new(&mut pm);
+    pm.data_mut().fill(0);
+    let mut c = Canvas::new(pm);
+    c.scale(s, s);
     let cx = PROP_W as f32 * 0.5;
     let floor_y = PROP_H as f32 - PROP_FOOT_PAD as f32;
 
@@ -513,7 +650,7 @@ fn render_prop(win: &mut LayeredWindow, d: &PropData, merge_hint: f32, anim_phas
         PropKind::JackOLanternTotem => {
             draw_jackolantern_totem(&mut c, cx, floor_y, d.stage, anim_phase)
         }
-        PropKind::FireworkLauncher => draw_firework_launcher(&mut c, cx, floor_y),
+        PropKind::FireworkLauncher => draw_firework_launcher(&mut c, cx, floor_y, anim_phase),
         PropKind::StarWishJar => draw_star_wish_jar(&mut c, cx, floor_y, d.pulse, anim_phase),
     }
 
@@ -545,7 +682,7 @@ fn render_prop(win: &mut LayeredWindow, d: &PropData, merge_hint: f32, anim_phas
         );
     }
 
-    win.present(&pm, d.x, d.y, 1.0);
+    win.present(pm, d.x, d.y, 1.0);
 }
 
 fn draw_snowball(c: &mut Canvas, cx: f32, cy: f32, r: f32) {
@@ -708,6 +845,15 @@ fn draw_sakura_bonsai(c: &mut Canvas, cx: f32, floor_y: f32, stage: u8) {
         Some(&Brush::Solid(Color::from_rgba8(92, 116, 146, 255))),
         Some(Pen::round(Color::from_rgba8(48, 62, 82, 220), 1.0)),
     );
+    // Mossy spring soil rim
+    c.draw_ellipse_center(
+        cx,
+        floor_y - 20.5,
+        20.0,
+        3.6,
+        Some(&Brush::Solid(Color::from_rgba8(102, 168, 76, 255))),
+        None,
+    );
     if stage >= 1 {
         let trunk = Pen::round(
             Color::from_rgba8(102, 70, 56, 255),
@@ -788,6 +934,25 @@ fn draw_sandcastle(c: &mut Canvas, cx: f32, floor_y: f32, stage: u8) {
         5.0,
         Some(&Brush::Solid(Color::from_rgba8(122, 86, 46, 230))),
         None,
+    );
+    // Tiny coral starfish & pink seashell beside the castle
+    let sf_x = cx - 22.0;
+    let sf_y = floor_y - 3.5;
+    c.draw_ellipse_center(
+        sf_x,
+        sf_y,
+        4.2,
+        2.8,
+        Some(&Brush::Solid(Color::from_rgba8(248, 114, 96, 255))),
+        None,
+    );
+    c.draw_ellipse_center(
+        cx + 21.0,
+        floor_y - 3.2,
+        4.0,
+        3.0,
+        Some(&Brush::Solid(Color::from_rgba8(255, 198, 214, 255))),
+        Some(Pen::round(Color::from_rgba8(216, 136, 162, 200), 0.8)),
     );
     if stage >= 2 {
         c.draw_rounded_rect(
@@ -950,34 +1115,67 @@ fn draw_jackolantern_totem(c: &mut Canvas, cx: f32, floor_y: f32, stage: u8, ani
     }
 }
 
-fn draw_firework_launcher(c: &mut Canvas, cx: f32, floor_y: f32) {
-    // Wooden crate + angled rockets
+fn draw_firework_launcher(c: &mut Canvas, cx: f32, floor_y: f32, anim_phase: f32) {
+    // Wooden crate with golden corner trim + angled rockets + fizzing sparks
     c.draw_rounded_rect(
-        RectF::new(cx - 20.0, floor_y - 26.0, 40.0, 24.0),
-        3.0,
-        3.0,
-        Some(&Brush::Solid(Color::from_rgba8(142, 92, 54, 255))),
-        Some(Pen::round(Color::from_rgba8(86, 52, 28, 255), 1.4)),
+        RectF::new(cx - 21.0, floor_y - 26.0, 42.0, 24.0),
+        3.5,
+        3.5,
+        Some(&Brush::Linear {
+            x0: cx - 21.0,
+            y0: floor_y - 26.0,
+            x1: cx + 21.0,
+            y1: floor_y,
+            stops: vec![
+                (0.0, Color::from_rgba8(164, 108, 64, 255)),
+                (1.0, Color::from_rgba8(116, 72, 38, 255)),
+            ],
+        }),
+        Some(Pen::round(Color::from_rgba8(82, 48, 24, 255), 1.4)),
     );
-    for (dx, col) in [
-        (-8.0, Color::from_rgba8(236, 72, 138, 255)),
-        (0.0, Color::from_rgba8(255, 206, 68, 255)),
-        (8.0, Color::from_rgba8(96, 198, 255, 255)),
-    ] {
+    // Gold crate band
+    c.draw_rect(
+        RectF::new(cx - 20.0, floor_y - 16.0, 40.0, 4.0),
+        Some(&Brush::Solid(Color::from_rgba8(248, 206, 84, 235))),
+        None,
+    );
+    for (idx, (dx, col)) in [
+        (-9.0, Color::from_rgba8(244, 78, 148, 255)),
+        (0.0, Color::from_rgba8(255, 212, 72, 255)),
+        (9.0, Color::from_rgba8(92, 206, 255, 255)),
+    ]
+    .iter()
+    .enumerate()
+    {
         c.draw_rect(
-            RectF::new(cx + dx - 3.0, floor_y - 54.0, 6.0, 28.0),
-            Some(&Brush::Solid(col)),
-            None,
+            RectF::new(cx + dx - 3.2, floor_y - 55.0, 6.4, 29.0),
+            Some(&Brush::Solid(*col)),
+            Some(Pen::round(Color::from_rgba8(54, 42, 62, 160), 0.7)),
+        );
+        // Festive white diagonal stripe
+        c.draw_line(
+            cx + dx - 2.6,
+            floor_y - 44.0,
+            cx + dx + 2.6,
+            floor_y - 38.0,
+            Pen::round(Color::from_rgba8(255, 250, 236, 220), 1.6),
         );
         c.draw_polygon(
             &[
-                (cx + dx - 5.0, floor_y - 54.0),
-                (cx + dx, floor_y - 64.0),
-                (cx + dx + 5.0, floor_y - 54.0),
+                (cx + dx - 5.2, floor_y - 55.0),
+                (cx + dx, floor_y - 66.0),
+                (cx + dx + 5.2, floor_y - 55.0),
             ],
-            Some(&Brush::Solid(Color::from_rgba8(255, 246, 210, 255))),
-            None,
+            Some(&Brush::Solid(Color::from_rgba8(255, 244, 206, 255))),
+            Some(Pen::round(Color::from_rgba8(216, 168, 62, 200), 0.7)),
         );
+        // Sparkling tip shimmer
+        let sp = 0.4 + 0.6 * (anim_phase * 4.5 + idx as f32 * 2.1).sin().abs();
+        let tip_x = cx + dx;
+        let tip_y = floor_y - 68.0;
+        let spark_col = Color::from_rgba8(255, 236, 130, (sp * 235.0) as u8);
+        c.draw_line(tip_x - 3.5 * sp, tip_y, tip_x + 3.5 * sp, tip_y, Pen::round(spark_col, 1.2));
+        c.draw_line(tip_x, tip_y - 3.5 * sp, tip_x, tip_y + 3.5 * sp, Pen::round(spark_col, 1.2));
     }
 }
 
@@ -1014,16 +1212,49 @@ fn draw_star_wish_jar(c: &mut Canvas, cx: f32, floor_y: f32, pulse: f32, anim_ph
         Some(&Brush::Solid(Color::from_rgba8(178, 128, 84, 255))),
         None,
     );
-    // Glowing stars inside jar with gentle twinkle
-    let twinkle = 0.5 + 0.5 * (anim_phase * 2.0).sin();
-    let glow_a = (195.0 + twinkle * 35.0 + pulse * 45.0).min(255.0) as u8;
-    let star_col = Brush::Solid(Color::from_rgba8(255, 234, 132, glow_a));
-    for &(sx, sy, sr) in &[
-        (cx - 6.0, floor_y - 16.0, 4.5),
-        (cx + 6.0, floor_y - 24.0, 4.0),
-        (cx - 2.0, floor_y - 34.0, 3.6),
-    ] {
-        c.draw_ellipse_center(sx, sy, sr, sr, Some(&star_col), None);
+    // Glowing 4-point stars inside jar with gentle twinkle
+    for (idx, &(sx, sy, sr)) in [
+        (cx - 6.0, floor_y - 16.0, 5.2),
+        (cx + 6.5, floor_y - 25.0, 4.6),
+        (cx - 1.5, floor_y - 35.0, 4.2),
+        (cx + 3.0, floor_y - 13.0, 3.0),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let tw = 0.55 + 0.45 * (anim_phase * 2.4 + idx as f32 * 1.4).sin();
+        let ga = (175.0 + tw * 55.0 + pulse * 45.0).min(255.0) as u8;
+        c.draw_ellipse_center(
+            sx,
+            sy,
+            sr * 1.7,
+            sr * 1.7,
+            Some(&Brush::Radial {
+                cx: sx,
+                cy: sy,
+                r: sr * 1.7,
+                stops: vec![
+                    (0.0, Color::from_rgba8(255, 240, 148, (ga as f32 * 0.6) as u8)),
+                    (1.0, Color::from_rgba8(255, 224, 100, 0)),
+                ],
+            }),
+            None,
+        );
+        let pts = [
+            (sx, sy - sr),
+            (sx + sr * 0.28, sy - sr * 0.28),
+            (sx + sr, sy),
+            (sx + sr * 0.28, sy + sr * 0.28),
+            (sx, sy + sr),
+            (sx - sr * 0.28, sy + sr * 0.28),
+            (sx - sr, sy),
+            (sx - sr * 0.28, sy - sr * 0.28),
+        ];
+        c.draw_polygon(
+            &pts,
+            Some(&Brush::Solid(Color::from_rgba8(255, 244, 162, ga))),
+            None,
+        );
     }
 }
 

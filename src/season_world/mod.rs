@@ -1,3 +1,4 @@
+pub mod desktop_theme;
 pub mod overlay;
 pub mod props;
 pub mod surfaces;
@@ -22,6 +23,8 @@ pub struct SeasonWorldConfig {
     pub string_lights: bool,
     pub patrol_clearer: bool,
     pub interactive_props: bool,
+    pub desktop_wallpaper: bool,
+    pub windows_colors: bool,
 }
 
 impl SeasonWorldConfig {
@@ -45,6 +48,8 @@ impl SeasonWorldConfig {
             string_lights: get_bool("window_lights", true),
             patrol_clearer: get_bool("patrol_events", true),
             interactive_props: get_bool("interactive_props", true),
+            desktop_wallpaper: get_bool("desktop_wallpaper", true),
+            windows_colors: get_bool("windows_colors", true),
         }
     }
 }
@@ -238,6 +243,7 @@ pub struct SeasonWorldEngine {
     pub surfaces: SurfaceTracker,
     pub overlay: OverlayRenderer,
     pub props: PropManager,
+    starter_spawned: bool,
 }
 
 impl SeasonWorldEngine {
@@ -246,7 +252,7 @@ impl SeasonWorldEngine {
         let theme_setting = SeasonTheme::from_str(&cfg.theme);
         let active_theme = theme_setting.resolve_now();
         let intensity = Intensity::from_str(&cfg.intensity);
-        Self {
+        let mut engine = Self {
             mode,
             theme_setting,
             active_theme,
@@ -263,7 +269,13 @@ impl SeasonWorldEngine {
             surfaces: SurfaceTracker::new(),
             overlay: OverlayRenderer::new(always_on_top),
             props: PropManager::new(always_on_top),
+            starter_spawned: false,
+        };
+        if engine.mode.shows_world() && engine.props_enabled {
+            engine.props.spawn_starter(engine.active_theme.prop_kind());
+            engine.starter_spawned = true;
         }
+        engine
     }
 
     pub fn apply_config(&mut self, cfg: &SeasonWorldConfig, always_on_top: bool) {
@@ -274,9 +286,13 @@ impl SeasonWorldEngine {
             self.active_theme = new_active;
             self.surfaces.clear_all_heights();
             self.overlay.reset_particles();
+            self.props.sync_starter_theme(new_active.prop_kind());
         }
         self.intensity = Intensity::from_str(&cfg.intensity);
         self.particles_enabled = cfg.particles;
+        if !self.particles_enabled {
+            self.overlay.clear_ambient_particles();
+        }
         self.ledges_enabled = cfg.window_ledges;
         self.lights_enabled = cfg.string_lights;
         self.patrol_enabled = cfg.patrol_clearer;
@@ -289,6 +305,12 @@ impl SeasonWorldEngine {
             self.props.hide_all();
         } else if !self.props_enabled {
             self.props.hide_all();
+        } else {
+            if !self.starter_spawned && self.props.is_empty() {
+                self.props.spawn_starter(self.active_theme.prop_kind());
+                self.starter_spawned = true;
+            }
+            self.props.show_all();
         }
     }
 

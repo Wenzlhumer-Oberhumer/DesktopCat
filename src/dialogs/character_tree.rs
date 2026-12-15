@@ -1,6 +1,10 @@
 use eframe::egui::{self, RichText};
 
-use crate::accessories::{is_accessory_allowed, ACCESSORY_NAMES};
+use crate::accessories::{
+    is_accessory_allowed, ACCESSORY_NAMES, BACK_SLOT_PRIORITY, BODY_SLOT_PRIORITY,
+    EYES_SLOT_PRIORITY, HEAD_SLOT_PRIORITY, HELD_SLOT_PRIORITY, NECK_SLOT_PRIORITY,
+    TAIL_SLOT_PRIORITY,
+};
 use crate::achievements::{get_achievement_status, ACHIEVEMENTS};
 use crate::config::Config;
 use crate::dialogs::{
@@ -12,10 +16,22 @@ use crate::memory_store::MemoryStore;
 use crate::pet_care::{get_character_unlock_req, is_character_unlocked};
 use crate::sprites::CHARACTERS;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WardrobeTab {
+    All,
+    Head,
+    Eyes,
+    Neck,
+    Body,
+    Back,
+    Held,
+}
+
 pub struct CharacterTreeState {
     pub selected_char: String,
     pub worn: Vec<String>,
     pub bed_visible: bool,
+    pub wardrobe_tab: WardrobeTab,
 }
 
 impl CharacterTreeState {
@@ -36,11 +52,65 @@ impl CharacterTreeState {
             selected_char,
             worn,
             bed_visible,
+            wardrobe_tab: WardrobeTab::All,
         }
     }
 }
 
 fn accessory_label(acc: &str) -> String {
+    let en = is_en();
+    let localized = match acc {
+        // Head
+        "chef_hat" => Some(if en { "👨‍🍳 Chef Hat" } else { "👨‍🍳 Kochmütze" }),
+        "pirate_hat" => Some(if en { "🏴‍☠️ Pirate Hat" } else { "🏴‍☠️ Piratenhut" }),
+        "witch_hat" => Some(if en { "🧙‍♀️ Witch Hat" } else { "🧙‍♀️ Hexenhut" }),
+        "gamer_headset" => Some(if en { "🎮 RGB Headset" } else { "🎮 Gamer-Headset" }),
+        "halo" => Some(if en { "😇 Golden Halo" } else { "😇 Heiligenschein" }),
+        "party_hat" => Some(if en { "🥳 Party Hat" } else { "🥳 Partyhut" }),
+        "nightcap" => Some(if en { "🌙 Nightcap" } else { "🌙 Schlafmütze" }),
+        "earmuffs" => Some(if en { "❄️ Earmuffs" } else { "❄️ Ohrenschützer" }),
+        "pumpkin_hat" => Some(if en { "🎃 Pumpkin Hat" } else { "🎃 Kürbishut" }),
+        "santa_hat" => Some(if en { "🎅 Santa Hat" } else { "🎅 Nikolausmütze" }),
+        "beanie" => Some(if en { "🧶 Beanie" } else { "🧶 Strickmütze" }),
+        "crown" => Some(if en { "👑 Crown" } else { "👑 Krone" }),
+        "flower_crown" => Some(if en { "🌸 Flower Crown" } else { "🌸 Blumenkranz" }),
+        "headphones" => Some(if en { "🎧 Headphones" } else { "🎧 Kopfhörer" }),
+        "strawberry_hat" => Some(if en { "🍓 Strawberry Hat" } else { "🍓 Erdbeermütze" }),
+        "wizard_hat" => Some(if en { "🧙 Wizard Hat" } else { "🧙 Zauberhut" }),
+        // Eyes
+        "hacker_glasses" => Some(if en { "💚 Hacker Glasses" } else { "💚 Hacker-Brille" }),
+        "sunglasses" => Some(if en { "🕶️ Sunglasses" } else { "🕶️ Sonnenbrille" }),
+        "heart_glasses" => Some(if en { "💖 Heart Glasses" } else { "💖 Herzbrille" }),
+        "new_year" => Some(if en { "🎆 New Year Glasses" } else { "🎆 Silvester-Brille" }),
+        // Neck
+        "flower_lei" => Some(if en { "🌺 Flower Lei" } else { "🌺 Blumenkette" }),
+        "scarf" => Some(if en { "🧣 Red Scarf" } else { "🧣 Roter Schal" }),
+        "cozy_scarf" => Some(if en { "🧣 Cozy Scarf" } else { "🧣 Kuschelschal" }),
+        "bow" => Some(if en { "🎀 Neck Bow" } else { "🎀 Schleife" }),
+        "bandana" => Some(if en { "🧣 Bandana" } else { "🧣 Bandana" }),
+        "bell_collar" => Some(if en { "🔔 Bell Collar" } else { "🔔 Glöckchen" }),
+        // Body
+        "hoodie" => Some(if en { "🧥 Pastel Hoodie" } else { "🧥 Kuschel-Hoodie" }),
+        "raincoat" => Some(if en { "🌧️ Raincoat" } else { "🌧️ Regenmantel" }),
+        "knitted_cardigan" => Some(if en { "🧶 Cardigan" } else { "🧶 Strickjacke" }),
+        // Back & Aura
+        "cape" => Some(if en { "🦸 Royal Cape" } else { "🦸 Helden-Umhang" }),
+        "angel_wings" => Some(if en { "🪽 Angel Wings" } else { "🪽 Engelsflügel" }),
+        "bat_wings" => Some(if en { "🦇 Bat Wings" } else { "🦇 Fledermausflügel" }),
+        "mini_backpack" => Some(if en { "🎒 Mini Backpack" } else { "🎒 Mini-Rucksack" }),
+        "cloud" => Some(if en { "☁️ Floating Cloud" } else { "☁️ Schwebewolke" }),
+        "tail_bow" => Some(if en { "🎀 Tail Bow" } else { "🎀 Schwanzschleife" }),
+        // Held
+        "boba_tea" => Some(if en { "🧋 Boba Tea" } else { "🧋 Bubble Tea" }),
+        "lantern" => Some(if en { "🏮 Golden Lantern" } else { "🏮 Goldene Laterne" }),
+        "umbrella" => Some(if en { "☂️ Umbrella" } else { "☂️ Regenschirm" }),
+        "fan" => Some(if en { "🪭 Paper Fan" } else { "🪭 Fächer" }),
+        "teacup" => Some(if en { "🍵 Teacup" } else { "🍵 Teetasse" }),
+        _ => None,
+    };
+    if let Some(lbl) = localized {
+        return lbl.to_string();
+    }
     let key = format!("acc.{acc}");
     let tr = i18n::tr(&key);
     if tr != key {
@@ -49,6 +119,58 @@ fn accessory_label(acc: &str) -> String {
         acc.replace('_', " ")
     }
 }
+
+fn accessory_in_tab(acc: &str, tab: WardrobeTab) -> bool {
+    match tab {
+        WardrobeTab::All => true,
+        WardrobeTab::Head => HEAD_SLOT_PRIORITY.contains(&acc),
+        WardrobeTab::Eyes => EYES_SLOT_PRIORITY.contains(&acc),
+        WardrobeTab::Neck => NECK_SLOT_PRIORITY.contains(&acc),
+        WardrobeTab::Body => BODY_SLOT_PRIORITY.contains(&acc),
+        WardrobeTab::Back => {
+            BACK_SLOT_PRIORITY.contains(&acc) || TAIL_SLOT_PRIORITY.contains(&acc) || acc == "cloud"
+        }
+        WardrobeTab::Held => HELD_SLOT_PRIORITY.contains(&acc),
+    }
+}
+
+fn slot_group_for(acc: &str) -> Option<&'static [&'static str]> {
+    for group in [
+        HEAD_SLOT_PRIORITY,
+        EYES_SLOT_PRIORITY,
+        NECK_SLOT_PRIORITY,
+        BODY_SLOT_PRIORITY,
+        BACK_SLOT_PRIORITY,
+        HELD_SLOT_PRIORITY,
+        TAIL_SLOT_PRIORITY,
+    ] {
+        if group.contains(&acc) {
+            return Some(group);
+        }
+    }
+    None
+}
+
+const OUTFIT_PRESETS: &[(&str, &str, &[&str])] = &[
+    ("🎮 Gamer", "🎮 Gamer", &["gamer_headset", "hacker_glasses", "hoodie"]),
+    ("🧙 Magier", "🧙 Mage", &["witch_hat", "cape", "lantern"]),
+    (
+        "❄ Winter-Kuschel",
+        "❄ Winter Cozy",
+        &["beanie", "cozy_scarf", "knitted_cardigan", "teacup"],
+    ),
+    (
+        "🏖 Sommer-Vibes",
+        "🏖 Summer Vibes",
+        &["sunglasses", "flower_lei", "fan"],
+    ),
+    (
+        "🧋 Cozy Café",
+        "🧋 Cozy Café",
+        &["headphones", "hoodie", "boba_tea"],
+    ),
+    ("😇 Engel", "😇 Angel", &["halo", "angel_wings", "cloud"]),
+];
 
 pub fn ui(
     ui: &mut egui::Ui,
@@ -119,11 +241,24 @@ pub fn ui(
                     });
 
                     section_card(ui, |ui| {
-                        ui.label(
-                            RichText::new(bi("🎀 Accessoires", "🎀 Accessories"))
-                                .strong()
-                                .color(COL_TEXT),
-                        );
+                        let allowed_total = ACCESSORY_NAMES
+                            .iter()
+                            .filter(|&&a| is_accessory_allowed(&state.selected_char, a))
+                            .count();
+                        let hdr = if is_en() {
+                            format!(
+                                "🎀 Wardrobe ({} worn • {} available)",
+                                state.worn.len(),
+                                allowed_total
+                            )
+                        } else {
+                            format!(
+                                "🎀 Garderobe ({} an • {} verfügbar)",
+                                state.worn.len(),
+                                allowed_total
+                            )
+                        };
+                        ui.label(RichText::new(hdr).strong().color(COL_TEXT));
                         if cfg.get_bool("fun.weather_outfits", true) {
                             ui.label(
                                 RichText::new(bi(
@@ -134,10 +269,31 @@ pub fn ui(
                                 .size(11.5),
                             );
                         }
-                        ui.add_space(4.0);
+                        ui.add_space(6.0);
+
+                        // 1-Click Outfit Presets
+                        ui.label(
+                            RichText::new(bi("✨ 1-Klick Outfits:", "✨ 1-Click Outfits:"))
+                                .size(12.0)
+                                .color(COL_MUTED),
+                        );
+                        ui.add_space(2.0);
                         ui.horizontal_wrapped(|ui| {
+                            for &(de, en, items) in OUTFIT_PRESETS {
+                                if ui.small_button(bi(de, en)).clicked() {
+                                    state.worn = items
+                                        .iter()
+                                        .copied()
+                                        .filter(|a| is_accessory_allowed(&state.selected_char, a))
+                                        .map(|s| s.to_string())
+                                        .collect();
+                                    cfg.set_str("fun.worn", &state.worn.join(","));
+                                    cfg.save();
+                                    actions.push(DialogAction::ConfigChanged);
+                                }
+                            }
                             if ui
-                                .small_button(bi("✖ Alle ausziehen", "✖ Unequip all"))
+                                .small_button(bi("✖ Alle aus", "✖ Clear"))
                                 .clicked()
                             {
                                 state.worn.clear();
@@ -145,21 +301,61 @@ pub fn ui(
                                 cfg.save();
                                 actions.push(DialogAction::ConfigChanged);
                             }
+                        });
+
+                        ui.add_space(6.0);
+                        ui.separator();
+                        ui.add_space(4.0);
+
+                        // Categorized Wardrobe Tabs
+                        ui.horizontal_wrapped(|ui| {
+                            for &(tab, de, en) in &[
+                                (WardrobeTab::All, "Alle", "All"),
+                                (WardrobeTab::Head, "🎩 Kopf", "🎩 Head"),
+                                (WardrobeTab::Eyes, "🕶 Augen", "🕶 Eyes"),
+                                (WardrobeTab::Neck, "🧣 Hals", "🧣 Neck"),
+                                (WardrobeTab::Body, "🧥 Kleidung", "🧥 Body"),
+                                (WardrobeTab::Back, "🪽 Rücken", "🪽 Back"),
+                                (WardrobeTab::Held, "🧋 Gehalten", "🧋 Held"),
+                            ] {
+                                ui.selectable_value(&mut state.wardrobe_tab, tab, bi(de, en));
+                            }
+                        });
+                        ui.add_space(6.0);
+
+                        ui.horizontal_wrapped(|ui| {
+                            let mut any_shown = false;
                             for &acc in ACCESSORY_NAMES {
-                                if !is_accessory_allowed(&state.selected_char, acc) {
+                                if !is_accessory_allowed(&state.selected_char, acc)
+                                    || !accessory_in_tab(acc, state.wardrobe_tab)
+                                {
                                     continue;
                                 }
+                                any_shown = true;
                                 let has = state.worn.iter().any(|w| w == acc);
                                 if ui.selectable_label(has, accessory_label(acc)).clicked() {
                                     if has {
                                         state.worn.retain(|w| w != acc);
                                     } else {
+                                        if let Some(group) = slot_group_for(acc) {
+                                            state.worn.retain(|w| !group.contains(&w.as_str()));
+                                        }
                                         state.worn.push(acc.to_string());
                                     }
                                     cfg.set_str("fun.worn", &state.worn.join(","));
                                     cfg.save();
                                     actions.push(DialogAction::ConfigChanged);
                                 }
+                            }
+                            if !any_shown {
+                                ui.label(
+                                    RichText::new(bi(
+                                        "Keine kompatiblen Accessoires in dieser Kategorie für diesen Gefährten.",
+                                        "No compatible accessories in this category for this companion.",
+                                    ))
+                                    .color(COL_MUTED)
+                                    .size(11.5),
+                                );
                             }
                         });
                     });

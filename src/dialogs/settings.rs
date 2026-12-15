@@ -261,7 +261,7 @@ fn general_tab(
                 });
                 ui.end_row();
                 ui.label(bi("Größe:", "Scale:"));
-                ui.add(egui::Slider::new(&mut st.scale, 0.5..=2.5).step_by(0.05));
+                ui.add(egui::Slider::new(&mut st.scale, 0.5..=3.0).step_by(0.05));
                 ui.end_row();
                 ui.label(bi("Deckkraft:", "Opacity:"));
                 ui.add(egui::Slider::new(&mut st.opacity, 0.3..=1.0).step_by(0.05));
@@ -308,6 +308,21 @@ fn general_tab(
                 "🌦 Auto weather & seasonal outfits",
             ),
         );
+        let mut falling_particles = cfg.get_bool("season_world.particles", true);
+        if ui
+            .checkbox(
+                &mut falling_particles,
+                bi(
+                    "❄ Fallende Animationen (Schnee / Laub / Blüten / Funken)",
+                    "❄ Falling Animations (Snow / Leaves / Petals / Sparks)",
+                ),
+            )
+            .changed()
+        {
+            cfg.set_bool("season_world.particles", falling_particles);
+            cfg.save();
+            actions.push(DialogAction::SeasonChanged);
+        }
         ui.checkbox(
             &mut st.curious,
             bi(
@@ -325,6 +340,79 @@ fn general_tab(
             &mut st.autostart,
             bi("Mit Windows automatisch starten", "Start automatically with Windows"),
         );
+    });
+
+    section_card(ui, |ui| {
+        ui.label(
+            RichText::new(bi(
+                "🔒 Datenschutz & Lokales Gedächtnis",
+                "🔒 Privacy & Local Memory",
+            ))
+            .strong()
+            .color(COL_TEXT),
+        );
+        ui.label(
+            RichText::new(bi(
+                "Alle Daten bleiben 100 % lokal auf deinem PC (%APPDATA%\\Mochi\\mochi.db). Ohne deine Zustimmung werden keine Chats oder persönlichen Infos gespeichert.",
+                "All data stays 100% local on your PC (%APPDATA%\\Mochi\\mochi.db). Without your consent, no chats or personal facts are saved.",
+            ))
+            .color(COL_MUTED)
+            .size(12.0),
+        );
+        ui.add_space(4.0);
+        let mut consent = cfg.get_bool("privacy.consent_given", false);
+        let mut save_chats = cfg.get_bool("privacy.save_chats", true);
+        let mut remember = cfg.get_bool("privacy.remember", true);
+        let mut use_history = cfg.get_bool("privacy.use_history", true);
+        let mut p_changed = false;
+        p_changed |= ui
+            .checkbox(
+                &mut consent,
+                bi(
+                    "✅ Ja, Chats & Kontext lokal auf meinem PC speichern (Opt-In)",
+                    "✅ Yes, save chats & context locally on my PC (Opt-In)",
+                ),
+            )
+            .changed();
+        ui.add_enabled_ui(consent, |ui| {
+            ui.indent("privacy_sub_opts", |ui| {
+                p_changed |= ui
+                    .checkbox(
+                        &mut save_chats,
+                        bi(
+                            "💬 Chat-Verlauf lokal speichern",
+                            "💬 Save chat history locally",
+                        ),
+                    )
+                    .changed();
+                p_changed |= ui
+                    .checkbox(
+                        &mut remember,
+                        bi(
+                            "🧠 Wichtige Fakten über mich merken",
+                            "🧠 Remember key facts about me",
+                        ),
+                    )
+                    .changed();
+                p_changed |= ui
+                    .checkbox(
+                        &mut use_history,
+                        bi(
+                            "🔁 Gespeicherten Kontext beim nächsten Start laden",
+                            "🔁 Load saved context on next startup",
+                        ),
+                    )
+                    .changed();
+            });
+        });
+        if p_changed {
+            cfg.set_bool("privacy.consent_given", consent);
+            cfg.set_bool("privacy.save_chats", save_chats);
+            cfg.set_bool("privacy.remember", remember);
+            cfg.set_bool("privacy.use_history", use_history);
+            cfg.save();
+            actions.push(DialogAction::ConfigChanged);
+        }
     });
 
     section_card(ui, |ui| {

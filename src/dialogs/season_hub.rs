@@ -166,6 +166,9 @@ pub fn ui(
             });
 
             let mut intensity = cfg.get_str("season_world.intensity", "normal");
+            let mut particles = cfg.get_bool("season_world.particles", true);
+            let mut wallpaper = cfg.get_bool("season_world.desktop_wallpaper", true);
+            let mut win_colors = cfg.get_bool("season_world.windows_colors", true);
             let mut lights = cfg.get_bool("season_world.window_lights", true);
             let mut pileup = cfg.get_bool("season_world.snow_pileup", true);
             let mut patrol = cfg.get_bool("season_world.patrol_events", true);
@@ -197,6 +200,15 @@ pub fn ui(
                 });
                 ui.add_space(4.0);
                 let mut changed = false;
+                changed |= ui
+                    .checkbox(
+                        &mut particles,
+                        bi(
+                            "❄ Fallende Animationen (Schnee / Laub / Blüten / Funken)",
+                            "❄ Falling Animations (Snow / Leaves / Petals / Sparks)",
+                        ),
+                    )
+                    .changed();
                 changed |= ui
                     .checkbox(
                         &mut lights,
@@ -234,11 +246,61 @@ pub fn ui(
                     )
                     .changed();
                 if changed {
+                    cfg.set_bool("season_world.particles", particles);
                     cfg.set_bool("season_world.window_lights", lights);
                     cfg.set_bool("season_world.snow_pileup", pileup);
                     cfg.set_bool("season_world.patrol_events", patrol);
                     cfg.set_bool("season_world.interactive_props", props);
                     cfg.save();
+                    actions.push(DialogAction::SeasonChanged);
+                }
+            });
+
+            section_card(ui, |ui| {
+                ui.label(
+                    RichText::new(bi("Desktop-Theme (Windows)", "Desktop Theme (Windows)"))
+                        .strong()
+                        .color(COL_TEXT),
+                );
+                ui.add_space(4.0);
+                let mut tchanged = false;
+                tchanged |= ui
+                    .checkbox(
+                        &mut wallpaper,
+                        bi(
+                            "🖼 Saisonales Desktop-Hintergrundbild setzen",
+                            "🖼 Apply seasonal desktop wallpaper",
+                        ),
+                    )
+                    .changed();
+                tchanged |= ui
+                    .checkbox(
+                        &mut win_colors,
+                        bi(
+                            "🎨 Windows-Akzentfarbe an Jahreszeit anpassen",
+                            "🎨 Tint Windows accent color to the season",
+                        ),
+                    )
+                    .changed();
+                if tchanged {
+                    cfg.set_bool("season_world.desktop_wallpaper", wallpaper);
+                    cfg.set_bool("season_world.windows_colors", win_colors);
+                    cfg.save();
+                    actions.push(DialogAction::SeasonChanged);
+                }
+                if ui
+                    .button(bi(
+                        "↩ Original-Desktop wiederherstellen",
+                        "↩ Restore original desktop",
+                    ))
+                    .clicked()
+                {
+                    cfg.set_bool("season_world.desktop_wallpaper", false);
+                    cfg.set_bool("season_world.windows_colors", false);
+                    cfg.save();
+                    std::thread::spawn(|| {
+                        let _ = crate::season_world::desktop_theme::restore_original_theme();
+                    });
                     actions.push(DialogAction::SeasonChanged);
                 }
             });

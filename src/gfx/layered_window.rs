@@ -9,6 +9,15 @@ pub struct MonitorRect {
     pub is_primary: bool,
 }
 
+impl MonitorRect {
+    /// Resolution-based DPI scale factor so overlays, props, and the cat scale
+    /// comfortably on 1440p and 4K displays (1080p -> 1.0, 1440p -> 1.24, 4K -> 1.72).
+    pub fn dpi_scale(&self) -> f32 {
+        let h_scale = (self.full.3 as f32 / 1080.0).clamp(1.0, 2.2);
+        1.0 + (h_scale - 1.0) * 0.72
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum WinEventKind {
     MouseMove { x: i32, y: i32, gx: i32, gy: i32, left_down: bool },
@@ -54,10 +63,10 @@ pub fn drain_events() -> Vec<WinEvent> {
 
 /// Pure helper checking whether `win_rect` `(wx, wy, ww, wh)` covers a monitor's
 /// `mon_full` `(mx, my, mw, mh)` as a fullscreen / borderless-fullscreen window.
-/// Requires all four edges to lie within a 4px borderless margin tolerance of
-/// (or extend beyond) the monitor bounds AND the intersection area to cover
-/// at least 96% of the monitor area. Normal maximized windows leaving room for
-/// the taskbar fail the edge tolerance check and return `false`.
+/// A window is ONLY fullscreen on `mon_full` if ALL FOUR edges reach or extend
+/// past `mon_full` within a 4px borderless margin tolerance.
+/// Normal maximized windows (even on 4K where a 60px taskbar leaves 97.2% area)
+/// fail the edge check and return `false`.
 pub fn rect_covers_monitor(
     win_rect: (i32, i32, i32, i32),
     mon_full: (i32, i32, i32, i32),
@@ -73,25 +82,51 @@ pub fn rect_covers_monitor(
     let m_right = mx.saturating_add(mw);
     let m_bottom = my.saturating_add(mh);
 
-    if wx > mx.saturating_add(TOL)
-        || wy > my.saturating_add(TOL)
-        || w_right < m_right.saturating_sub(TOL)
-        || w_bottom < m_bottom.saturating_sub(TOL)
-    {
+    wx <= mx.saturating_add(TOL)
+        && wy <= my.saturating_add(TOL)
+        && w_right >= m_right.saturating_sub(TOL)
+        && w_bottom >= m_bottom.saturating_sub(TOL)
+}
+
+/// Stricter fullscreen check that also considers the monitor's work area
+/// `mon_work` `(kx, ky, kw, kh)` so maximized windows respecting even a thin or
+/// auto-hidden taskbar are never misclassified as fullscreen.
+pub fn rect_covers_monitor_with_work(
+    win_rect: (i32, i32, i32, i32),
+    mon_full: (i32, i32, i32, i32),
+    mon_work: (i32, i32, i32, i32),
+) -> bool {
+    if !rect_covers_monitor(win_rect, mon_full) {
         return false;
     }
+    let (wx, wy, ww, wh) = win_rect;
+    let (mx, my, mw, mh) = mon_full;
+    let (kx, ky, kw, kh) = mon_work;
+    if kw <= 0 || kh <= 0 || mon_work == mon_full {
+        return true;
+    }
+    let w_right = wx.saturating_add(ww);
+    let w_bottom = wy.saturating_add(wh);
+    let m_right = mx.saturating_add(mw);
+    let m_bottom = my.saturating_add(mh);
+    let k_right = kx.saturating_add(kw);
+    let k_bottom = ky.saturating_add(kh);
 
-    let ix0 = wx.max(mx);
-    let iy0 = wy.max(my);
-    let ix1 = w_right.min(m_right);
-    let iy1 = w_bottom.min(m_bottom);
-    if ix1 <= ix0 || iy1 <= iy0 {
+    // If a taskbar reserves space on an edge and the window stops at or inside
+    // that work-area edge, it is a maximized desktop window, not fullscreen.
+    if k_bottom < m_bottom && w_bottom <= k_bottom {
         return false;
     }
-
-    let inter_area = (ix1 as i64 - ix0 as i64) * (iy1 as i64 - iy0 as i64);
-    let mon_area = (mw as i64) * (mh as i64);
-    inter_area * 100 >= mon_area * 96
+    if ky > my && wy >= ky {
+        return false;
+    }
+    if kx > mx && wx >= kx {
+        return false;
+    }
+    if k_right < m_right && w_right <= k_right {
+        return false;
+    }
+    true
 }
 
 #[cfg(target_os = "windows")]
@@ -99,7 +134,7 @@ mod imp {
     use super::*;
     use std::ffi::c_void;
     use std::sync::Once;
-    use windows::core::PCWSTR;
+    use windows::core::{PCSTR, PCWSTR};
     use windows::Win32::Foundation::{
         BOOL, COLORREF, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
     };
@@ -116,7 +151,7 @@ mod imp {
     use windows::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
     };
-    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -125,7 +160,7 @@ mod imp {
     };
     const WM_MOUSELEAVE: u32 = 0x02A3;
     use windows::Win32::UI::Shell::{
-        SHQueryUserNotificationState, ShellExecuteW, QUNS_BUSY, QUNS_PRESENTATION_MODE,
+        SHQueryUserNotificationState, ShellExecuteW, QUNS_PRESENTATION_MODE,
         QUNS_RUNNING_D3D_FULL_SCREEN,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -146,6 +181,36 @@ mod imp {
 
     const CLASS_NAME: &str = "DesktopCatLayeredWindowClass";
     static REG_ONCE: Once = Once::new();
+
+    /// Enables Per-Monitor DPI Awareness V2 dynamically via `user32.dll` so
+    /// multi-monitor coordinates (including negative left-monitor coords and
+    /// mixed 1080p + 4K setups) use real physical pixels without virtualization.
+    pub fn enable_dpi_awareness() {
+        unsafe {
+            let user32 = to_wide("user32.dll");
+            if let Ok(hmod) = GetModuleHandleW(PCWSTR(user32.as_ptr())) {
+                if let Some(proc) = GetProcAddress(
+                    hmod,
+                    PCSTR(b"SetProcessDpiAwarenessContext\0".as_ptr()),
+                ) {
+                    type SetDpiCtxFn = unsafe extern "system" fn(isize) -> BOOL;
+                    let func: SetDpiCtxFn = std::mem::transmute(proc);
+                    // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4), fallback PER_MONITOR_AWARE (-3)
+                    if !func(-4isize).as_bool() {
+                        let _ = func(-3isize);
+                    }
+                    return;
+                }
+                if let Some(proc) =
+                    GetProcAddress(hmod, PCSTR(b"SetProcessDPIAware\0".as_ptr()))
+                {
+                    type SetDpiAwareFn = unsafe extern "system" fn() -> BOOL;
+                    let func: SetDpiAwareFn = std::mem::transmute(proc);
+                    let _ = func();
+                }
+            }
+        }
+    }
 
     fn to_wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -741,7 +806,9 @@ mod imp {
             }
 
             for (idx, mon) in ctx.monitors.iter().enumerate() {
-                if !ctx.found.contains(&idx) && rect_covers_monitor(win_rect, mon.full) {
+                if !ctx.found.contains(&idx)
+                    && rect_covers_monitor_with_work(win_rect, mon.full, mon.work)
+                {
                     ctx.found.push(idx);
                 }
             }
@@ -759,12 +826,10 @@ mod imp {
         unsafe {
             let _ = EnumWindows(Some(enum_fs_proc), LPARAM(&mut ctx as *mut _ as isize));
 
-            // Also check Windows shell fullscreen / D3D exclusive / presentation state
+            // Also check Windows shell fullscreen / D3D exclusive / presentation state.
+            // Intentionally ignore QUNS_BUSY which fires transiently on normal desktop videos/dialogs.
             if let Ok(state) = SHQueryUserNotificationState() {
-                if state == QUNS_BUSY
-                    || state == QUNS_RUNNING_D3D_FULL_SCREEN
-                    || state == QUNS_PRESENTATION_MODE
-                {
+                if state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE {
                     let fg = GetForegroundWindow();
                     let mut matched_fg = false;
                     if !fg.0.is_null()
@@ -1004,3 +1069,70 @@ mod imp {
 
 #[cfg(target_os = "windows")]
 pub use imp::*;
+
+#[cfg(not(target_os = "windows"))]
+pub fn enable_dpi_awareness() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn monitor_dpi_scale_matches_1080p_1440p_and_4k() {
+        let m1080 = MonitorRect {
+            full: (0, 0, 1920, 1080),
+            work: (0, 0, 1920, 1040),
+            is_primary: true,
+        };
+        let m1440 = MonitorRect {
+            full: (1920, 0, 2560, 1440),
+            work: (1920, 0, 2560, 1392),
+            is_primary: false,
+        };
+        let m4k = MonitorRect {
+            full: (1920, 0, 3840, 2160),
+            work: (1920, 0, 3840, 2100),
+            is_primary: false,
+        };
+        assert!((m1080.dpi_scale() - 1.0).abs() < 1e-4);
+        assert!((m1440.dpi_scale() - 1.24).abs() < 1e-3);
+        assert!((m4k.dpi_scale() - 1.72).abs() < 1e-3);
+    }
+
+    #[test]
+    fn maximized_4k_browser_is_never_flagged_fullscreen() {
+        let full_4k = (1920, 0, 3840, 2160);
+        let work_4k = (1920, 0, 3840, 2100);
+        // 3840x2100 is 97.2% of 4K area, must NOT trigger fullscreen
+        assert!(!rect_covers_monitor((1920, 0, 3840, 2100), full_4k));
+        assert!(!rect_covers_monitor_with_work(
+            (1920, 0, 3840, 2100),
+            full_4k,
+            work_4k
+        ));
+        // Maximized with -8px DWM frame overhang still stops above taskbar at y=2100
+        assert!(!rect_covers_monitor_with_work(
+            (1912, -8, 3856, 2108),
+            full_4k,
+            work_4k
+        ));
+        // Maximized with a 2px auto-hide taskbar at bottom
+        assert!(!rect_covers_monitor_with_work(
+            (1920, 0, 3840, 2158),
+            full_4k,
+            (1920, 0, 3840, 2158)
+        ));
+        // True fullscreen on 4K (exact and 3px borderless inset)
+        assert!(rect_covers_monitor_with_work(full_4k, full_4k, work_4k));
+        assert!(rect_covers_monitor_with_work(
+            (1923, 3, 3834, 2154),
+            full_4k,
+            work_4k
+        ));
+        // Negative-coordinate left monitor fullscreen
+        let left_full = (-1920, 0, 1920, 1080);
+        let left_work = (-1920, 0, 1920, 1040);
+        assert!(rect_covers_monitor_with_work(left_full, left_full, left_work));
+        assert!(!rect_covers_monitor_with_work(left_work, left_full, left_work));
+    }
+}

@@ -727,8 +727,522 @@ fn draw_acc_wizard_hat(c: &mut Canvas<'_>, _pose: &Pose, a: &Anchors) {
     c.draw_rect(RectF::new(hx - 13.0, hy - 4.0, 26.0, 3.0), Some(&star_fill), None);
 }
 
+fn hsv_color(h: f32, s: f32, v: f32, alpha: u8) -> Color {
+    let h6 = (h.rem_euclid(1.0)) * 6.0;
+    let i = h6.floor() as i32;
+    let f = h6 - i as f32;
+    let p = v * (1.0 - s);
+    let q = v * (1.0 - s * f);
+    let t = v * (1.0 - s * (1.0 - f));
+    let (r, g, b) = match i % 6 {
+        0 => (v, t, p),
+        1 => (q, v, p),
+        2 => (p, v, t),
+        3 => (p, q, v),
+        4 => (t, p, v),
+        _ => (v, p, q),
+    };
+    rgba((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8, alpha)
+}
+
+fn draw_acc_chef_hat(c: &mut Canvas<'_>, _pose: &Pose, a: &Anchors) {
+    let (hx, hy) = a.head_top;
+    c.save();
+    let op = pen(hex("#AEB9C8"), 1.9);
+    let white = Brush::Solid(hex("#FFFFFF"));
+    let shade = Brush::Solid(hex("#EDF1F7"));
+    let puffs = [
+        (-12.0f32, -22.0f32, 9.5f32),
+        (12.0, -22.0, 9.5),
+        (0.0, -29.0, 11.0),
+        (-16.0, -13.0, 8.0),
+        (16.0, -13.0, 8.0),
+    ];
+    // outlines first, fills second -> clean silhouette without inner seams
+    for (dx, dy, r) in puffs {
+        c.draw_ellipse_center(hx + dx, hy + dy, r, r * 0.95, None, Some(op));
+    }
+    let body = RectF::new(hx - 15.0, hy - 16.0, 30.0, 18.0);
+    c.draw_rounded_rect(body, 3.0, 3.0, None, Some(op));
+    for (dx, dy, r) in puffs {
+        c.draw_ellipse_center(hx + dx, hy + dy, r, r * 0.95, Some(&white), None);
+    }
+    c.draw_rounded_rect(body, 3.0, 3.0, Some(&white), None);
+    let pl = pen(hex("#D3DAE5"), 1.3);
+    for ox in [-9.0f32, -3.0, 3.0, 9.0] {
+        c.draw_line(hx + ox, hy - 14.0, hx + ox * 1.12, hy - 2.0, pl);
+    }
+    c.draw_arc_qt(RectF::new(hx - 11.0, hy - 33.0, 10.0, 8.0), 40 * 16, 110 * 16, pen(hex("#E5EAF2"), 1.3));
+    c.draw_rounded_rect(RectF::new(hx - 17.0, hy - 5.0, 34.0, 9.0), 3.5, 3.5, Some(&shade), Some(op));
+    c.draw_line(hx - 13.0, hy - 1.0, hx + 13.0, hy - 1.0, pen(hex("#C5CEDB"), 1.1));
+    c.restore();
+}
+
+fn draw_acc_pirate_hat(c: &mut Canvas<'_>, _pose: &Pose, a: &Anchors) {
+    let (hx, hy) = a.head_top;
+    c.save();
+    let mut hat = CurvePath::from_point(hx - 27.0, hy + 3.0);
+    hat.quad_to(hx - 27.0, hy - 12.0, hx - 13.0, hy - 16.0);
+    hat.quad_to(hx, hy - 27.0, hx + 13.0, hy - 16.0);
+    hat.quad_to(hx + 27.0, hy - 12.0, hx + 27.0, hy + 3.0);
+    hat.quad_to(hx, hy + 9.0, hx - 27.0, hy + 3.0);
+    hat.close();
+    let grad = Brush::Linear {
+        x0: hx,
+        y0: hy - 26.0,
+        x1: hx,
+        y1: hy + 8.0,
+        stops: vec![(0.0, hex("#3A3F4E")), (1.0, hex("#171A22"))],
+    };
+    c.draw_path(&hat, Some(&grad), Some(pen(hex("#0A0B0F"), 2.2)));
+    // gold trim along the upper edge
+    let mut trim = CurvePath::from_point(hx - 27.0, hy + 3.0);
+    trim.quad_to(hx - 27.0, hy - 12.0, hx - 13.0, hy - 16.0);
+    trim.quad_to(hx, hy - 27.0, hx + 13.0, hy - 16.0);
+    trim.quad_to(hx + 27.0, hy - 12.0, hx + 27.0, hy + 3.0);
+    c.draw_path(&trim, None, Some(pen(hex("#F2B632"), 2.1)));
+    // fold crease + underside shadow
+    c.draw_arc_qt(RectF::new(hx - 20.0, hy - 6.0, 40.0, 12.0), 190 * 16, 160 * 16, pen(hex("#0A0B0F"), 1.4));
+    // skull emblem
+    c.draw_ellipse_center(hx, hy - 11.5, 4.3, 3.9, Some(&Brush::Solid(hex("#F4F1E8"))), Some(pen(hex("#8C8576"), 0.9)));
+    c.draw_rect(RectF::new(hx - 2.2, hy - 9.0, 4.4, 3.0), Some(&Brush::Solid(hex("#F4F1E8"))), None);
+    let dark = Brush::Solid(hex("#15161C"));
+    c.draw_ellipse_center(hx - 1.7, hy - 11.6, 1.1, 1.3, Some(&dark), None);
+    c.draw_ellipse_center(hx + 1.7, hy - 11.6, 1.1, 1.3, Some(&dark), None);
+    let bone = pen(hex("#F4F1E8"), 1.4);
+    c.draw_line(hx - 6.0, hy - 6.0, hx + 6.0, hy - 3.2, bone);
+    c.draw_line(hx + 6.0, hy - 6.0, hx - 6.0, hy - 3.2, bone);
+    // brass button at the left fold
+    c.draw_ellipse_center(hx - 20.0, hy - 6.5, 2.0, 2.0, Some(&Brush::Solid(hex("#FFD24D"))), Some(pen(hex("#9A6E00"), 0.9)));
+    c.restore();
+}
+
+fn draw_acc_witch_hat(c: &mut Canvas<'_>, _pose: &Pose, a: &Anchors) {
+    let (hx, hy) = a.head_top;
+    c.save();
+    let mut cone = CurvePath::from_point(hx - 13.0, hy + 1.0);
+    cone.cubic_to(hx - 10.0, hy - 14.0, hx - 4.0, hy - 24.0, hx + 6.0, hy - 32.0);
+    cone.quad_to(hx + 14.0, hy - 37.0, hx + 20.0, hy - 30.0);
+    cone.quad_to(hx + 12.0, hy - 31.0, hx + 10.0, hy - 22.0);
+    cone.cubic_to(hx + 12.0, hy - 14.0, hx + 13.0, hy - 6.0, hx + 14.0, hy + 1.0);
+    cone.close();
+    let op = pen(hex("#1E0F3D"), 2.2);
+    let grad = Brush::Linear {
+        x0: hx - 12.0,
+        y0: hy,
+        x1: hx + 14.0,
+        y1: hy - 30.0,
+        stops: vec![(0.0, hex("#3A1F6B")), (1.0, hex("#6A41B0"))],
+    };
+    c.draw_path(&cone, Some(&grad), Some(op));
+    // brim
+    c.draw_ellipse(RectF::new(hx - 24.0, hy - 4.0, 48.0, 10.0), Some(&Brush::Solid(hex("#2C1760"))), Some(op));
+    // band
+    c.draw_polygon(
+        &[(hx - 13.5, hy - 0.5), (hx + 13.5, hy - 0.5), (hx + 12.5, hy - 7.0), (hx - 12.0, hy - 7.0)],
+        Some(&Brush::Solid(hex("#1B0E38"))),
+        Some(pen(hex("#0F0722"), 1.2)),
+    );
+    // gold buckle
+    c.draw_rounded_rect(RectF::new(hx - 4.5, hy - 7.6, 9.0, 8.0), 1.6, 1.6, None, Some(pen(hex("#FFD24D"), 2.0)));
+    c.draw_rect(RectF::new(hx - 1.2, hy - 5.6, 2.4, 4.0), Some(&Brush::Solid(hex("#FFD24D"))), None);
+    // stars
+    let sf = Brush::Solid(hex("#FFE066"));
+    let sp = pen(hex("#B58900"), 0.8);
+    c.draw_path(&star_path(hx - 2.0, hy - 15.0, 3.2), Some(&sf), Some(sp));
+    c.draw_path(&star_path(hx + 6.5, hy - 24.0, 2.2), Some(&sf), Some(sp));
+    c.draw_ellipse_center(hx - 6.0, hy - 9.5, 1.0, 1.0, Some(&sf), None);
+    c.restore();
+}
+
+fn draw_acc_gamer_headset(c: &mut Canvas<'_>, pose: &Pose, a: &Anchors) {
+    let (ex, ey) = a.eyes;
+    let top = a.head_top.1;
+    let spread = a.muff_dx.unwrap_or(a.eye_dx + 9.0);
+    let cy = a.muff_y.unwrap_or(ey - 2.0);
+    let t = pose.t;
+    let hue = (t * 0.30) % 1.0;
+    let dark = hex("#20232F");
+
+    let mut band = CurvePath::from_point(ex - spread, cy - 2.0);
+    band.cubic_to(ex - spread - 2.0, top - 9.0, ex + spread + 2.0, top - 9.0, ex + spread, cy - 2.0);
+    c.draw_path(&band, None, Some(pen(dark, 5.4)));
+    c.draw_path(&band, None, Some(pen(hsv_color(hue, 0.85, 1.0, 255), 2.0)));
+
+    // neon cat ears riding the band
+    for (i, (frac, side)) in [(0.22f32, -1.0f32), (0.78, 1.0)].iter().enumerate() {
+        let (px, py) = band.point_at_percent(*frac);
+        let neon = hsv_color(hue + 0.18 * i as f32 + 0.15, 0.9, 1.0, 255);
+        c.draw_polygon(
+            &[(px - 7.0, py + 2.5), (px + 7.0, py + 2.5), (px + side * 3.5, py - 13.0)],
+            Some(&Brush::Solid(dark)),
+            Some(pen(neon, 1.9)),
+        );
+        c.draw_polygon(
+            &[(px - 3.5, py + 1.5), (px + 3.5, py + 1.5), (px + side * 2.0, py - 6.5)],
+            Some(&Brush::Solid(hsv_color(hue + 0.5, 0.55, 1.0, 190))),
+            None,
+        );
+    }
+
+    for (i, side) in [-1.0f32, 1.0].iter().enumerate() {
+        let neon = hsv_color(hue + 0.33 * i as f32, 0.9, 1.0, 255);
+        let cx = ex + side * spread;
+        // soft glow
+        c.draw_ellipse_center(
+            cx,
+            cy - 0.5,
+            12.0,
+            14.0,
+            Some(&Brush::Radial {
+                cx,
+                cy: cy - 0.5,
+                r: 14.0,
+                stops: vec![(0.0, hsv_color(hue + 0.33 * i as f32, 0.9, 1.0, 110)), (1.0, hsv_color(hue, 0.9, 1.0, 0))],
+            }),
+            None,
+        );
+        let r = RectF::new(cx - 5.8, cy - 9.5, 11.6, 18.0);
+        c.draw_rounded_rect(r, 5.0, 5.0, Some(&Brush::Solid(dark)), Some(pen(neon, 1.8)));
+        c.draw_ellipse_center(cx, cy - 0.5, 2.6, 4.6, Some(&Brush::Solid(neon)), None);
+        c.draw_ellipse_center(cx - 0.8, cy - 2.0, 0.9, 1.4, Some(&Brush::Solid(rgba(255, 255, 255, 200))), None);
+    }
+    // boom mic on the left cup
+    let mx = ex - spread;
+    let mut boom = CurvePath::from_point(mx - 1.0, cy + 8.0);
+    boom.quad_to(mx + 1.0, cy + 19.0, mx + 11.0, cy + 18.0);
+    c.draw_path(&boom, None, Some(pen(dark, 2.6)));
+    c.draw_ellipse_center(mx + 12.0, cy + 18.0, 3.0, 2.4, Some(&Brush::Solid(hsv_color(hue + 0.5, 0.9, 1.0, 255))), Some(pen(dark, 1.0)));
+}
+
+fn draw_acc_halo(c: &mut Canvas<'_>, pose: &Pose, a: &Anchors) {
+    let (hx, hy) = a.head_top;
+    let t = pose.t;
+    let cy = hy - 12.0 + (t * 2.2).sin() * 1.6;
+    c.save();
+    c.draw_ellipse_center(
+        hx,
+        cy,
+        24.0,
+        11.0,
+        Some(&Brush::Radial {
+            cx: hx,
+            cy,
+            r: 24.0,
+            stops: vec![(0.0, rgba(255, 231, 122, 120)), (1.0, rgba(255, 231, 122, 0))],
+        }),
+        None,
+    );
+    c.draw_ellipse_center(hx, cy, 15.0, 5.2, None, Some(pen(hex("#C98A00"), 5.2)));
+    c.draw_ellipse_center(hx, cy, 15.0, 5.2, None, Some(pen(hex("#FFD84A"), 3.4)));
+    c.draw_arc_qt(RectF::new(hx - 14.0, cy - 4.6, 28.0, 9.2), 15 * 16, 150 * 16, pen(hex("#FFF7C2"), 1.3));
+    for i in 0..2 {
+        let ph = ((t * 0.9 + i as f32 * 0.5) % 1.0 * PI).sin().max(0.0);
+        let sx = hx + if i == 0 { -17.0 } else { 17.0 };
+        c.draw_path(
+            &star_path(sx, cy - 6.0 - i as f32 * 2.0, 3.0 * ph),
+            Some(&Brush::Solid(hex("#FFF4A3"))),
+            None,
+        );
+    }
+    c.restore();
+}
+
+fn draw_acc_flower_lei(c: &mut Canvas<'_>, pose: &Pose, a: &Anchors) {
+    let (nx, ny) = a.neck;
+    let w = a.neck_w + 3.0;
+    let sway = (pose.t * 2.0).sin() * 0.8;
+    let mut band = CurvePath::from_point(nx - w, ny - 6.0);
+    band.quad_to(nx + sway, ny + 18.0, nx + w, ny - 6.0);
+    c.draw_path(&band, None, Some(pen(hex("#2E7D45"), 3.8)));
+    c.draw_path(&band, None, Some(pen(hex("#4FB86A"), 1.8)));
+    let cols = ["#FF6B8B", "#FFD93D", "#FF9F43", "#FFFFFF", "#B79CFF", "#FF6B8B", "#FFD93D", "#FF9F43", "#FFFFFF"];
+    let op = pen(hex("#8A3B5C"), 0.8);
+    for (i, col_hex) in cols.iter().enumerate() {
+        let frac = 0.05 + i as f32 * (0.90 / (cols.len() - 1) as f32);
+        let (px, py) = band.point_at_percent(frac);
+        let big = i == cols.len() / 2;
+        let pr = if big { 3.6 } else { 2.7 };
+        let fill = Brush::Solid(hex(col_hex));
+        for k in 0..5 {
+            let ang = k as f32 * 2.0 * PI / 5.0 - PI / 2.0 + i as f32 * 0.4;
+            c.draw_ellipse_center(px + ang.cos() * pr, py + ang.sin() * pr, pr * 0.85, pr * 0.85, Some(&fill), Some(op));
+        }
+        c.draw_ellipse_center(px, py, pr * 0.55, pr * 0.55, Some(&Brush::Solid(hex(if i % 2 == 0 { "#FFB020" } else { "#E67E22" }))), None);
+    }
+}
+
+fn draw_acc_hoodie(c: &mut Canvas<'_>, _pose: &Pose, a: &Anchors) {
+    let (x, y) = a.neck;
+    let hem = (y + 34.0).min(FLOOR - 4.0);
+    let op = pen(hex("#7C67AD"), 1.9);
+    // hood bunched behind the neck
+    c.draw_ellipse(RectF::new(x - 24.0, y - 4.0, 48.0, 15.0), Some(&Brush::Solid(hex("#A38FCF"))), Some(op));
+    let mut coat = CurvePath::from_point(x - 20.0, y - 2.0);
+    coat.line_to(x - 30.0, y + 14.0);
+    coat.line_to(x - 22.0, y + 20.0);
+    coat.line_to(x - 22.0, hem);
+    coat.quad_to(x, hem + 5.0, x + 22.0, hem);
+    coat.line_to(x + 22.0, y + 20.0);
+    coat.line_to(x + 30.0, y + 14.0);
+    coat.line_to(x + 20.0, y - 2.0);
+    coat.quad_to(x, y + 10.0, x - 20.0, y - 2.0);
+    coat.close();
+    let grad = Brush::Linear {
+        x0: x,
+        y0: y,
+        x1: x,
+        y1: hem,
+        stops: vec![(0.0, hex("#D8C8F2")), (1.0, hex("#BBA6E6"))],
+    };
+    c.draw_path(&coat, Some(&grad), Some(op));
+    // hood rim around neckline
+    let mut rim = CurvePath::from_point(x - 20.0, y - 2.0);
+    rim.quad_to(x, y + 10.0, x + 20.0, y - 2.0);
+    c.draw_path(&rim, None, Some(pen(hex("#9C86CC"), 3.4)));
+    // drawstrings
+    let sp = pen(hex("#FFFFFF"), 1.7);
+    c.draw_line(x - 6.0, y + 6.0, x - 7.0, y + 20.0, sp);
+    c.draw_line(x + 6.0, y + 6.0, x + 7.0, y + 20.0, sp);
+    for sx in [-7.0f32, 7.0] {
+        c.draw_ellipse_center(sx + x, y + 21.0, 1.6, 2.0, Some(&Brush::Solid(hex("#FFFFFF"))), Some(pen(hex("#9C86CC"), 0.8)));
+    }
+    // kangaroo pocket
+    c.draw_polygon(
+        &[(x - 14.0, y + 24.0), (x + 14.0, y + 24.0), (x + 17.0, hem - 6.0), (x - 17.0, hem - 6.0)],
+        Some(&Brush::Solid(hex("#C9B7EE"))),
+        Some(pen(hex("#9C86CC"), 1.4)),
+    );
+    c.draw_line(x - 12.0, y + 25.5, x - 15.0, hem - 8.0, pen(hex("#9C86CC"), 0.8));
+    // ribbed hem
+    c.draw_line(x - 20.0, hem - 2.0, x + 20.0, hem - 2.0, pen(hex("#A38FCF"), 3.0));
+}
+
+fn draw_acc_raincoat(c: &mut Canvas<'_>, pose: &Pose, a: &Anchors) {
+    let (x, y) = a.neck;
+    let hem = (y + 31.0).min(FLOOR - 3.0);
+    let sway = (pose.t * 2.4).sin() * 1.0;
+    let op = pen(hex("#B8860B"), 1.9);
+    let mut coat = CurvePath::from_point(x - 17.0, y - 3.0);
+    coat.quad_to(x - 29.0, y + 10.0, x - 35.0 - sway, hem);
+    coat.quad_to(x, hem + 6.0, x + 35.0 + sway, hem);
+    coat.quad_to(x + 29.0, y + 10.0, x + 17.0, y - 3.0);
+    coat.quad_to(x, y + 9.0, x - 17.0, y - 3.0);
+    coat.close();
+    let grad = Brush::Linear {
+        x0: x - 30.0,
+        y0: y,
+        x1: x + 30.0,
+        y1: hem,
+        stops: vec![(0.0, hex("#FFE35C")), (1.0, hex("#F5B800"))],
+    };
+    c.draw_path(&coat, Some(&grad), Some(op));
+    // hood ring around the neck
+    let mut hood = CurvePath::from_point(x - 17.0, y - 3.0);
+    hood.quad_to(x, y + 9.0, x + 17.0, y - 3.0);
+    c.draw_path(&hood, None, Some(pen(hex("#D79A00"), 4.2)));
+    c.draw_path(&hood, None, Some(pen(hex("#FFD93D"), 2.2)));
+    // folds
+    let fp = pen(hex("#E0A200"), 1.2);
+    c.draw_line(x - 10.0, y + 10.0, x - 18.0, hem - 2.0, fp);
+    c.draw_line(x + 10.0, y + 10.0, x + 18.0, hem - 2.0, fp);
+    // reflective hem stripe
+    c.draw_line(x - 30.0 - sway * 0.8, hem - 5.0, x + 30.0 + sway * 0.8, hem - 5.0, pen(hex("#FFF6C4"), 2.2));
+    // buttons
+    for by in [y + 12.0, y + 21.0] {
+        c.draw_ellipse_center(x, by, 1.9, 1.9, Some(&Brush::Solid(hex("#E74C3C"))), Some(pen(hex("#8E1E14"), 0.8)));
+    }
+    // shiny highlight
+    c.draw_line(x - 22.0, y + 8.0, x - 27.0, y + 18.0, pen(rgba(255, 255, 255, 150), 1.6));
+}
+
+fn draw_acc_cape_back(c: &mut Canvas<'_>, pose: &Pose, a: &Anchors) {
+    let (nx, ny) = a.neck;
+    let t = pose.t;
+    let w1 = (t * 3.0).sin() * 2.6;
+    let w2 = (t * 3.0 + 1.6).sin() * 2.2;
+    let hem = FLOOR - 3.0;
+    let mut cape = CurvePath::from_point(nx - 13.0, ny - 5.0);
+    cape.cubic_to(nx - 30.0, ny + 4.0, nx - 41.0, hem - 20.0, nx - 38.0 + w1, hem);
+    cape.quad_to(nx - 19.0, hem + 6.0 - w2, nx, hem + 2.0);
+    cape.quad_to(nx + 19.0, hem + 6.0 + w2, nx + 38.0 + w1, hem);
+    cape.cubic_to(nx + 41.0, hem - 20.0, nx + 30.0, ny + 4.0, nx + 13.0, ny - 5.0);
+    cape.quad_to(nx, ny + 3.0, nx - 13.0, ny - 5.0);
+    cape.close();
+    let grad = Brush::Linear {
+        x0: nx,
+        y0: ny - 4.0,
+        x1: nx,
+        y1: hem + 4.0,
+        stops: vec![(0.0, hex("#E0314B")), (1.0, hex("#8A1128"))],
+    };
+    c.draw_path(&cape, Some(&grad), Some(pen(hex("#5C0A1B"), 2.0)));
+    // inner folds
+    let fp = pen(rgba(90, 8, 24, 150), 1.4);
+    c.draw_line(nx - 14.0, ny + 12.0, nx - 24.0 + w1 * 0.4, hem - 3.0, fp);
+    c.draw_line(nx + 14.0, ny + 12.0, nx + 24.0 + w1 * 0.4, hem - 3.0, fp);
+    // golden hem trim
+    let mut trim = CurvePath::from_point(nx - 38.0 + w1, hem - 1.0);
+    trim.quad_to(nx - 19.0, hem + 5.0 - w2, nx, hem + 1.0);
+    trim.quad_to(nx + 19.0, hem + 5.0 + w2, nx + 38.0 + w1, hem - 1.0);
+    c.draw_path(&trim, None, Some(pen(hex("#F5C542"), 2.6)));
+    // gold collar clasp peeking from behind the neck
+    c.draw_ellipse_center(nx - 14.0, ny - 3.0, 2.8, 2.8, Some(&Brush::Solid(hex("#FFD24D"))), Some(pen(hex("#9A6E00"), 0.9)));
+    c.draw_ellipse_center(nx + 14.0, ny - 3.0, 2.8, 2.8, Some(&Brush::Solid(hex("#FFD24D"))), Some(pen(hex("#9A6E00"), 0.9)));
+}
+
+fn draw_acc_angel_wings(c: &mut Canvas<'_>, pose: &Pose, a: &Anchors) {
+    let (nx, ny_base) = a.neck;
+    let ny = ny_base + a.wing_dy;
+    let spread = a.wing_dx;
+    let flap = (pose.t * 2.6).sin() * 5.0;
+    let outer = pen(hex("#BFD0E8"), 1.2);
+    let white = Brush::Solid(hex("#FFFFFF"));
+    let cream = Brush::Solid(hex("#F6F9FF"));
+    for s in [-1.0f32, 1.0] {
+        c.save();
+        c.translate(nx + s * spread, ny);
+        // soft heavenly glow
+        c.draw_ellipse_center(
+            s * 20.0,
+            -20.0,
+            32.0,
+            32.0,
+            Some(&Brush::Radial {
+                cx: s * 20.0,
+                cy: -20.0,
+                r: 32.0,
+                stops: vec![(0.0, rgba(255, 244, 190, 120)), (1.0, rgba(255, 244, 190, 0))],
+            }),
+            None,
+        );
+        c.rotate_deg(s * flap);
+        // long primaries then shorter coverts layered on top
+        for (ang, len) in [(78.0f32, 26.0f32), (62.0, 33.0), (46.0, 39.0), (30.0, 42.0), (14.0, 38.0)] {
+            c.save();
+            c.rotate_deg(s * ang);
+            let mut f = CurvePath::from_point(0.0, 0.0);
+            f.quad_to(5.5, -len * 0.55, 0.0, -len);
+            f.quad_to(-5.5, -len * 0.55, 0.0, 0.0);
+            c.draw_path(&f, Some(&white), Some(outer));
+            c.restore();
+        }
+        for (ang, len) in [(72.0f32, 17.0f32), (52.0, 22.0), (32.0, 25.0), (14.0, 22.0)] {
+            c.save();
+            c.rotate_deg(s * ang);
+            let mut f = CurvePath::from_point(0.0, 0.0);
+            f.quad_to(4.5, -len * 0.55, 0.0, -len);
+            f.quad_to(-4.5, -len * 0.55, 0.0, 0.0);
+            c.draw_path(&f, Some(&cream), Some(pen(hex("#D3DFF0"), 1.0)));
+            c.restore();
+        }
+        c.restore();
+    }
+}
+
+fn draw_acc_boba_tea(c: &mut Canvas<'_>, pose: &Pose, a: &Anchors) {
+    let (px, py_base) = a.paw_r;
+    let py = py_base - pose.paw_r;
+    let t = pose.t;
+    let op = pen(hex("#B9788F"), 1.6);
+    // straw (behind lid)
+    let sw = (t * 2.0).sin() * 0.6;
+    c.draw_line(px + 1.0, py - 21.0, px + 6.0 + sw, py - 36.0, pen(hex("#FF7FA6"), 3.0));
+    c.draw_line(px + 1.5, py - 22.0, px + 6.0 + sw, py - 34.0, pen(rgba(255, 255, 255, 170), 1.0));
+    // cup body (tapered)
+    let cup = [(px - 8.5, py - 21.0), (px + 8.5, py - 21.0), (px + 6.0, py - 1.0), (px - 6.0, py - 1.0)];
+    c.draw_polygon(&cup, Some(&Brush::Solid(hex("#F3DDBF"))), Some(op));
+    // tea liquid tint
+    c.draw_polygon(
+        &[(px - 7.9, py - 15.0), (px + 7.9, py - 15.0), (px + 6.0, py - 1.6), (px - 6.0, py - 1.6)],
+        Some(&Brush::Solid(hex("#D9AE80"))),
+        None,
+    );
+    // tapioca pearls
+    let pearl = Brush::Solid(hex("#3A2418"));
+    for (ox, oy) in [(-3.6f32, -4.0f32), (0.0, -3.2), (3.6, -4.0), (-1.8, -6.6), (1.9, -6.8), (-4.4, -7.6), (4.3, -7.4)] {
+        c.draw_ellipse_center(px + ox, py + oy, 1.7, 1.7, Some(&pearl), None);
+        c.draw_ellipse_center(px + ox - 0.5, py + oy - 0.6, 0.5, 0.5, Some(&Brush::Solid(rgba(255, 255, 255, 170))), None);
+    }
+    // kawaii face
+    let dk = Brush::Solid(hex("#4B2F2F"));
+    c.draw_ellipse_center(px - 2.6, py - 11.0, 0.9, 1.1, Some(&dk), None);
+    c.draw_ellipse_center(px + 2.6, py - 11.0, 0.9, 1.1, Some(&dk), None);
+    c.draw_arc_qt(RectF::new(px - 1.6, py - 11.0, 3.2, 2.6), 200 * 16, 140 * 16, pen(hex("#4B2F2F"), 0.9));
+    // dome lid
+    c.draw_arc_qt(RectF::new(px - 9.0, py - 26.0, 18.0, 11.0), 0, 180 * 16, pen(hex("#B9788F"), 1.6));
+    c.draw_ellipse(RectF::new(px - 9.5, py - 23.0, 19.0, 4.6), Some(&Brush::Solid(rgba(255, 240, 246, 235))), Some(op));
+    c.draw_line(px - 5.0, py - 24.5, px - 2.0, py - 24.5, pen(rgba(255, 255, 255, 200), 1.1));
+}
+
+fn draw_acc_lantern(c: &mut Canvas<'_>, pose: &Pose, a: &Anchors) {
+    let (px, py_base) = a.paw_r;
+    let py = py_base - pose.paw_r;
+    let t = pose.t;
+    let flick = 0.82 + 0.18 * (t * 7.3).sin() * (t * 2.9).cos();
+    let sway = (t * 1.8).sin() * 1.2;
+    let dark = hex("#5B3A12");
+    c.save();
+    c.translate(sway * 0.4, 0.0);
+    // warm glow
+    c.draw_ellipse_center(
+        px,
+        py - 14.0,
+        36.0,
+        36.0,
+        Some(&Brush::Radial {
+            cx: px,
+            cy: py - 14.0,
+            r: 36.0,
+            stops: vec![(0.0, rgba(255, 214, 102, (130.0 * flick) as u8)), (1.0, rgba(255, 190, 70, 0))],
+        }),
+        None,
+    );
+    // carry handle
+    c.draw_arc_qt(RectF::new(px - 5.5, py - 36.0, 11.0, 14.0), 0, 180 * 16, pen(dark, 1.8));
+    // top cap
+    c.draw_polygon(
+        &[(px - 8.0, py - 23.0), (px + 8.0, py - 23.0), (px + 5.5, py - 28.0), (px - 5.5, py - 28.0)],
+        Some(&Brush::Solid(hex("#8A5A1E"))),
+        Some(pen(dark, 1.4)),
+    );
+    // glass body
+    let grad = Brush::Linear {
+        x0: px,
+        y0: py - 23.0,
+        x1: px,
+        y1: py - 4.0,
+        stops: vec![(0.0, hex("#FFF1B8")), (1.0, hex("#FFB43A"))],
+    };
+    c.draw_rounded_rect(RectF::new(px - 8.0, py - 23.0, 16.0, 19.0), 4.0, 4.0, Some(&grad), Some(pen(dark, 1.6)));
+    // flame
+    c.draw_ellipse_center(px, py - 13.0, 2.8 * flick, 5.0 * flick, Some(&Brush::Solid(hex("#FFFBE3"))), None);
+    c.draw_ellipse_center(px, py - 11.5, 1.5, 2.6 * flick, Some(&Brush::Solid(hex("#FFC93D"))), None);
+    // frame bars
+    let fp = pen(rgba(91, 58, 18, 200), 1.1);
+    c.draw_line(px - 3.0, py - 23.0, px - 3.0, py - 4.0, fp);
+    c.draw_line(px + 3.0, py - 23.0, px + 3.0, py - 4.0, fp);
+    // base + tassel
+    c.draw_rounded_rect(RectF::new(px - 8.5, py - 5.0, 17.0, 4.0), 1.8, 1.8, Some(&Brush::Solid(hex("#8A5A1E"))), Some(pen(dark, 1.2)));
+    c.draw_line(px, py - 1.0, px, py + 3.0, pen(hex("#D64545"), 1.4));
+    c.draw_ellipse_center(px, py + 4.5, 1.7, 2.2, Some(&Brush::Solid(hex("#D64545"))), None);
+    c.restore();
+}
+
 fn dispatch_acc(c: &mut Canvas<'_>, name: &str, pose: &Pose, a: &Anchors) {
     match name {
+        "chef_hat" => draw_acc_chef_hat(c, pose, a),
+        "pirate_hat" => draw_acc_pirate_hat(c, pose, a),
+        "witch_hat" => draw_acc_witch_hat(c, pose, a),
+        "gamer_headset" => draw_acc_gamer_headset(c, pose, a),
+        "halo" => draw_acc_halo(c, pose, a),
+        "flower_lei" => draw_acc_flower_lei(c, pose, a),
+        "hoodie" => draw_acc_hoodie(c, pose, a),
+        "raincoat" => draw_acc_raincoat(c, pose, a),
+        "cape" => draw_acc_cape_back(c, pose, a),
+        "angel_wings" => draw_acc_angel_wings(c, pose, a),
+        "boba_tea" => draw_acc_boba_tea(c, pose, a),
+        "lantern" => draw_acc_lantern(c, pose, a),
         "hacker_glasses" => draw_acc_hacker_glasses(c, pose, a),
         "party_hat" => draw_acc_party_hat(c, pose, a),
         "nightcap" => draw_acc_nightcap(c, pose, a),

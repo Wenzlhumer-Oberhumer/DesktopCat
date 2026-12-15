@@ -1,10 +1,23 @@
-use eframe::egui::{self, ProgressBar, RichText};
+use chrono::{DateTime, Local};
+use eframe::egui::{self, Color32, ProgressBar, RichText};
 
 use crate::config::Config;
-use crate::dialogs::{bi, is_en, section_card, COL_ACCENT, COL_MUTED, COL_TEXT};
+use crate::dialogs::{
+    bi, is_en, section_card, status_badge, COL_ACCENT, COL_MUTED, COL_OK, COL_TEXT, COL_WARN,
+};
 use crate::fun::{get_level_name, level_for, LEVEL_THRESHOLDS};
 use crate::memory_store::MemoryStore;
+use crate::paths::data_dir;
 use crate::pet_care::get_care_stats;
+
+fn format_ts(ts: f64) -> String {
+    if let Some(utc) = DateTime::from_timestamp(ts as i64, 0) {
+        let local: DateTime<Local> = utc.with_timezone(&Local);
+        local.format("%d.%m %H:%M").to_string()
+    } else {
+        String::new()
+    }
+}
 
 pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
     let pts = store.get_friendship_points();
@@ -61,6 +74,139 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 });
             });
 
+            // Privacy & Local Memory Opt-In Control
+            section_card(ui, |ui| {
+                ui.label(
+                    RichText::new(bi(
+                        "🔒 Datenschutz & Lokales Gedächtnis",
+                        "🔒 Privacy & Local Memory",
+                    ))
+                    .strong()
+                    .color(COL_TEXT),
+                );
+                ui.add_space(4.0);
+
+                let mut consent = cfg.get_bool("privacy.consent_given", false);
+                let mut save_chats = cfg.get_bool("privacy.save_chats", true);
+                let mut remember = cfg.get_bool("privacy.remember", true);
+                let mut use_history = cfg.get_bool("privacy.use_history", true);
+
+                if consent {
+                    status_badge(
+                        ui,
+                        bi(
+                            "✅ Lokale Speicherung aktiv (100% auf deinem PC: %APPDATA%\\Mochi\\mochi.db)",
+                            "✅ Local storage active (100% on your PC: %APPDATA%\\Mochi\\mochi.db)",
+                        ),
+                        COL_OK,
+                        Color32::from_rgb(28, 56, 42),
+                    );
+                } else {
+                    status_badge(
+                        ui,
+                        bi(
+                            "🔒 Speicherung pausiert — explizite Einwilligung (Opt-In) erforderlich",
+                            "🔒 Storage paused — explicit opt-in consent required",
+                        ),
+                        COL_WARN,
+                        Color32::from_rgb(62, 50, 28),
+                    );
+                }
+                ui.add_space(6.0);
+
+                if ui
+                    .checkbox(
+                        &mut consent,
+                        bi(
+                            "✅ Einwilligung: Chats & Kontext lokal auf meinem PC speichern",
+                            "✅ Consent: Save chats & context locally on my PC",
+                        ),
+                    )
+                    .changed()
+                {
+                    cfg.set_bool("privacy.consent_given", consent);
+                    if consent {
+                        cfg.set_bool("privacy.save_chats", true);
+                        cfg.set_bool("privacy.remember", true);
+                        cfg.set_bool("privacy.use_history", true);
+                        save_chats = true;
+                        remember = true;
+                        use_history = true;
+                    }
+                    cfg.save();
+                }
+
+                ui.add_enabled_ui(consent, |ui| {
+                    ui.indent("privacy_sub_opts", |ui| {
+                        if ui
+                            .checkbox(
+                                &mut save_chats,
+                                bi(
+                                    "💬 Chat-Verlauf lokal speichern",
+                                    "💬 Save chat history locally",
+                                ),
+                            )
+                            .changed()
+                        {
+                            cfg.set_bool("privacy.save_chats", save_chats);
+                            cfg.save();
+                        }
+                        if ui
+                            .checkbox(
+                                &mut remember,
+                                bi(
+                                    "🧠 Fakten über mich automatisch merken",
+                                    "🧠 Automatically remember facts about me",
+                                ),
+                            )
+                            .changed()
+                        {
+                            cfg.set_bool("privacy.remember", remember);
+                            cfg.save();
+                        }
+                        if ui
+                            .checkbox(
+                                &mut use_history,
+                                bi(
+                                    "🔄 Gespeicherten Gesprächskontext beim Neustart laden",
+                                    "🔄 Restore saved chat context on restart",
+                                ),
+                            )
+                            .changed()
+                        {
+                            cfg.set_bool("privacy.use_history", use_history);
+                            cfg.save();
+                        }
+                    });
+                });
+
+                ui.add_space(6.0);
+                let export_msg_id = egui::Id::new("friendship_export_status");
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .small_button(bi("📤 Gedächtnis als JSON exportieren", "📤 Export memory as JSON"))
+                        .clicked()
+                    {
+                        let out_path = data_dir().join("mochi_memory_export.json");
+                        let json = store.export_summary_json();
+                        let msg = match std::fs::write(&out_path, json) {
+                            Ok(_) => format!(
+                                "✅ {}: {}",
+                                bi("Exportiert nach", "Exported to"),
+                                out_path.display()
+                            ),
+                            Err(e) => format!("❌ Export error: {e}"),
+                        };
+                        ui.ctx().data_mut(|d| d.insert_temp(export_msg_id, msg));
+                    }
+                });
+                if let Some(msg) = ui.ctx().data(|d| d.get_temp::<String>(export_msg_id)) {
+                    ui.add_space(2.0);
+                    ui.label(RichText::new(msg).color(COL_OK).size(11.5));
+                }
+            });
+
+            // Remembered Facts with individual Delete button
             let facts = store.facts();
             section_card(ui, |ui| {
                 let mem_hdr = if is_en() {
@@ -73,17 +219,64 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 if facts.is_empty() {
                     ui.label(
                         RichText::new(bi(
-                            "Noch keine gespeicherten Fakten. Plaudere einfach mit deinem Begleiter!",
-                            "No saved memories yet. Just chat with your companion!",
+                            "Noch keine gespeicherten Fakten. Aktiviere oben das lokale Gedächtnis und plaudere mit deinem Begleiter!",
+                            "No saved memories yet. Enable local memory above and chat with your companion!",
                         ))
                         .color(COL_MUTED),
                     );
                 } else {
                     for f in facts {
-                        ui.label(format!("• {}", f.text));
+                        ui.horizontal(|ui| {
+                            if ui
+                                .small_button("🗑")
+                                .on_hover_text(bi("Fakt löschen", "Delete fact"))
+                                .clicked()
+                            {
+                                store.delete_fact(f.id);
+                            }
+                            ui.label(format!("• {}", f.text));
+                        });
                         ui.add_space(2.0);
                     }
                 }
+            });
+
+            // Collapsible Saved Chat History
+            section_card(ui, |ui| {
+                let log = store.recent_message_log(30);
+                let chat_hdr = if is_en() {
+                    format!("💬 Saved Chat History ({})", log.len())
+                } else {
+                    format!("💬 Gespeicherter Chat-Verlauf ({})", log.len())
+                };
+                egui::CollapsingHeader::new(RichText::new(chat_hdr).strong().color(COL_TEXT))
+                    .id_salt("saved_chat_history_collapse")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        if log.is_empty() {
+                            ui.label(
+                                RichText::new(bi(
+                                    "Noch keine gespeicherten Chat-Nachrichten vorhanden.",
+                                    "No saved chat messages yet.",
+                                ))
+                                .color(COL_MUTED),
+                            );
+                        } else {
+                            for (ts, role, text) in log {
+                                let icon = if role == "user" { "🧑" } else { "🐾" };
+                                let stamp = format_ts(ts);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new(format!("[{stamp}] {icon}"))
+                                            .color(COL_MUTED)
+                                            .size(11.5),
+                                    );
+                                    ui.label(RichText::new(text).color(COL_TEXT).size(12.5));
+                                });
+                                ui.add_space(3.0);
+                            }
+                        }
+                    });
             });
         });
 }

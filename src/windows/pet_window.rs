@@ -76,6 +76,7 @@ pub struct PetPhysics {
     pub vx: f32,
     pub vy: f32,
     pub scale: f32,
+    pub monitor_dpi_scale: f32,
     pub facing: i8,
     pub state: PetState,
     pub anim_t: f32,
@@ -103,7 +104,8 @@ impl PetPhysics {
             y,
             vx: 0.0,
             vy: 0.0,
-            scale: scale.clamp(0.5, 2.5),
+            scale: scale.clamp(0.5, 3.0),
+            monitor_dpi_scale: 1.0,
             facing: 1,
             state: PetState::Idle,
             anim_t: 0.0,
@@ -133,20 +135,37 @@ impl PetPhysics {
         (self.landing_squash_amp * damped).clamp(-0.35, 1.0)
     }
 
+    pub fn effective_scale_for(mon: &MonitorRect, scale: f32) -> f32 {
+        (scale * mon.dpi_scale()).clamp(0.5, 4.0)
+    }
+
+    pub fn effective_scale(&self) -> f32 {
+        (self.scale * self.monitor_dpi_scale).clamp(0.5, 4.0)
+    }
+
     pub fn window_size(&self) -> i32 {
-        ((BASE + PAD * 2.0) * self.scale).round().max(48.0) as i32
+        ((BASE + PAD * 2.0) * self.effective_scale())
+            .round()
+            .max(48.0) as i32
     }
 
     pub fn head_anchor(&self) -> (i32, i32) {
+        let eff = self.effective_scale();
         let w = self.window_size();
         (
             self.x.round() as i32 + w / 2,
-            self.y.round() as i32 + (48.0 * self.scale).round() as i32,
+            self.y.round() as i32 + (48.0 * eff).round() as i32,
         )
     }
 
     pub fn ground_y(mon: &MonitorRect, scale: f32) -> f32 {
-        (mon.work.1 + mon.work.3) as f32 - (FLOOR + PAD) * scale
+        let eff = Self::effective_scale_for(mon, scale);
+        (mon.work.1 + mon.work.3) as f32 - (FLOOR + PAD) * eff
+    }
+
+    fn ground_y_with_dpi(mon: &MonitorRect, scale: f32, dpi_scale: f32) -> f32 {
+        let eff = (scale * dpi_scale).clamp(0.5, 4.0);
+        (mon.work.1 + mon.work.3) as f32 - (FLOOR + PAD) * eff
     }
 
     pub fn x_bounds(
@@ -155,8 +174,9 @@ impl PetPhysics {
         multi_monitor: bool,
         scale: f32,
     ) -> (f32, f32) {
-        let w = (BASE + PAD * 2.0) * scale;
-        let pad_s = PAD * scale;
+        let eff = Self::effective_scale_for(cur_mon, scale);
+        let w = (BASE + PAD * 2.0) * eff;
+        let pad_s = PAD * eff;
         if multi_monitor && monitors.len() > 1 {
             let (vx, _, vw, _) = virtual_screen_rect();
             let left = vx as f32 - pad_s;
@@ -170,9 +190,10 @@ impl PetPhysics {
     }
 
     pub fn look_offset(&self, cur_x: i32, cur_y: i32) -> (f32, f32) {
+        let eff = self.effective_scale();
         let cx = self.x + self.window_size() as f32 * 0.5;
-        let hy = self.y + 100.0 * self.scale;
-        let denom = (260.0 * self.scale).max(40.0);
+        let hy = self.y + 100.0 * eff;
+        let denom = (260.0 * eff).max(40.0);
         let mut lx = ((cur_x as f32 - cx) / denom).clamp(-1.0, 1.0);
         if self.facing < 0 {
             lx = -lx;
@@ -293,7 +314,7 @@ impl PetPhysics {
                     let dx = tx - self.x;
                     let dy = ty - self.y;
                     let dist = (dx * dx + dy * dy).sqrt();
-                    let speed = 115.0 * self.scale;
+                    let speed = 115.0 * self.effective_scale();
                     if dist <= speed * dt + 4.0 {
                         self.x = tx.clamp(x_min, x_max);
                         self.y = ty;
@@ -354,7 +375,7 @@ impl PetPhysics {
 
             if rng.gen::<f32>() < sleep_prob {
                 if let Some((bx, by)) = self.bed_dock {
-                    let zone = 250.0 * self.scale;
+                    let zone = 250.0 * self.effective_scale();
                     if (self.x - bx as f32).abs() <= zone && (self.y - by as f32).abs() <= 400.0 {
                         self.wander_target = Some((bx as f32, by as f32, true));
                         self.state = if bx as f32 >= self.x {
@@ -371,8 +392,10 @@ impl PetPhysics {
             }
 
             if (x_max - x_min) > 80.0 {
-                let delta =
-                    rng.gen_range(120.0..380.0) * if rng.gen_bool(0.5) { 1.0 } else { -1.0 };
+                let eff = self.effective_scale();
+                let delta = rng.gen_range(120.0..380.0)
+                    * eff
+                    * if rng.gen_bool(0.5) { 1.0 } else { -1.0 };
                 let tx = (self.x + delta).clamp(x_min, x_max);
                 if (tx - self.x).abs() > 24.0 {
                     self.wander_target = Some((tx, ground_y, false));
@@ -468,19 +491,28 @@ impl PetWindow {
         saved_pos: Option<(i32, i32)>,
         sprites: SpriteLibrary,
     ) -> Self {
-        let mon = primary_monitor();
-        let size = ((BASE + PAD * 2.0) * scale.clamp(0.5, 2.5)).round() as i32;
-        let default_x = mon.work.0 + mon.work.2 - size - 60;
-        let default_y = PetPhysics::ground_y(&mon, scale).round() as i32;
+        let mon = match saved_pos {
+            Some((sx, sy)) => monitor_for_point(sx, sy),
+            None => primary_monitor(),
+        };
+        let clamped_scale = scale.clamp(0.5, 3.0);
+        let eff_scale = PetPhysics::effective_scale_for(&mon, clamped_scale);
+        let size = ((BASE + PAD * 2.0) * eff_scale).round() as i32;
+        let margin = (60.0 * mon.dpi_scale()).round() as i32;
+        let default_x = mon.work.0 + mon.work.2 - size - margin;
+        let default_y = PetPhysics::ground_y(&mon, clamped_scale).round() as i32;
         let (sx, sy) = saved_pos.unwrap_or((default_x, default_y));
 
         let mut win = LayeredWindow::new("DesktopCatPet", always_on_top, ghost_mode, true);
         win.set_cursor(CursorShape::Hand);
         win.show();
 
+        let mut physics = PetPhysics::new(sx as f32, sy as f32, clamped_scale);
+        physics.monitor_dpi_scale = mon.dpi_scale();
+
         Self {
             win,
-            physics: PetPhysics::new(sx as f32, sy as f32, scale),
+            physics,
             sprites,
             character_id: character_id.to_string(),
             worn: Vec::new(),
@@ -622,10 +654,12 @@ impl PetWindow {
                         let (vx, vy) = self.compute_release_velocity();
                         self.physics.vx = vx;
                         self.physics.vy = vy;
+                        let half = self.physics.window_size() / 2;
                         let mon = monitor_for_point(
-                            self.physics.x.round() as i32,
-                            self.physics.y.round() as i32,
+                            self.physics.x.round() as i32 + half,
+                            self.physics.y.round() as i32 + half,
                         );
+                        self.physics.monitor_dpi_scale = mon.dpi_scale();
                         let gy = PetPhysics::ground_y(&mon, self.physics.scale);
                         if self.physics.y < gy - 4.0 || vx.abs() > 80.0 || vy.abs() > 80.0 {
                             self.physics.state = PetState::Falling;
@@ -661,20 +695,16 @@ impl PetWindow {
             } => {
                 if ctrl || shift {
                     let step = if delta > 0 { 0.05 } else { -0.05 };
-                    let old_ground = {
-                        let m = monitor_for_point(
-                            self.physics.x.round() as i32,
-                            self.physics.y.round() as i32,
-                        );
-                        PetPhysics::ground_y(&m, self.physics.scale)
-                    };
+                    let half = self.physics.window_size() / 2;
+                    let m = monitor_for_point(
+                        self.physics.x.round() as i32 + half,
+                        self.physics.y.round() as i32 + half,
+                    );
+                    self.physics.monitor_dpi_scale = m.dpi_scale();
+                    let old_ground = PetPhysics::ground_y(&m, self.physics.scale);
                     let was_grounded = (self.physics.y - old_ground).abs() < 6.0;
-                    self.physics.scale = (self.physics.scale + step).clamp(0.6, 2.5);
+                    self.physics.scale = (self.physics.scale + step).clamp(0.5, 3.0);
                     if was_grounded {
-                        let m = monitor_for_point(
-                            self.physics.x.round() as i32,
-                            self.physics.y.round() as i32,
-                        );
                         self.physics.y = PetPhysics::ground_y(&m, self.physics.scale);
                     }
                     actions.push(WindowAction::ScaleChanged(self.physics.scale));
@@ -723,14 +753,53 @@ impl PetWindow {
         }
 
         let monitors = all_monitors();
+        let half = self.physics.window_size() / 2;
         let cur_mon = monitor_for_point(
-            self.physics.x.round() as i32,
-            self.physics.y.round() as i32,
+            self.physics.x.round() as i32 + half,
+            self.physics.y.round() as i32 + half,
         );
+
+        // Smoothly track the current monitor's DPI scale (e.g. 1.0 on 1080p <-> 1.72 on 4K)
+        let target_dpi = cur_mon.dpi_scale();
+        if (self.physics.monitor_dpi_scale - target_dpi).abs() > 0.002 {
+            let old_size = self.physics.window_size() as f32;
+            let old_ground = PetPhysics::ground_y_with_dpi(
+                &cur_mon,
+                self.physics.scale,
+                self.physics.monitor_dpi_scale,
+            );
+            let was_grounded = !self.dragging
+                && self.physics.state != PetState::Falling
+                && (self.physics.y - old_ground).abs() < 6.0;
+            let blend = (dt * 12.0).clamp(0.15, 1.0);
+            self.physics.monitor_dpi_scale +=
+                (target_dpi - self.physics.monitor_dpi_scale) * blend;
+            if (self.physics.monitor_dpi_scale - target_dpi).abs() <= 0.003 {
+                self.physics.monitor_dpi_scale = target_dpi;
+            }
+            let new_size = self.physics.window_size() as f32;
+            let delta_half = (new_size - old_size) * 0.5;
+            self.physics.x -= delta_half;
+            if self.dragging {
+                self.drag_offset.0 += delta_half.round() as i32;
+                self.drag_offset.1 += delta_half.round() as i32;
+            } else if was_grounded {
+                self.physics.y = PetPhysics::ground_y_with_dpi(
+                    &cur_mon,
+                    self.physics.scale,
+                    self.physics.monitor_dpi_scale,
+                );
+            }
+        }
+
         let (x_min, x_max) =
             PetPhysics::x_bounds(&monitors, &cur_mon, self.multi_monitor, self.physics.scale);
-        let gy = PetPhysics::ground_y(&cur_mon, self.physics.scale);
-        let top_y = cur_mon.work.1 as f32 - PAD * self.physics.scale;
+        let gy = PetPhysics::ground_y_with_dpi(
+            &cur_mon,
+            self.physics.scale,
+            self.physics.monitor_dpi_scale,
+        );
+        let top_y = cur_mon.work.1 as f32 - PAD * self.physics.effective_scale();
 
         if self.physics.state == PetState::Falling {
             self.physics.anim_t += dt;
@@ -828,8 +897,9 @@ impl PetWindow {
         pose.ear_l -= droop * 8.0;
         pose.ear_r += droop * 8.0;
 
+        let eff = self.physics.effective_scale();
         let mut c = Canvas::new(&mut pm);
-        c.scale(self.physics.scale, self.physics.scale);
+        c.scale(eff, eff);
         c.translate(PAD, PAD);
 
         let alpha = if self.ghost_mode {
@@ -893,5 +963,43 @@ mod tests {
         }
         assert_eq!(p.landing_squash_t, 0.0);
         assert_eq!(p.current_squash(), 0.0);
+    }
+
+    #[test]
+    fn pet_auto_scales_on_4k_monitor_and_preserves_1080p_size() {
+        let mon_1080 = MonitorRect {
+            full: (0, 0, 1920, 1080),
+            work: (0, 0, 1920, 1040),
+            is_primary: true,
+        };
+        let mon_4k = MonitorRect {
+            full: (1920, 0, 3840, 2160),
+            work: (1920, 0, 3840, 2100),
+            is_primary: false,
+        };
+
+        let mut p1080 = PetPhysics::new(400.0, 200.0, 1.0);
+        p1080.monitor_dpi_scale = mon_1080.dpi_scale();
+        assert_eq!(p1080.window_size(), 208);
+        assert_eq!(PetPhysics::ground_y(&mon_1080, 1.0), 1040.0 - 172.0);
+
+        let mut p4k = PetPhysics::new(2400.0, 400.0, 1.0);
+        p4k.monitor_dpi_scale = mon_4k.dpi_scale();
+        // 208 * 1.72 = 357.76 -> 358px on 4K at user scale 1.0
+        assert_eq!(p4k.window_size(), 358);
+        assert!((p4k.effective_scale() - 1.72).abs() < 1e-3);
+        let gy_4k = PetPhysics::ground_y(&mon_4k, 1.0);
+        assert!((gy_4k - (2100.0 - 172.0 * 1.72)).abs() < 0.05);
+
+        // Head anchor scales with effective_scale
+        let (hx, hy) = p4k.head_anchor();
+        assert_eq!(hx, 2400 + 358 / 2);
+        assert_eq!(hy, 400 + (48.0 * 1.72_f32).round() as i32);
+
+        // User scale up to 3.0 is allowed and clamped at effective_scale <= 4.0
+        let mut p_big = PetPhysics::new(2400.0, 400.0, 3.0);
+        p_big.monitor_dpi_scale = mon_4k.dpi_scale();
+        assert_eq!(p_big.scale, 3.0);
+        assert_eq!(p_big.effective_scale(), 4.0);
     }
 }

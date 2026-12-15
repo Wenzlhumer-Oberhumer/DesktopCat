@@ -248,6 +248,29 @@ pub fn interactions_for(language: &str) -> Vec<Interaction> {
             remember: false,
             kind: "checkin".into(),
         },
+        // v6: seasonal & cozy prompts
+        either("cozy_drink", "Gemütliche Pause: Bubble Tea oder heiße Schokolade mit Sahne?", "Cozy break: boba tea or hot cocoa with whipped cream?",
+               "🧋 Bubble Tea", "🧋 Boba tea", "Die kleinen Tapioka-Perlen machen jeden Nachmittag besser!", "Those little tapioca pearls make any afternoon better!",
+               "☕ Heiße Schokolade", "☕ Hot cocoa", "Mit extra Marshmallows! Ich passe auf, dass nichts abkühlt.", "With extra marshmallows! I will make sure it stays warm."),
+        either("outfit_vibe", "Welcher Look passt heute zu uns: gemütlicher Hoodie oder Zauberer-Umhang?", "Which look fits us today: cozy hoodie or wizard cape?",
+               "🧥 Hoodie-Vibes", "🧥 Hoodie vibes", "Kapuze hoch, Stress raus. Ultra-gemütlich!", "Hood up, stress out. Ultra cozy!",
+               "🧙 Magier-Style", "🧙 Mage style", "Simsalabim! Heute verzaubern wir deinen Desktop!", "Abracadabra! Today we enchant your desktop!"),
+        either("autumn_treat", "Herbst-Genuss: Kürbissuppe oder warmer Apfelkuchen?", "Autumn delight: pumpkin soup or warm apple pie?",
+               "🎃 Kürbissuppe", "🎃 Pumpkin soup", "Schön würzig und wärmend. Ich schnuppere schon!", "So spiced and warming. I am already sniffing!",
+               "🥧 Apfelkuchen", "🥧 Apple pie", "Zimtduft in der ganzen Wohnung… himmlisch!", "Cinnamon scent everywhere… heavenly!"),
+        either("summer_evening", "Ein lauer Sommerabend: Glühwürmchen schauen oder am Lagerfeuer sitzen?", "A warm summer evening: watching fireflies or sitting by a campfire?",
+               "✨ Glühwürmchen", "✨ Fireflies", "Winzige schwebende Laternen! Ich jage sie ganz vorsichtig.", "Tiny floating lanterns! I will chase them very gently.",
+               "🔥 Lagerfeuer", "🔥 Campfire", "Knisterndes Feuer und Stockbrot-Duft. Wunderschön!", "Crackling fire and cozy warmth. Wonderful!"),
+        either("gaming_cozy", "Freier Abend am PC: entspanntes Cozy-Game oder spannende Herausforderung?", "Free evening at the PC: relaxing cozy game or exciting challenge?",
+               "🌿 Cozy-Game", "🌿 Cozy game", "Ich setze mein Headset auf und feuere dich entspannt an!", "I will put on my headset and cheer you on peacefully!",
+               "🎮 Challenge", "🎮 Challenge", "Gamer-Modus an! Ich drücke dir alle Pfötchen für den Highscore!", "Gamer mode on! Crossing all paws for your high score!"),
+        either("spring_day", "Frühlingssonne draußen: Picknick unter Kirschblüten oder Eisdiele?", "Spring sunshine outside: picnic under cherry blossoms or ice cream shop?",
+               "🌸 Blüten-Picknick", "🌸 Blossom picnic", "Eine karierte Decke und rosa Blütenblätter im Fell!", "A checkered blanket and pink petals in my fur!",
+               "🍦 Eisdiele", "🍦 Ice cream shop", "Zwei Kugeln gute Laune, bitte!", "Two scoops of good mood, please!"),
+        free("dream_superpower", "Wenn du dir heute eine gemütliche Superkraft wünschen könntest, welche wäre es?", "If you could wish for one cozy superpower today, what would it be?",
+             "Oh, die Kraft wäre fantastisch! Ich wäre sofort dein treuer Sidekick.", "Oh, that power would be awesome! I would be your loyal sidekick right away."),
+        free("song_mood", "Welches Lied oder welche Musik passt gerade perfekt zu deiner Stimmung?", "Which song or music matches your mood right now?",
+             "Schöne Wahl! Ich wippe schon im Takt mit den Öhrchen.", "Lovely pick! My ears are already bobbing to the beat."),
     ]
 }
 
@@ -533,10 +556,11 @@ pub fn save_answer(
             trimmed.to_string()
         }
     };
-    if cfg.get_bool("privacy.remember", true) && item.remember {
+    let consent = cfg.get_bool("privacy.consent_given", false);
+    if consent && cfg.get_bool("privacy.remember", true) && item.remember {
         store.add_fact(&format!("{} → {}", item.question, text), None, "fact");
     }
-    if cfg.get_bool("privacy.save_chats", true) {
+    if consent && cfg.get_bool("privacy.save_chats", true) {
         store.add_message("assistant", &item.question, character);
         store.add_message("user", &text, character);
         store.add_message("assistant", reply, character);
@@ -549,8 +573,9 @@ mod tests {
 
     #[test]
     fn pool_has_37_interactions_and_batch_parses() {
-        assert_eq!(interactions_for("de").len(), 37);
-        assert_eq!(interactions_for("en").len(), 37);
+        assert_eq!(interactions_for("de").len(), 45);
+        assert_eq!(interactions_for("en").len(), 45);
+        assert!(interactions_for("de").len() >= 37);
 
         let raw = r#"```json
         [

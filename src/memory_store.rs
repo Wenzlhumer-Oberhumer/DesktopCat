@@ -448,6 +448,123 @@ impl MemoryStore {
         tx.commit().is_ok()
     }
 
+    pub fn delete_fact(&self, id: i64) {
+        let _g = self.lock.lock().unwrap();
+        if let Ok(db) = self.conn() {
+            let _ = db.execute("DELETE FROM facts WHERE id = ?1", params![id]);
+        }
+    }
+
+    pub fn recent_messages(&self, limit: usize) -> Vec<(String, String)> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let _g = self.lock.lock().unwrap();
+        let Ok(db) = self.conn() else {
+            return Vec::new();
+        };
+        let fetch_limit = (limit.saturating_mul(6)).max(24) as i64;
+        let Ok(mut stmt) = db.prepare(
+            "SELECT role, text FROM messages ORDER BY ts DESC, id DESC LIMIT ?1",
+        ) else {
+            return Vec::new();
+        };
+        let mut raw: Vec<(String, String)> = stmt
+            .query_map(params![fetch_limit], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .ok()
+            .map(|it| it.filter_map(|r| r.ok()).collect())
+            .unwrap_or_default();
+        raw.reverse();
+
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        let mut pending_user: Option<String> = None;
+        for (role, text) in raw {
+            match role.as_str() {
+                "user" => {
+                    pending_user = Some(text);
+                }
+                "assistant" => {
+                    if let Some(u) = pending_user.take() {
+                        pairs.push((u, text));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if pairs.len() > limit {
+            pairs.drain(0..(pairs.len() - limit));
+        }
+        pairs
+    }
+
+    pub fn recent_message_log(&self, limit: usize) -> Vec<(f64, String, String)> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let _g = self.lock.lock().unwrap();
+        let Ok(db) = self.conn() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = db.prepare(
+            "SELECT ts, role, text FROM messages ORDER BY ts DESC, id DESC LIMIT ?1",
+        ) else {
+            return Vec::new();
+        };
+        let mut rows: Vec<(f64, String, String)> = stmt
+            .query_map(params![limit as i64], |r| {
+                Ok((
+                    r.get::<_, f64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .ok()
+            .map(|it| it.filter_map(|r| r.ok()).collect())
+            .unwrap_or_default();
+        rows.reverse();
+        rows
+    }
+
+    pub fn export_summary_json(&self) -> String {
+        let facts: Vec<serde_json::Value> = self
+            .facts()
+            .into_iter()
+            .map(|f| {
+                serde_json::json!({
+                    "id": f.id,
+                    "ts": f.ts,
+                    "text": f.text,
+                    "due_date": f.due_date,
+                    "kind": f.kind,
+                })
+            })
+            .collect();
+        let messages: Vec<serde_json::Value> = self
+            .recent_message_log(200)
+            .into_iter()
+            .map(|(ts, role, text)| {
+                serde_json::json!({
+                    "ts": ts,
+                    "role": role,
+                    "text": text,
+                })
+            })
+            .collect();
+        let stats = self.all_stats();
+        let friendship_points = self.get_friendship_points();
+
+        let payload = serde_json::json!({
+            "exported_at": Local::now().to_rfc3339(),
+            "friendship_points": friendship_points,
+            "facts": facts,
+            "messages": messages,
+            "stats": stats,
+        });
+        serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string())
+    }
+
     pub fn wipe_everything(&self) {
         let _g = self.lock.lock().unwrap();
         let Ok(mut db) = self.conn() else { return };
@@ -504,6 +621,46 @@ mod tests {
         store.wipe_everything();
         assert_eq!(store.get_friendship_points(), 0);
         assert!(store.facts().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recent_messages_delete_fact_and_export_json() {
+        let dir = std::env::temp_dir().join(format!("dc_db_ext_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = MemoryStore::open(dir.join("mochi.db")).unwrap();
+
+        let id1 = store.add_fact("Lieblingsessen: Ramen", None, "fact");
+        let id2 = store.add_fact("Name: Florian", None, "fact");
+        assert_eq!(store.facts().len(), 2);
+        store.delete_fact(id1);
+        let rem = store.facts();
+        assert_eq!(rem.len(), 1);
+        assert_eq!(rem[0].id, id2);
+
+        store.add_message("user", "Hallo Kylie!", "cat_mochi");
+        store.add_message("assistant", "Miau~ Hallo!", "cat_mochi");
+        store.add_message("user", "Wie geht es dir?", "cat_mochi");
+        store.add_message("assistant", "Super gut! 🐾", "cat_mochi");
+
+        let pairs = store.recent_messages(5);
+        assert_eq!(
+            pairs,
+            vec![
+                ("Hallo Kylie!".to_string(), "Miau~ Hallo!".to_string()),
+                ("Wie geht es dir?".to_string(), "Super gut! 🐾".to_string()),
+            ]
+        );
+        let log = store.recent_message_log(10);
+        assert_eq!(log.len(), 4);
+        assert_eq!(log[0].1, "user");
+        assert_eq!(log[3].2, "Super gut! 🐾");
+
+        let json = store.export_summary_json();
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed["facts"].as_array().unwrap().len(), 1);
+        assert_eq!(parsed["messages"].as_array().unwrap().len(), 4);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

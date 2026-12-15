@@ -47,10 +47,13 @@ pub fn defaults() -> Value {
             "mode": "cat_and_world",
             "theme": "auto",
             "intensity": "normal",
+            "particles": true,
             "window_lights": true,
             "snow_pileup": true,
             "patrol_events": true,
-            "interactive_props": true
+            "interactive_props": true,
+            "desktop_wallpaper": true,
+            "windows_colors": true
         },
         "furniture": {
             "bed_visible": true,
@@ -67,6 +70,7 @@ pub fn defaults() -> Value {
             "last_check": 0.0
         },
         "privacy": {
+            "consent_given": false,
             "auto_vision": false,
             "save_chats": true,
             "remember": true,
@@ -346,14 +350,20 @@ mod tests {
         assert_eq!(cfg.get_str("pet.name", ""), "Kylie");
         assert_eq!(cfg.get_str("ai.provider", ""), "local_qwen");
         assert_eq!(cfg.get_str("season_world.mode", ""), "cat_and_world");
+        assert!(cfg.get_bool("season_world.particles", false));
+        assert!(cfg.get_bool("season_world.desktop_wallpaper", false));
+        assert!(cfg.get_bool("season_world.windows_colors", false));
+        assert!(!cfg.get_bool("privacy.consent_given", true));
 
         cfg.set_str("pet.user_name", "Florian");
         cfg.set_f64("pet.scale", 1.25);
+        cfg.set_bool("season_world.particles", false);
         cfg.save();
 
         let cfg2 = Config::load(&path);
         assert_eq!(cfg2.get_str("pet.user_name", ""), "Florian");
         assert!((cfg2.get_f64("pet.scale", 1.0) - 1.25).abs() < 1e-6);
+        assert!(!cfg2.get_bool("season_world.particles", true));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

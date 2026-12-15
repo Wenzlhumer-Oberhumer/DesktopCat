@@ -3,7 +3,7 @@ use eframe::egui::{self, RichText};
 use crate::config::Config;
 use crate::dialogs::{
     accent_button, bi, is_en, section_card, DialogAction, PreviewTexture, COL_ACCENT, COL_MUTED,
-    COL_TEXT,
+    COL_OK, COL_TEXT,
 };
 use crate::i18n;
 use crate::local_llm;
@@ -18,6 +18,7 @@ pub struct OnboardingState {
     pub provider: String,
     pub world_mode: String,
     pub season_theme: String,
+    pub consent_local_memory: bool,
 }
 
 impl OnboardingState {
@@ -31,6 +32,7 @@ impl OnboardingState {
             provider: cfg.get_str("ai.provider", "local_qwen"),
             world_mode: cfg.get_str("season_world.mode", "cat_and_world"),
             season_theme: cfg.get_str("season_world.theme", "auto"),
+            consent_local_memory: cfg.get_bool("privacy.consent_given", false),
         }
     }
 }
@@ -60,7 +62,7 @@ pub fn ui(
                 ("Hallo! Schön, dass du da bist 💖", "Hello! Lovely to meet you 💖"),
                 ("Wie sollen wir heißen?", "What should our names be?"),
                 ("Wähle deinen Start-Gefährten", "Choose your starter companion"),
-                ("Lokales Qwen 3.5 4B KI-Gehirn 🧠", "Local Qwen 3.5 4B AI Brain 🧠"),
+                ("KI-Gehirn & Lokales Gedächtnis 🧠🔒", "AI Brain & Local Memory 🧠🔒"),
                 ("Deine Saison-Welt ❄🌸☀🍂", "Your Season World ❄🌸☀🍂"),
                 ("Tipps & Steuerung ✨", "Tips & Controls ✨"),
                 ("Alles bereit!", "All set!"),
@@ -134,11 +136,15 @@ pub fn ui(
                     }
                 }
                 3 => {
-                    ui.label(bi(
-                        "Wähle das KI-Gehirn deiner Katze:",
-                        "Choose your companion's AI brain:",
-                    ));
-                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(bi(
+                            "Wähle das KI-Gehirn deiner Katze:",
+                            "Choose your companion's AI brain:",
+                        ))
+                        .strong()
+                        .color(COL_TEXT),
+                    );
+                    ui.add_space(4.0);
                     ui.radio_value(
                         &mut st.provider,
                         "local_qwen".to_string(),
@@ -163,7 +169,7 @@ pub fn ui(
                             "☁ Google Gemini API (bring your own free API key)",
                         ),
                     );
-                    ui.add_space(8.0);
+                    ui.add_space(6.0);
                     let ready = local_llm::is_local_ready(cfg);
                     ui.label(
                         RichText::new(if ready {
@@ -177,8 +183,58 @@ pub fn ui(
                                 "ℹ You can download Qwen 3.5 4B in 1 click inside Settings → AI Brain.",
                             )
                         })
-                        .color(COL_MUTED),
+                        .color(COL_MUTED)
+                        .size(12.0),
                     );
+
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+
+                    ui.label(
+                        RichText::new(bi(
+                            "🔒 Lokales Chat- & Kontext-Gedächtnis (Opt-In)",
+                            "🔒 Local Chat & Context Memory (Opt-In)",
+                        ))
+                        .strong()
+                        .color(COL_TEXT),
+                    );
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(bi(
+                            "Alles wird 100 % lokal in einer SQLite-Datei auf deinem PC (%APPDATA%\\Mochi\\mochi.db) gespeichert – niemals in einer Cloud. Du kannst deine Einwilligung jederzeit unter Freundschaft oder Einstellungen ändern oder alles löschen.",
+                            "Everything is stored 100% locally in a SQLite database on your PC (%APPDATA%\\Mochi\\mochi.db) — never uploaded to any cloud. You can change your consent or wipe all data anytime in Friendship or Settings.",
+                        ))
+                        .color(COL_MUTED)
+                        .size(11.5),
+                    );
+                    ui.add_space(4.0);
+                    ui.radio_value(
+                        &mut st.consent_local_memory,
+                        true,
+                        bi(
+                            "✅ Ja, Chats & Kontext lokal auf meinem PC speichern",
+                            "✅ Yes, save chats & context locally on my PC",
+                        ),
+                    );
+                    ui.radio_value(
+                        &mut st.consent_local_memory,
+                        false,
+                        bi(
+                            "🔒 Nein, nichts dauerhaft speichern",
+                            "🔒 No, do not permanently store anything",
+                        ),
+                    );
+                    if st.consent_local_memory {
+                        ui.label(
+                            RichText::new(bi(
+                                "✨ Deine Katze merkt sich Gespräche & Fakten über Neustarts hinweg.",
+                                "✨ Your companion will remember chats & facts across restarts.",
+                            ))
+                            .color(COL_OK)
+                            .size(11.5),
+                        );
+                    }
                 }
                 4 => {
                     ui.label(bi(
@@ -281,6 +337,10 @@ pub fn ui(
                     cfg.set_str("ai.provider", &st.provider);
                     cfg.set_str("season_world.mode", &st.world_mode);
                     cfg.set_str("season_world.theme", &st.season_theme);
+                    cfg.set_bool("privacy.consent_given", st.consent_local_memory);
+                    cfg.set_bool("privacy.save_chats", st.consent_local_memory);
+                    cfg.set_bool("privacy.remember", st.consent_local_memory);
+                    cfg.set_bool("privacy.use_history", st.consent_local_memory);
                     cfg.set_bool("first_run_done", true);
                     cfg.save();
                     actions.push(DialogAction::OnboardingFinished);
