@@ -87,6 +87,7 @@ enum BgResult {
 }
 
 pub fn run_app(seasons_only: bool) {
+    install_crash_handler();
     if std::env::args().any(|a| a == "--restore-theme") {
         let _ = LOG_PATH.set(data_dir().join("buddy.log"));
         let restored = crate::season_world::desktop_theme::restore_original_theme();
@@ -300,7 +301,7 @@ pub fn run_app(seasons_only: bool) {
     while running && !EXIT_REQUESTED.load(Ordering::SeqCst) {
         pump_messages();
         if take_hotkey() {
-            dialogs.open(DialogPage::Chat);
+            { global_qwen_manager().prewarm(&cfg); dialogs.open(DialogPage::Chat) };
         }
         let raw_events = drain_events();
         let mut win_actions: Vec<WindowAction> = Vec::new();
@@ -432,7 +433,7 @@ pub fn run_app(seasons_only: bool) {
                                     });
                                 }
                                 tray::MenuCmd::Quit => running = false,
-                                tray::MenuCmd::OpenChat => dialogs.open(DialogPage::Chat),
+                                tray::MenuCmd::OpenChat => { global_qwen_manager().prewarm(&cfg); dialogs.open(DialogPage::Chat) },
                                 tray::MenuCmd::SetWorldMode(m) if !seasons_only => {
                                     cfg.set_str("season_world.mode", m);
                                     cfg.save();
@@ -688,7 +689,7 @@ pub fn run_app(seasons_only: bool) {
                 // Double-click = big chat window (local Qwen 3.5 4B); replies also show in the bubble.
                 WindowAction::DoubleClickedCat => {
                     play_sound("meow_purr", Some(&cfg));
-                    dialogs.open(DialogPage::Chat);
+                    { global_qwen_manager().prewarm(&cfg); dialogs.open(DialogPage::Chat) };
                 }
                 WindowAction::ScaleChanged(s) => {
                     cfg.set_f64("pet.scale", s as f64);
@@ -1492,6 +1493,28 @@ pub fn run_app(seasons_only: bool) {
     #[cfg(target_os = "windows")]
     drop(tray_host);
     log_line("DesktopCat shut down cleanly.");
+}
+
+/// Crash reports (#22): every panic writes crash-<time>.txt next to the log and
+/// puts the user's original wallpaper/colors back, so a crash never leaves the desktop themed.
+fn install_crash_handler() {
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let report = format!(
+            "Desktop Cat v{} crash\n{}\n\n{}\n",
+            env!("CARGO_PKG_VERSION"),
+            info,
+            std::backtrace::Backtrace::force_capture()
+        );
+        let name = format!("crash-{}.txt", chrono::Local::now().format("%Y-%m-%d_%H-%M-%S"));
+        let _ = std::fs::write(data_dir().join(name), &report);
+        log_line(&format!("PANIC: {info}"));
+        // Only a main-thread panic ends the app; background-thread panics must not touch the desktop.
+        if std::thread::current().name() == Some("main") {
+            let _ = crate::season_world::desktop_theme::restore_original_theme();
+        }
+        prev(info);
+    }));
 }
 
 fn parse_worn(cfg: &Config) -> Vec<String> {

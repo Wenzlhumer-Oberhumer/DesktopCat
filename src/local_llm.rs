@@ -437,6 +437,17 @@ impl LocalQwenManager {
         Err("llama-server health check timed out".to_string())
     }
 
+    /// Warm-up (#20): start the server when the chat window opens so the first reply is fast.
+    pub fn prewarm(&'static self, cfg: &Config) {
+        if !is_local_ready(cfg) {
+            return;
+        }
+        let cfg = cfg.clone();
+        std::thread::spawn(move || {
+            let _ = self.ensure_started(&cfg);
+        });
+    }
+
     fn ensure_started(&self, cfg: &Config) -> Result<u16, String> {
         let exe = find_llama_server_exe().ok_or_else(|| "llama-server.exe fehlt".to_string())?;
         let model = find_local_gguf(cfg).ok_or_else(|| "Qwen3.5-4B GGUF fehlt".to_string())?;
