@@ -931,8 +931,9 @@ pub fn run_app(seasons_only: bool) {
         if !smoke_test && last_theme_check.elapsed() >= Duration::from_secs(2) {
             last_theme_check = Instant::now();
             let swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
-            let wp = swc.desktop_wallpaper && season_world.mode.shows_world();
-            let colors = swc.windows_colors && season_world.mode.shows_world();
+            // Wallpaper and accent colors are independent of each other and of the effects/mode.
+            let wp = swc.desktop_wallpaper;
+            let colors = swc.windows_colors;
             let (prev_theme, prev_wp, prev_colors) = match last_theme_apply {
                 Some((t, w, c)) => (Some(t), w, c),
                 None => (None, false, false),

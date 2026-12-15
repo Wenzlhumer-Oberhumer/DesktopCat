@@ -53,7 +53,8 @@ pub fn defaults() -> Value {
             "patrol_events": true,
             "interactive_props": true,
             "desktop_wallpaper": true,
-            "windows_colors": true
+            "windows_colors": true,
+            "effects": true
         },
         "furniture": {
             "bed_visible": true,

@@ -263,40 +263,55 @@ pub fn ui(
                         .color(COL_TEXT),
                 );
                 ui.add_space(4.0);
+                ui.label(
+                    RichText::new(bi(
+                        "Wähle für jeden Bereich: saisonal oder dein Original. Alles ist einzeln umschaltbar.",
+                        "Pick per area: seasonal or your original. Each one is independent.",
+                    ))
+                    .color(COL_MUTED),
+                );
+                ui.add_space(6.0);
+                let mut effects = cfg.get_bool("season_world.effects", true);
                 let mut tchanged = false;
-                tchanged |= ui
-                    .checkbox(
-                        &mut wallpaper,
-                        bi(
-                            "🖼 Saisonales Desktop-Hintergrundbild setzen",
-                            "🖼 Apply seasonal desktop wallpaper",
-                        ),
-                    )
-                    .changed();
-                tchanged |= ui
-                    .checkbox(
-                        &mut win_colors,
-                        bi(
-                            "🎨 Windows-Akzentfarbe an Jahreszeit anpassen",
-                            "🎨 Tint Windows accent color to the season",
-                        ),
-                    )
-                    .changed();
+                egui::Grid::new("desktop_theme_choice")
+                    .num_columns(3)
+                    .spacing([12.0, 8.0])
+                    .show(ui, |ui| {
+                        for (val, de, en) in [
+                            (&mut wallpaper, "🖼 Hintergrundbild", "🖼 Wallpaper"),
+                            (&mut win_colors, "🎨 Windows-Farben", "🎨 Windows colors"),
+                            (&mut effects, "❄ Effekte (Schnee, Lichter, Props)", "❄ Effects (snow, lights, props)"),
+                        ] {
+                            ui.label(RichText::new(bi(de, en)).color(COL_TEXT));
+                            if crate::dialogs::tab_pill(ui, *val, bi("Saisonal", "Seasonal")) && !*val {
+                                *val = true;
+                                tchanged = true;
+                            }
+                            if crate::dialogs::tab_pill(ui, !*val, bi("Original", "Original")) && *val {
+                                *val = false;
+                                tchanged = true;
+                            }
+                            ui.end_row();
+                        }
+                    });
                 if tchanged {
                     cfg.set_bool("season_world.desktop_wallpaper", wallpaper);
                     cfg.set_bool("season_world.windows_colors", win_colors);
+                    cfg.set_bool("season_world.effects", effects);
                     cfg.save();
                     actions.push(DialogAction::SeasonChanged);
                 }
+                ui.add_space(6.0);
                 if ui
                     .button(bi(
-                        "↩ Original-Desktop wiederherstellen",
-                        "↩ Restore original desktop",
+                        "↩ Alles auf Original",
+                        "↩ Everything original",
                     ))
                     .clicked()
                 {
                     cfg.set_bool("season_world.desktop_wallpaper", false);
                     cfg.set_bool("season_world.windows_colors", false);
+                    cfg.set_bool("season_world.effects", false);
                     cfg.save();
                     std::thread::spawn(|| {
                         let _ = crate::season_world::desktop_theme::restore_original_theme();

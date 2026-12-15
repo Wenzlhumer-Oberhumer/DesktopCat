@@ -25,6 +25,8 @@ pub struct SeasonWorldConfig {
     pub interactive_props: bool,
     pub desktop_wallpaper: bool,
     pub windows_colors: bool,
+    /// Master switch for overlay effects (snow, lights, props…), independent of wallpaper/colors.
+    pub effects: bool,
 }
 
 impl SeasonWorldConfig {
@@ -50,6 +52,7 @@ impl SeasonWorldConfig {
             interactive_props: get_bool("interactive_props", true),
             desktop_wallpaper: get_bool("desktop_wallpaper", true),
             windows_colors: get_bool("windows_colors", true),
+            effects: get_bool("effects", true),
         }
     }
 }
@@ -249,6 +252,7 @@ pub struct SeasonWorldEngine {
     pub props: PropManager,
     starter_spawned: bool,
     lmb_was_down: bool,
+    effects_enabled: bool,
     /// Where/when the current left press started (scoop only on a short, still click).
     press: Option<((i32, i32), Instant)>,
     scoops: u32,
@@ -279,10 +283,11 @@ impl SeasonWorldEngine {
             props: PropManager::new(always_on_top),
             starter_spawned: false,
             lmb_was_down: false,
+            effects_enabled: cfg.effects,
             press: None,
             scoops: 0,
         };
-        if engine.mode.shows_world() && engine.props_enabled {
+        if engine.effects_visible() && engine.props_enabled {
             engine.props.spawn_starter(engine.active_theme.prop_kind());
             engine.starter_spawned = true;
         }
@@ -291,6 +296,7 @@ impl SeasonWorldEngine {
 
     pub fn apply_config(&mut self, cfg: &SeasonWorldConfig, always_on_top: bool) {
         self.mode = WorldMode::from_str(&cfg.mode);
+        self.effects_enabled = cfg.effects;
         self.theme_setting = SeasonTheme::from_str(&cfg.theme);
         let new_active = self.theme_setting.resolve_now();
         if new_active != self.active_theme {
@@ -311,7 +317,7 @@ impl SeasonWorldEngine {
         self.always_on_top = always_on_top;
         self.overlay.set_topmost(always_on_top);
         self.props.set_topmost(always_on_top);
-        if !self.mode.shows_world() {
+        if !self.effects_visible() {
             self.overlay.hide();
             self.props.hide_all();
         } else if !self.props_enabled {
@@ -323,6 +329,11 @@ impl SeasonWorldEngine {
             }
             self.props.show_all();
         }
+    }
+
+    /// Overlay/props are drawn only when the mode shows the world AND effects are on.
+    pub fn effects_visible(&self) -> bool {
+        self.mode.shows_world() && self.effects_enabled
     }
 
     pub fn own_hwnds(&self) -> Vec<isize> {
@@ -337,7 +348,7 @@ impl SeasonWorldEngine {
 
     pub fn set_fullscreen_paused(&mut self, paused: bool) {
         self.paused_fullscreen = paused;
-        if paused || !self.mode.shows_world() {
+        if paused || !self.effects_visible() {
             self.overlay.hide();
             self.props.hide_all();
         } else if self.props_enabled {
@@ -358,7 +369,7 @@ impl SeasonWorldEngine {
     }
 
     pub fn spawn_prop(&mut self) {
-        if !self.mode.shows_world() || !self.props_enabled {
+        if !self.effects_visible() || !self.props_enabled {
             return;
         }
         let kind = self.active_theme.prop_kind();
@@ -370,7 +381,7 @@ impl SeasonWorldEngine {
     }
 
     pub fn handle_event(&mut self, ev: &WinEvent, events: &mut Vec<SeasonWorldEvent>) {
-        if !self.mode.shows_world() || !self.props_enabled || self.paused_fullscreen {
+        if !self.effects_visible() || !self.props_enabled || self.paused_fullscreen {
             return;
         }
         if let Some(ev_out) = self.props.handle_event(ev, &self.surfaces.ledges) {
@@ -453,7 +464,7 @@ impl SeasonWorldEngine {
             self.fullscreen_monitors = fullscreen_monitor_indices(&ignore);
         }
 
-        if !self.mode.shows_world() || self.paused_fullscreen {
+        if !self.effects_visible() || self.paused_fullscreen {
             self.overlay.hide();
             self.props.hide_all();
             return;
