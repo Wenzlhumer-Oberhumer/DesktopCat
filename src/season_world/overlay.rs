@@ -564,8 +564,8 @@ impl OverlayRenderer {
             })
         });
 
-        // Render overlays at ~30 FPS (ONLY non-fullscreen monitors, reusing persistent Pixmaps!)
-        if !self.force_render && now.duration_since(self.last_render) < Duration::from_millis(33) {
+        // Render overlays every frame (~60 FPS) (ONLY non-fullscreen monitors, reusing persistent Pixmaps!)
+        if !self.force_render && now.duration_since(self.last_render) < Duration::from_millis(14) {
             return;
         }
         self.force_render = false;

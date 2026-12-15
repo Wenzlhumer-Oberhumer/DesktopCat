@@ -748,6 +748,13 @@ pub fn run_app(seasons_only: bool) {
     let mut running = true;
     let mut tick_count = 0usize;
 
+    // 1ms timer resolution so frame pacing sleeps are accurate (default is 15.6ms → stutter).
+    #[cfg(target_os = "windows")]
+    unsafe {
+        windows::Win32::Media::timeBeginPeriod(1);
+    }
+    let frame = Duration::from_micros(16_667);
+    let mut next_frame = Instant::now();
     while running && !EXIT_REQUESTED.load(Ordering::SeqCst) {
         pump_messages();
         let raw_events = drain_events();
@@ -1774,7 +1781,14 @@ pub fn run_app(seasons_only: bool) {
             log_line("SMOKE_TEST_OK");
             break;
         }
-        std::thread::sleep(Duration::from_millis(16));
+        // Fixed 60 FPS pacing: sleep only the remainder of this frame.
+        next_frame += frame;
+        let now = Instant::now();
+        if next_frame > now {
+            std::thread::sleep(next_frame - now);
+        } else {
+            next_frame = now; // fell behind; don't try to catch up with a burst
+        }
     }
 
     // Graceful shutdown
