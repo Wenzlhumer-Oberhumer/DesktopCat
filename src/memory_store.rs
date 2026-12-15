@@ -9,6 +9,16 @@ use crate::paths::data_dir;
 
 pub const MAX_FACTS: usize = 30;
 
+fn keywords(query: &str) -> Vec<String> {
+    let stop: HashSet<&str> = STOP_WORDS.iter().copied().collect();
+    query
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|w| w.chars().count() >= 4 && !stop.contains(w))
+        .map(|s| s.to_string())
+        .collect()
+}
+
 const STOP_WORDS: &[&str] = &[
     "aber", "alle", "allem", "allen", "aller", "alles", "als", "also", "am", "an",
     "ander", "andere", "anderem", "anderen", "anderer", "anderes", "anderm", "andern",
@@ -224,14 +234,50 @@ impl MemoryStore {
         rows.filter_map(|r| r.ok()).collect()
     }
 
-    pub fn relevant_snippets(&self, query: &str, limit: usize) -> Vec<String> {
-        let stop: HashSet<&str> = STOP_WORDS.iter().copied().collect();
-        let keywords: Vec<String> = query
-            .to_lowercase()
-            .split(|c: char| !c.is_alphanumeric() && c != '_')
-            .filter(|w| w.chars().count() >= 4 && !stop.contains(w))
-            .map(|s| s.to_string())
+    /// Long-term memory recall: facts ranked by keyword overlap with `query`,
+    /// topped up with the newest facts. ponytail: keyword scoring, embeddings if recall feels off.
+    pub fn relevant_facts(&self, query: &str, limit: usize) -> Vec<String> {
+        let all = self.facts(); // newest first
+        let kws = keywords(query);
+        let mut scored: Vec<(usize, usize)> = all
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let low = f.text.to_lowercase();
+                (kws.iter().filter(|k| low.contains(k.as_str())).count(), i)
+            })
+            .filter(|(n, _)| *n > 0)
             .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        let mut picked: Vec<usize> = scored.into_iter().map(|(_, i)| i).take(limit).collect();
+        for i in 0..all.len() {
+            if picked.len() >= limit {
+                break;
+            }
+            if !picked.contains(&i) {
+                picked.push(i);
+            }
+        }
+        picked.into_iter().map(|i| all[i].text.clone()).collect()
+    }
+
+    /// Store facts the AI extracted, skipping near-duplicates. Returns how many were new.
+    pub fn add_facts_dedup(&self, new: &[String]) -> usize {
+        let existing: Vec<String> = self.facts().into_iter().map(|f| f.text.to_lowercase()).collect();
+        let mut added = 0;
+        for f in new {
+            let low = f.trim().to_lowercase();
+            if low.len() < 4 || existing.iter().any(|e| e.contains(&low) || low.contains(e.as_str())) {
+                continue;
+            }
+            self.add_fact(f.trim(), None, "fact");
+            added += 1;
+        }
+        added
+    }
+
+    pub fn relevant_snippets(&self, query: &str, limit: usize) -> Vec<String> {
+        let keywords = keywords(query);
         if keywords.is_empty() {
             return Vec::new();
         }

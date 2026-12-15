@@ -346,3 +346,37 @@ mod tests {
         assert!(prompt.contains("Winter"));
     }
 }
+
+/// Prompt asking the model to pull durable personal facts out of one exchange.
+pub fn fact_extraction_prompt(user: &str, user_msg: &str, reply: &str) -> String {
+    format!(
+        "Extract lasting personal facts about the user \"{user}\" from this chat (preferences, people, \
+         work, hobbies, plans, dates). One short fact per line starting with '- ', in the chat's language. \
+         Ignore small talk and anything about the pet. If nothing, answer NONE.\n\n\
+         User: {user_msg}\nPet: {reply}"
+    )
+}
+
+/// Parses `- fact` lines from the extraction answer.
+pub fn parse_extracted_facts(answer: &str) -> Vec<String> {
+    answer
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("- ").or_else(|| l.trim().strip_prefix("* ")))
+        .map(|f| f.trim().trim_end_matches('.').to_string())
+        .filter(|f| (4..=140).contains(&f.chars().count()))
+        .take(4)
+        .collect()
+}
+
+#[cfg(test)]
+mod extract_tests {
+    use super::*;
+    #[test]
+    fn parses_bullets_and_ignores_none() {
+        assert_eq!(
+            parse_extracted_facts("- Mag Ramen.\n* Hat eine Schwester namens Lea\nNONE-ish text"),
+            vec!["Mag Ramen".to_string(), "Hat eine Schwester namens Lea".to_string()]
+        );
+        assert!(parse_extracted_facts("NONE").is_empty());
+    }
+}

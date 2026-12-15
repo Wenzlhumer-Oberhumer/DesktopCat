@@ -747,12 +747,7 @@ pub fn run_app(seasons_only: bool) {
                     let facts_bg: Vec<String> = if cfg.get_bool("privacy.consent_given", false)
                         && cfg.get_bool("privacy.remember", true)
                     {
-                        store
-                            .facts()
-                            .into_iter()
-                            .take(10)
-                            .map(|f| f.text)
-                            .collect()
+                        store.relevant_facts(&user_msg, 10)
                     } else {
                         Vec::new()
                     };
@@ -875,6 +870,21 @@ pub fn run_app(seasons_only: bool) {
                 }
                 BgResult::ChatReply { reply, user_msg } => {
                     let was_streaming = std::mem::take(&mut streaming_reply);
+                    // Long-term memory: let the (still loaded) model distill new facts in the background.
+                    if cfg.get_bool("privacy.consent_given", false)
+                        && cfg.get_bool("privacy.remember", true)
+                        && crate::local_llm::is_local_ready(&cfg)
+                    {
+                        let (cfg_bg, store_bg) = (cfg.clone(), Arc::clone(&store));
+                        let (u, r) = (user_msg.clone(), reply.clone());
+                        std::thread::spawn(move || {
+                            let name = cfg_bg.get_str("pet.user_name", "Boss");
+                            let prompt = crate::chat::fact_extraction_prompt(&name, &u, &r);
+                            if let Ok(ans) = crate::llm::ask_prompt(&cfg_bg, &prompt, 30.0, 90) {
+                                store_bg.add_facts_dedup(&crate::chat::parse_extracted_facts(&ans));
+                            }
+                        });
+                    }
                     chat_history.push((user_msg, reply.clone()));
                     if chat_history.len() > 8 {
                         chat_history.remove(0);
