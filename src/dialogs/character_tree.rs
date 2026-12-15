@@ -243,6 +243,8 @@ pub fn ui(
                         });
                     });
 
+                    editor_ui(ui, cfg, state, actions);
+
                     section_card(ui, |ui| {
                         ui.label(
                             RichText::new(bi("🏠 Möbel & Spielzeug", "🏠 Furniture & Toys"))
@@ -478,6 +480,69 @@ pub fn ui(
                         }
                     });
                 });
+        });
+    });
+}
+
+/// Character editor (#26): recolor a bunny/fox body, use it as main pet, share via code.
+fn editor_ui(ui: &mut egui::Ui, cfg: &Config, state: &mut CharacterTreeState, actions: &mut Vec<DialogAction>) {
+    use crate::sprites::custom::{self, CustomChar};
+    section_card(ui, |ui| {
+        ui.label(RichText::new(bi("🎨 Eigener Charakter", "🎨 Custom character")).strong().color(COL_TEXT));
+        let mut cc = custom::current();
+        let before = cc.clone();
+        ui.horizontal(|ui| {
+            for (base, de, en) in [("fox", "🦊 Fuchs", "🦊 Fox"), ("bunny", "🐰 Hase", "🐰 Bunny")] {
+                if ui.selectable_label(cc.base == base, bi(de, en)).clicked() && cc.base != base {
+                    cc = CustomChar::preset(base);
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            let labels = cc.labels();
+            for (i, (de, en)) in labels.iter().enumerate() {
+                let Some(hex) = cc.colors.get(i).cloned() else { continue };
+                let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0x888888);
+                let mut rgb = [(v >> 16) as u8, (v >> 8) as u8, v as u8];
+                ui.label(bi(de, en));
+                if ui.color_edit_button_srgb(&mut rgb).changed() {
+                    cc.colors[i] = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
+                }
+            }
+        });
+        if cc != before {
+            custom::set_current(cc.clone());
+            cfg.set_str("custom_char.code", &cc.to_code());
+            cfg.save();
+            if state.selected_char == "custom" {
+                actions.push(DialogAction::CharacterSelected("custom".into()));
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            if accent_button(ui, bi("🐾 Als Haustier nutzen", "🐾 Use as pet")).clicked() {
+                state.selected_char = "custom".into();
+                cfg.set_str("custom_char.code", &cc.to_code());
+                cfg.set_str("pet.character", "custom");
+                cfg.save();
+                actions.push(DialogAction::CharacterSelected("custom".into()));
+            }
+            if ui.button(bi("📋 Code kopieren", "📋 Copy code")).clicked() {
+                ui.ctx().copy_text(cc.to_code());
+            }
+        });
+        ui.horizontal(|ui| {
+            let id = egui::Id::new("custom_import");
+            let mut code: String = ui.data_mut(|d| d.get_temp(id).unwrap_or_default());
+            ui.add(egui::TextEdit::singleline(&mut code).hint_text(bi("Code einfügen (DCAT1:…)", "Paste code (DCAT1:…)")).desired_width(260.0));
+            if ui.button(bi("Importieren", "Import")).clicked() {
+                if let Some(c) = CustomChar::from_code(&code) {
+                    custom::set_current(c.clone());
+                    cfg.set_str("custom_char.code", &c.to_code());
+                    cfg.save();
+                    code.clear();
+                }
+            }
+            ui.data_mut(|d| d.insert_temp(id, code));
         });
     });
 }

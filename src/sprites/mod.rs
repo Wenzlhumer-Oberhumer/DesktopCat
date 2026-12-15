@@ -1,4 +1,5 @@
 pub mod accessories_draw;
+pub mod custom;
 pub mod chars_animals;
 pub mod chars_cats_dogs;
 pub mod chars_fantasy;
@@ -501,6 +502,12 @@ pub static CHARACTERS: &[CharacterInfo] = &[
 ];
 
 pub fn get_character_info(char_id: &str) -> &'static CharacterInfo {
+    // The custom character shares anchors/sounds with the body it's built on.
+    let char_id = if char_id == "custom" {
+        if custom::current().base == "bunny" { "animal_bunny" } else { "animal_fox" }
+    } else {
+        char_id
+    };
     CHARACTERS
         .iter()
         .find(|c| c.id == char_id)
@@ -1156,6 +1163,15 @@ pub fn draw_character(canvas: &mut Canvas<'_>, pose: &mut Pose, char_id: &str) {
         "animal_hamster" => chars_animals::draw_animal_hamster(canvas, pose),
         "animal_raccoon" => chars_animals::draw_animal_raccoon(canvas, pose),
         "animal_frog" => chars_animals::draw_animal_frog(canvas, pose),
+        "custom" => {
+            let cc = custom::current();
+            let k = |i: usize| cc.colors.get(i).map(String::as_str).unwrap_or("#888888");
+            if cc.base == "bunny" {
+                chars_animals::draw_animal_bunny(canvas, pose, (k(0), k(1), k(2)));
+            } else {
+                chars_animals::draw_animal_fox(canvas, pose, (k(0), k(1), k(2), k(3), k(4)));
+            }
+        }
         _ => chars_cats_dogs::draw_cat(canvas, pose),
     }
 

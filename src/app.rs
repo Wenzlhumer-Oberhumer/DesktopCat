@@ -146,6 +146,7 @@ pub fn run_app(seasons_only: bool) {
     let store = Arc::new(MemoryStore::open_default().expect("open mochi.db"));
     begin_session(&cfg, None);
 
+    crate::sprites::custom::load_from_cfg(&cfg);
     let anim_val = cfg.get_value("animations");
     let sprites = SpriteLibrary::load(&app_dir(), anim_val.as_ref());
 
