@@ -1578,12 +1578,20 @@ pub fn run_app(seasons_only: bool) {
             "Auto-reset Windows desktop theme on exit (restored={restored})."
         ));
     }
-    global_qwen_manager().stop();
+    // stop() can block while a chat request holds the server lock: give it 1s max.
+    let (stop_tx, stop_rx) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        global_qwen_manager().stop();
+        let _ = stop_tx.send(());
+    });
+    let _ = stop_rx.recv_timeout(Duration::from_secs(1));
     flush_care(&cfg);
     cfg.save();
     dialogs.shutdown();
     #[cfg(target_os = "windows")]
     drop(tray_host);
     log_line("DesktopCat shut down cleanly.");
+    // Never hang on exit: windows/render workers/background threads die with the process.
+    std::process::exit(0);
 }
 

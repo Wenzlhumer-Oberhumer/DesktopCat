@@ -129,8 +129,16 @@ impl DialogHost {
         if let Some(tx) = self.cmd_tx.take() {
             let _ = tx.send(DialogCmd::Shutdown);
         }
+        // A hidden eframe window may never repaint, so it might never see Shutdown:
+        // wait at most 1.5s, then leave it (the process exit ends the thread).
         if let Some(h) = self.thread.take() {
-            let _ = h.join();
+            let deadline = std::time::Instant::now() + Duration::from_millis(1500);
+            while !h.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if h.is_finished() {
+                let _ = h.join();
+            }
         }
     }
 }
