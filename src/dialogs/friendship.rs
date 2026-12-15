@@ -56,6 +56,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                     "🍪 Treats buy premium accessories in the wardrobe.",
                 )).color(COL_MUTED).size(11.5));
             });
+            album_ui(ui);
             section_card(ui, |ui| {
                 let next_pts = LEVEL_THRESHOLDS.get(lvl).copied();
                 let lvl_line = match next_pts {
@@ -298,4 +299,53 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                     });
             });
         });
+}
+
+thread_local! {
+    static THUMBS: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, egui::TextureHandle>> =
+        Default::default();
+}
+
+/// Photo album (#10): newest polaroids as clickable thumbnails.
+fn album_ui(ui: &mut egui::Ui) {
+    let dir = crate::paths::pictures_dir();
+    let mut photos: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+        .map(|it| {
+            it.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| {
+                    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("Foto_") && n.ends_with(".png"))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if photos.is_empty() {
+        return;
+    }
+    photos.sort();
+    photos.reverse();
+    section_card(ui, |ui| {
+        ui.label(RichText::new(format!("📸 {} ({})", bi("Fotoalbum", "Photo album"), photos.len())).strong().color(COL_TEXT).size(15.0));
+        ui.horizontal_wrapped(|ui| {
+            // ponytail: newest 12 only; paging when someone has hundreds.
+            for p in photos.iter().take(12) {
+                let tex = THUMBS.with(|t| {
+                    let mut t = t.borrow_mut();
+                    if let Some(h) = t.get(p) {
+                        return Some(h.clone());
+                    }
+                    let img = image::open(p).ok()?.thumbnail(128, 128).to_rgba8();
+                    let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+                    let h = ui.ctx().load_texture(p.to_string_lossy(), ci, Default::default());
+                    t.insert(p.clone(), h.clone());
+                    Some(h)
+                });
+                let Some(tex) = tex else { continue };
+                let date = p.file_stem().and_then(|n| n.to_str()).unwrap_or("").trim_start_matches("Foto_").replace('_', " ");
+                let r = ui.add(egui::ImageButton::new(egui::Image::new(&tex).max_size(egui::vec2(96.0, 96.0)))).on_hover_text(date);
+                if r.clicked() {
+                    let _ = std::process::Command::new("explorer").arg(p).spawn();
+                }
+            }
+        });
+    });
 }
