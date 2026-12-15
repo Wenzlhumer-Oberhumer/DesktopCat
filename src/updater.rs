@@ -119,22 +119,32 @@ pub fn apply_delta(patches: &[DeltaPatch], mut on_progress: impl FnMut(i32)) -> 
         .timeout(Duration::from_secs(120))
         .build();
     let present: Vec<&DeltaPatch> = patches.iter().filter(|p| dir.join(&p.exe).exists()).collect();
-    let mut staged = Vec::new();
+    let mut items = Vec::new();
     for (i, p) in present.iter().enumerate() {
-        let target = dir.join(&p.exe);
         let sha = String::from_utf8_lossy(&fetch(&agent, &p.sha_url)?)
             .trim_start_matches('\u{feff}')
             .split_whitespace()
             .next()
             .unwrap_or("")
             .to_lowercase();
-        let patch = fetch(&agent, &p.patch_url)?;
-        let old = std::fs::read(&target).map_err(|e| format!("{}: {e}", p.exe))?;
-        let new = patch_bytes(&old, &patch, &sha)?;
+        items.push((p.exe.clone(), fetch(&agent, &p.patch_url)?, sha));
+        on_progress(((i + 1) * 100 / present.len()) as i32);
+    }
+    install_delta(&dir, &items)?;
+    Ok(me)
+}
+
+/// Patches + verifies every `(exe, patch, sha)` into `<exe>.new`, then swaps them in.
+/// A running exe can't be overwritten but can be renamed, so each old file becomes `.old`.
+pub fn install_delta(dir: &Path, items: &[(String, Vec<u8>, String)]) -> Result<(), String> {
+    let mut staged = Vec::new();
+    for (exe, patch, sha) in items {
+        let target = dir.join(exe);
+        let old = std::fs::read(&target).map_err(|e| format!("{exe}: {e}"))?;
+        let new = patch_bytes(&old, patch, sha)?;
         let staged_path = target.with_extension("exe.new");
         std::fs::write(&staged_path, &new).map_err(|e| format!("Schreibfehler: {e}"))?;
         staged.push((staged_path, target));
-        on_progress(((i + 1) * 100 / present.len()) as i32);
     }
     for (staged_path, target) in &staged {
         let old = target.with_extension("exe.old");
@@ -145,7 +155,7 @@ pub fn apply_delta(patches: &[DeltaPatch], mut on_progress: impl FnMut(i32)) -> 
             return Err(format!("Ersetzen fehlgeschlagen: {e}"));
         }
     }
-    Ok(me)
+    Ok(())
 }
 
 /// Removes `*.exe.old` left behind by a delta update (they were locked while running).
@@ -421,6 +431,31 @@ pub fn launch_installer(setup_exe: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Swaps a *running* exe like a real delta update does (ping.exe copy stands in for the app).
+    #[cfg(windows)]
+    #[test]
+    fn install_delta_replaces_running_exe() {
+        let dir = std::env::temp_dir().join(format!("dc-delta-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("DesktopCat.exe");
+        std::fs::copy(r"C:\Windows\System32\PING.EXE", &exe).unwrap();
+        let mut child = Command::new(&exe).args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let old = std::fs::read(&exe).unwrap();
+        let mut new = old.clone();
+        new.extend_from_slice(b"v2");
+        let patch = make_patch(&old, &new).unwrap();
+        let bad = install_delta(&dir, &[("DesktopCat.exe".into(), patch.clone(), "00".into())]);
+        assert!(bad.is_err() && std::fs::read(&exe).unwrap() == old, "bad hash must leave exe untouched");
+        install_delta(&dir, &[("DesktopCat.exe".into(), patch, sha256_hex(&new))]).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), new);
+        assert!(exe.with_extension("exe.old").exists());
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn delta_patch_roundtrip_and_hash_check() {

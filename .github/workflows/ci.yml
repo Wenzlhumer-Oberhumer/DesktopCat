@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: [dev, main]
-    tags: ["v*"]
   pull_request:
 
 jobs:
@@ -13,18 +12,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Install Inno Setup
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: choco install innosetup -y --no-progress
-      - name: Test + build (+ installer on tags)
-        shell: pwsh
+      # Releases are built and published locally with build.ps1 (patches/hashes must match the
+      # exact uploaded bytes), so CI only tests and builds.
+      - name: Test + build
         run: |
-          if ("${{ github.ref }}".StartsWith("refs/tags/v")) { ./build.ps1 } else { cargo test; cargo build --release --bins }
-      # Release assets are attached automatically when a v* tag is pushed.
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/DesktopCat-*.exe
-            dist/DesktopCat-Setup-*.exe.sha256
+          cargo test
+          cargo build --release --bins
