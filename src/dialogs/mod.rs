@@ -141,12 +141,21 @@ impl Drop for DialogHost {
     }
 }
 
+/// Settings, characters, friendship and season world share one window with a sidebar (#16).
+const HUB_SIZE: [f32; 2] = [940.0, 640.0];
+const HUB_PAGES: &[(DialogPage, &str, &str)] = &[
+    (DialogPage::Settings, "⚙ Einstellungen", "⚙ Settings"),
+    (DialogPage::CharacterTree, "🌳 Charaktere", "🌳 Characters"),
+    (DialogPage::Friendship, "💖 Freundschaft", "💖 Friendship"),
+    (DialogPage::SeasonHub, "❄ Saison-Welt", "❄ Season world"),
+];
+
 fn page_spec(page: DialogPage) -> (&'static str, [f32; 2]) {
     let en = is_en();
     match page {
         DialogPage::Settings => (
             if en { "Desktop Cat — Settings" } else { "Desktop Cat — Einstellungen" },
-            [700.0, 590.0],
+            HUB_SIZE,
         ),
         DialogPage::Onboarding => (
             if en { "Welcome to Desktop Cat!" } else { "Willkommen bei Desktop Cat!" },
@@ -154,15 +163,15 @@ fn page_spec(page: DialogPage) -> (&'static str, [f32; 2]) {
         ),
         DialogPage::CharacterTree => (
             if en { "Character Tree & Wardrobe" } else { "Charakterbaum & Garderobe" },
-            [760.0, 600.0],
+            HUB_SIZE,
         ),
         DialogPage::Friendship => (
             if en { "Friendship & Memories" } else { "Freundschaft & Erinnerungen" },
-            [620.0, 520.0],
+            HUB_SIZE,
         ),
         DialogPage::SeasonHub => (
             if en { "Season World Hub" } else { "Saison-Welt Zentrale" },
-            [700.0, 580.0],
+            HUB_SIZE,
         ),
         DialogPage::Snooze => (
             if en { "Snooze Timer" } else { "Schlummer-Timer" },
@@ -528,6 +537,37 @@ impl eframe::App for DialogHostApp {
 
         let mut actions = Vec::new();
         let mut close_now = false;
+
+        if HUB_PAGES.iter().any(|(p, _, _)| *p == self.page) {
+            let mut switch_to = None;
+            egui::SidePanel::left("hub_nav")
+                .resizable(false)
+                .exact_width(180.0)
+                .frame(egui::Frame::new().fill(COL_PANEL).inner_margin(Margin::same(12)))
+                .show(ctx, |ui| {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("🐾 Desktop Cat").color(COL_ACCENT).strong().size(17.0));
+                    ui.add_space(12.0);
+                    for (p, de, en) in HUB_PAGES {
+                        let pet_page = matches!(p, DialogPage::CharacterTree | DialogPage::Friendship);
+                        if self.seasons_only && pet_page {
+                            continue;
+                        }
+                        let sel = *p == self.page;
+                        let txt = RichText::new(bi(de, en)).size(15.0).color(if sel { COL_ACCENT } else { COL_TEXT });
+                        let r = ui.add_sized([156.0, 36.0], egui::SelectableLabel::new(sel, txt));
+                        if r.clicked() && !sel {
+                            switch_to = Some(*p);
+                        }
+                        ui.add_space(4.0);
+                    }
+                });
+            if let Some(p) = switch_to {
+                self.page = p;
+                self.reload_page_state();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Title(page_spec(p).0.to_string()));
+            }
+        }
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(COL_BG).inner_margin(Margin::same(16)))
