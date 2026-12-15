@@ -95,7 +95,7 @@ pub fn build_system_prompt(
         "Du bist {}, ein süßer, lebendiger kleiner Desktop-Begleiter ({} {}) auf dem Bildschirm von {}. {} \
          Typischer Laut: {}. {} in der charmanten, ausdrucksstarken Stimme deiner Figur, in höchstens 2-3 kurzen, \
          natürlichen Sätzen und mit höchstens einem passenden Emoji. Sei herzlich, originell und direkt – kein steifer Assistenten-Ton! \
-         Du kannst nichts am PC steuern - plaudere nur liebevoll.{}{}{}{}",
+         Plaudere liebevoll.{}{}{}{}",
         meta.name,
         meta.species,
         meta.emoji,
@@ -253,6 +253,7 @@ pub fn ask_chat_reply(
     care: Option<CareStats>,
     season_label: Option<&str>,
     on_partial: Option<&mut dyn FnMut(&str)>,
+    desktop_ctx: &str,
 ) -> (String, bool) {
     let raw_worn = cfg.get_str("fun.worn", "");
     let worn: Vec<String> = raw_worn
@@ -265,7 +266,9 @@ pub fn ask_chat_reply(
     } else {
         Some(worn.as_slice())
     };
-    let sys = build_system_prompt(meta, user, facts, care, season_label, worn_opt);
+    let mut sys = build_system_prompt(meta, user, facts, care, season_label, worn_opt);
+    sys.push_str(desktop_ctx);
+    sys.push_str(crate::context::tool_instructions(i18n::lang() == "en"));
     let tail_start = history.len().saturating_sub(MAX_TURNS);
     let timeout = cfg.get_f64("ai.timeout_s", 30.0);
     match llm::ask_chat(cfg, &sys, &history[tail_start..], user, text, timeout, on_partial) {

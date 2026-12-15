@@ -268,6 +268,9 @@ pub fn run_app(seasons_only: bool) {
     // ponytail: hot-path writes (drag/scale) batch into one disk write per second.
     let mut cfg_dirty = false;
     let mut last_zorder_fix = Instant::now();
+    let mut ctx_tracker = crate::context::ContextTracker::new();
+    // ponytail: AI reminders live in memory only (lost on restart); persist if users rely on long timers.
+    let mut reminders: Vec<(Instant, String)> = Vec::new();
 
     // Install/upgrade the Qwen model that fits this PC (4B or 9B) silently in the background.
     if !smoke_test
@@ -759,6 +762,11 @@ pub fn run_app(seasons_only: bool) {
                     };
                     let tx = bg_tx.clone();
                     let msg_clone = user_msg.clone();
+                    let ctx_line = if cfg.get_bool("context.enabled", true) {
+                        ctx_tracker.prompt_line(i18n::lang() == "en")
+                    } else {
+                        String::new()
+                    };
                     if cfg.get_bool("privacy.consent_given", false)
                         && cfg.get_bool("privacy.save_chats", true)
                     {
@@ -788,6 +796,7 @@ pub fn run_app(seasons_only: bool) {
                             care_bg,
                             Some(&season_lbl),
                             Some(&mut on_partial),
+                            &ctx_line,
                         );
                         let _ = tx.send(BgResult::ChatReply {
                             reply,
@@ -857,6 +866,7 @@ pub fn run_app(seasons_only: bool) {
         while let Ok(res) = bg_rx.try_recv() {
             match res {
                 BgResult::ChatPartial(text) => {
+                    let text = crate::context::extract_tools(&text).0;
                     dialogs.push_chat_partial(&text);
                     if !cat_fullscreen_hidden && !text.is_empty() {
                         let (ax, ay) = pet.physics.head_anchor();
@@ -869,6 +879,17 @@ pub fn run_app(seasons_only: bool) {
                     }
                 }
                 BgResult::ChatReply { reply, user_msg } => {
+                    let (reply, tools) = crate::context::extract_tools(&reply);
+                    for t in tools {
+                        match t {
+                            crate::context::Tool::Timer { minutes, text } => {
+                                reminders.push((Instant::now() + Duration::from_secs(minutes as u64 * 60), text));
+                            }
+                            crate::context::Tool::Note(n) => {
+                                store.add_fact(&n, None, "note");
+                            }
+                        }
+                    }
                     let was_streaming = std::mem::take(&mut streaming_reply);
                     // Long-term memory: let the (still loaded) model distill new facts in the background.
                     if cfg.get_bool("privacy.consent_given", false)
@@ -1358,6 +1379,23 @@ pub fn run_app(seasons_only: bool) {
             std::thread::spawn(move || {
                 let _ = tx.send(BgResult::UpdateCheck(check_latest_release(None)));
             });
+        }
+
+        if cfg.get_bool("context.enabled", true) {
+            ctx_tracker.poll(&season_world.own_hwnds());
+            if !cat_fullscreen_hidden && !bubble.is_visible() {
+                if let Some(msg) = ctx_tracker.nudge(i18n::lang() == "en") {
+                    let (ax, ay) = pet.physics.head_anchor();
+                    bubble.show(&msg, ax, ay, Some(8.0));
+                }
+            }
+        }
+        if let Some(i) = reminders.iter().position(|(at, _)| Instant::now() >= *at) {
+            let (_, text) = reminders.remove(i);
+            play_sound("meow", Some(&cfg));
+            let (ax, ay) = pet.physics.head_anchor();
+            let msg = if text.is_empty() { "⏰ Zeit ist um!".to_string() } else { format!("⏰ {text}") };
+            bubble.show(&msg, ax, ay, Some(12.0));
         }
 
         if last_idle_unload_t.elapsed() >= Duration::from_secs(5) {

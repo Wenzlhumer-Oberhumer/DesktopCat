@@ -61,6 +61,7 @@ pub fn defaults() -> Value {
             "always_on_top": false
         },
         "autostart": true,
+        "context": { "enabled": true },
         "first_run_done": false,
         "rename_intro_done": false,
         "battery_warn": true,
