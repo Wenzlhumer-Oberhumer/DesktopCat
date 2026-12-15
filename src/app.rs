@@ -428,8 +428,9 @@ pub fn run_app(seasons_only: bool) {
                                 tray::MenuCmd::OpenSettings => dialogs.open(DialogPage::Settings),
                                 tray::MenuCmd::CheckUpdate => {
                                     let tx = bg_tx.clone();
+                                    let cfg_beta = cfg.get_bool("update.beta", false);
                                     std::thread::spawn(move || {
-                                        let _ = tx.send(BgResult::UpdateCheck(check_latest_release(None)));
+                                        let _ = tx.send(BgResult::UpdateCheck(check_latest_release(None, cfg_beta)));
                                     });
                                 }
                                 tray::MenuCmd::Quit => running = false,
@@ -1419,8 +1420,9 @@ pub fn run_app(seasons_only: bool) {
         if !smoke_test && cfg.get_bool("update.auto", true) && last_update_check.elapsed() >= Duration::from_secs(21600) {
             last_update_check = Instant::now();
             let tx = bg_tx.clone();
+            let cfg_beta = cfg.get_bool("update.beta", false);
             std::thread::spawn(move || {
-                let _ = tx.send(BgResult::UpdateCheck(check_latest_release(None)));
+                let _ = tx.send(BgResult::UpdateCheck(check_latest_release(None, cfg_beta)));
             });
         }
 

@@ -49,13 +49,19 @@ pub fn is_trusted_url(url: &str) -> bool {
     TRUSTED_PREFIXES.iter().any(|p| url.starts_with(p))
 }
 
-pub fn check_latest_release(repo: Option<&str>) -> UpdateCheckResult {
+/// `beta` = also offer GitHub pre-releases (beta channel, #25).
+pub fn check_latest_release(repo: Option<&str>, beta: bool) -> UpdateCheckResult {
     let repo = repo.unwrap_or(UPDATE_REPO);
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(6))
         .timeout(Duration::from_secs(10))
         .build();
-    let api_url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    // Beta: newest release of any kind (the list is sorted newest first).
+    let api_url = if beta {
+        format!("https://api.github.com/repos/{repo}/releases?per_page=1")
+    } else {
+        format!("https://api.github.com/repos/{repo}/releases/latest")
+    };
     let ua = format!("DesktopCat/{VERSION}");
 
     let data: Value = match agent
@@ -65,6 +71,7 @@ pub fn check_latest_release(repo: Option<&str>) -> UpdateCheckResult {
         .call()
     {
         Ok(resp) => match resp.into_json::<Value>() {
+            Ok(Value::Array(mut list)) if !list.is_empty() => list.swap_remove(0),
             Ok(v) => v,
             Err(e) => return UpdateCheckResult::Error { error: e.to_string() },
         },
