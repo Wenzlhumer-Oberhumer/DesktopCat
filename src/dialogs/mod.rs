@@ -201,6 +201,7 @@ fn run_eframe_host(
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(sz)
         .with_min_inner_size([360.0, 280.0])
+        .with_transparent(true) // lets the Mica backdrop show through (#12)
         .with_title(title);
 
     if let Some(icon) = load_window_icon(seasons_only) {
@@ -245,6 +246,17 @@ fn run_eframe_host(
     );
 }
 
+static MICA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Background fill: translucent over Mica, opaque everywhere else.
+fn bg_fill(c: Color32) -> Color32 {
+    if MICA.load(std::sync::atomic::Ordering::Relaxed) {
+        Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 170)
+    } else {
+        c
+    }
+}
+
 /// Windows 11 look (#12): dark title bar tinted like the dialog background + rounded corners.
 /// ponytail: no Mica — egui paints an opaque background over it; needs a transparent egui frame.
 #[cfg(target_os = "windows")]
@@ -252,7 +264,7 @@ fn apply_win11_frame(hwnd: isize) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
-        DWMWCP_ROUND,
+        DWMWCP_ROUND, DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
     };
     let h = HWND(hwnd as *mut _);
     let (r, g, b) = crate::theme::BG;
@@ -262,6 +274,11 @@ fn apply_win11_frame(hwnd: isize) {
         let _ = DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
         let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND as *const _ as _, 4);
         let _ = DwmSetWindowAttribute(h, DWMWA_CAPTION_COLOR, &caption as *const _ as _, 4);
+        // Mica (Win11 22H2+). On older Windows this fails and the dialogs stay opaque.
+        let mica = DWMSBT_MAINWINDOW;
+        if DwmSetWindowAttribute(h, DWMWA_SYSTEMBACKDROP_TYPE, &mica as *const _ as _, 4).is_ok() {
+            MICA.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 }
 
@@ -535,6 +552,10 @@ impl DialogHostApp {
 }
 
 impl eframe::App for DialogHostApp {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4] // panels paint the background; transparent clear lets Mica through
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Intercept OS window close button so winit's EventLoop is never destroyed/recreated
         if !self.shutting_down && ctx.input(|i| i.viewport().close_requested()) {
@@ -586,7 +607,7 @@ impl eframe::App for DialogHostApp {
             egui::SidePanel::left("hub_nav")
                 .resizable(false)
                 .exact_width(180.0)
-                .frame(egui::Frame::new().fill(COL_PANEL).inner_margin(Margin::same(12)))
+                .frame(egui::Frame::new().fill(bg_fill(COL_PANEL)).inner_margin(Margin::same(12)))
                 .show(ctx, |ui| {
                     ui.add_space(6.0);
                     ui.label(RichText::new("🐾 Desktop Cat").color(COL_ACCENT).strong().size(17.0));
@@ -616,7 +637,7 @@ impl eframe::App for DialogHostApp {
         let fade_id = egui::Id::new(("page_fade", self.page as u8, self.fade_gen));
         let opacity = ctx.animate_bool_with_time(fade_id, true, 0.18);
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(COL_BG).inner_margin(Margin::same(16)))
+            .frame(egui::Frame::new().fill(bg_fill(COL_BG)).inner_margin(Margin::same(16)))
             .show(ctx, |ui| {
                 ui.set_opacity(opacity);
                 match self.page {
