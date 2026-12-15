@@ -57,6 +57,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 )).color(COL_MUTED).size(11.5));
             });
             album_ui(ui);
+            shop_ui(ui, cfg, store);
             section_card(ui, |ui| {
                 let next_pts = LEVEL_THRESHOLDS.get(lvl).copied();
                 let lvl_line = match next_pts {
@@ -344,6 +345,36 @@ fn album_ui(ui: &mut egui::Ui) {
                 let r = ui.add(egui::ImageButton::new(egui::Image::new(&tex).max_size(egui::vec2(96.0, 96.0)))).on_hover_text(date);
                 if r.clicked() {
                     let _ = std::process::Command::new("explorer").arg(p).spawn();
+                }
+            }
+        });
+    });
+}
+
+/// Furniture shop (#7): buy room items with treats; they appear on the taskbar floor.
+fn shop_ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
+    use crate::windows::furniture::{parse_items, CATALOG};
+    section_card(ui, |ui| {
+        ui.label(RichText::new(bi("🏠 Zimmer einrichten", "🏠 Furnish the room")).strong().color(COL_TEXT).size(15.0));
+        ui.label(RichText::new(bi(
+            "Möbel stehen auf der Taskleiste und lassen sich frei verschieben.",
+            "Furniture stands on the taskbar and can be dragged anywhere.",
+        )).color(COL_MUTED).size(11.5));
+        let raw = cfg.get_str("room.items", "");
+        let owned: Vec<String> = parse_items(&raw).into_iter().map(|(k, _)| k).collect();
+        ui.horizontal_wrapped(|ui| {
+            for (id, de, en, price) in CATALOG {
+                if owned.iter().any(|k| k == id) {
+                    if ui.button(format!("{} ✖", bi(de, en))).on_hover_text(bi("Wegräumen (Leckerlis zurück)", "Remove (refund)")).clicked() {
+                        let keep: Vec<&str> = raw.split(',').filter(|e| !e.trim().starts_with(&format!("{id}:")) && e.trim() != *id).collect();
+                        cfg.set_str("room.items", &keep.join(","));
+                        cfg.save();
+                        store.increment_stat("treats", *price);
+                    }
+                } else if ui.button(format!("{} · {price}🍪", bi(de, en))).clicked() && crate::quests::spend(store, *price) {
+                    let next = if raw.is_empty() { id.to_string() } else { format!("{raw},{id}") };
+                    cfg.set_str("room.items", &next);
+                    cfg.save();
                 }
             }
         });

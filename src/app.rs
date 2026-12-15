@@ -270,6 +270,9 @@ pub fn run_app(seasons_only: bool) {
     let mut cfg_dirty = false;
     let mut last_zorder_fix = Instant::now();
     let mut ctx_tracker = crate::context::ContextTracker::new();
+    // Room furniture (#7), rebuilt whenever cfg "room.items" changes.
+    let mut room_raw = String::new();
+    let mut room: Vec<crate::windows::furniture::Furniture> = Vec::new();
     register_chat_hotkey(); // Ctrl+Alt+C opens the chat (#15)
     crate::season_world::surfaces::win_events::install();
     // ponytail: AI reminders live in memory only (lost on restart); persist if users rely on long timers.
@@ -317,6 +320,15 @@ pub fn run_app(seasons_only: bool) {
                 input_bar.handle_event(ev, &mut win_actions);
                 icard.handle_event(ev, &mut win_actions);
                 update_prompt.handle_event(ev, &mut win_actions);
+                let mut moved = false;
+                for f in &mut room {
+                    moved |= f.handle_event(ev);
+                }
+                if moved {
+                    room_raw = crate::windows::furniture::serialize(&room);
+                    cfg.set_str("room.items", &room_raw);
+                    cfg_dirty = true;
+                }
             }
             season_world.handle_event(ev, &mut sw_events);
         }
@@ -1295,6 +1307,25 @@ pub fn run_app(seasons_only: bool) {
             }
             if !bed_fullscreen_hidden {
                 bed.tick();
+            }
+            let want = if seasons_only || !season_world.mode.shows_cat() || bed_fullscreen_hidden {
+                String::from("-")
+            } else {
+                cfg.get_str("room.items", "")
+            };
+            if want != room_raw {
+                room_raw = want.clone();
+                room.clear();
+                if want != "-" {
+                    let top = cfg.get_bool("furniture.always_on_top", false);
+                    for (i, (kind, pos)) in crate::windows::furniture::parse_items(&want).into_iter().enumerate() {
+                        let (x, y) = pos.unwrap_or_else(|| crate::windows::furniture::Furniture::default_pos(i));
+                        room.push(crate::windows::furniture::Furniture::new(&kind, x, y, top));
+                    }
+                }
+            }
+            for f in &mut room {
+                f.tick();
             }
         }
 
