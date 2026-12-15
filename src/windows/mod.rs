@@ -1,4 +1,5 @@
 pub mod bed_window;
+pub mod collectible;
 pub mod floating_card;
 pub mod furniture;
 pub mod interaction_card;

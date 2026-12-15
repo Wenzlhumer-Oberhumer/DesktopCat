@@ -271,6 +271,7 @@ pub fn run_app(seasons_only: bool) {
     let mut last_zorder_fix = Instant::now();
     let mut ctx_tracker = crate::context::ContextTracker::new();
     // Room furniture (#7), rebuilt whenever cfg "room.items" changes.
+    let mut collectible = crate::windows::collectible::Collectible::new();
     let mut room_raw = String::new();
     let mut room: Vec<crate::windows::furniture::Furniture> = Vec::new();
     register_chat_hotkey(); // Ctrl+Alt+C opens the chat (#15)
@@ -320,6 +321,21 @@ pub fn run_app(seasons_only: bool) {
                 input_bar.handle_event(ev, &mut win_actions);
                 icard.handle_event(ev, &mut win_actions);
                 update_prompt.handle_event(ev, &mut win_actions);
+                if let Some(theme) = collectible.handle_event(ev) {
+                    let (id, de, en) = crate::windows::collectible::item_for(theme);
+                    let n = store.increment_stat(&format!("collect:{id}"), 1);
+                    store.increment_stat("treats", 3);
+                    let _ = crate::quests::record(&store, "collect");
+                    play_sound("meow", Some(&cfg));
+                    let (ax, ay) = pet.physics.head_anchor();
+                    let name = if i18n::lang() == "en" { en } else { de };
+                    let msg = if i18n::lang() == "en" {
+                        format!("✨ Caught a {name}! (+3🍪, collection: {n})")
+                    } else {
+                        format!("✨ {name} gefangen! (+3🍪, Sammlung: {n})")
+                    };
+                    bubble.show(&msg, ax, ay, Some(5.0));
+                }
                 let mut moved = false;
                 for f in &mut room {
                     moved |= f.handle_event(ev);
@@ -1327,6 +1343,10 @@ pub fn run_app(seasons_only: bool) {
             for f in &mut room {
                 f.tick();
             }
+            collectible.tick(
+                season_world.active_theme,
+                !seasons_only && season_world.effects_visible() && !cat_fullscreen_hidden && cfg.get_bool("fun.minigames", true),
+            );
         }
 
         if !paused_fullscreen {

@@ -28,6 +28,7 @@ const POOL: &[Quest] = &[
     Quest { kind: "yarn", goal: 3, reward: 8, de: "Fang {n} Wollknäuel", en: "Catch {n} yarn balls" },
     Quest { kind: "bubble", goal: 5, reward: 6, de: "Klick {n} Sprechblasen", en: "Click {n} speech bubbles" },
     Quest { kind: "season_prop", goal: 1, reward: 12, de: "Bau {n} Saison-Objekt", en: "Build {n} seasonal prop" },
+    Quest { kind: "collect", goal: 1, reward: 8, de: "Fang {n} Saison-Fundstück", en: "Catch {n} seasonal find" },
     Quest { kind: "curious", goal: 1, reward: 6, de: "Beantworte {n} neugierige Frage", en: "Answer {n} curious question" },
 ];
 

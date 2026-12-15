@@ -51,6 +51,11 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                         ui.label(RichText::new(format!("{p}/{} · +{}🍪", q.goal, q.reward)).color(COL_MUTED));
                     });
                 }
+                let col: Vec<String> = [("egg", "🥚"), ("firefly", "✨"), ("leaf", "🍂"), ("snowball", "❄"), ("star", "🌠")]
+                    .iter()
+                    .map(|(id, e)| format!("{e} {}", store.get_stat(&format!("collect:{id}")).unwrap_or_else(|| "0".into())))
+                    .collect();
+                ui.label(RichText::new(format!("{} {}", bi("Sammlung:", "Collection:"), col.join("  "))).color(COL_TEXT));
                 ui.label(RichText::new(bi(
                     "🍪 Leckerlis kaufen Premium-Accessoires in der Garderobe.",
                     "🍪 Treats buy premium accessories in the wardrobe.",
