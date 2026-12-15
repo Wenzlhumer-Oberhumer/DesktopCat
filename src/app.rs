@@ -1,6 +1,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -45,6 +46,7 @@ use crate::windows::{
 // -- Simple rotating file logger (2 MiB -> buddy.log.1) --
 
 static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
+static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 pub fn log_line(msg: &str) {
     let Some(p) = LOG_PATH.get() else {
@@ -73,7 +75,13 @@ mod tray {
     use std::cell::RefCell;
     use tiny_skia::Pixmap;
     use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{
+        GetLastError, BOOL, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, WPARAM,
+    };
+    use windows::Win32::System::Console::{
+        SetConsoleCtrlHandler, CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_C_EVENT,
+        CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
+    };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::CreateMutexW;
     use windows::Win32::UI::Shell::{
@@ -84,7 +92,7 @@ mod tray {
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
         DestroyWindow, RegisterClassW, SetForegroundWindow, TrackPopupMenuEx, HICON, MF_CHECKED,
         MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-        TPM_RETURNCMD, WM_APP, WM_LBUTTONDBLCLK, WM_RBUTTONUP, WNDCLASSW,
+        TPM_RETURNCMD, WM_APP, WM_CLOSE, WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_RBUTTONUP, WNDCLASSW,
     };
 
     use crate::gfx::layered_window::pixmap_to_hicon;
@@ -204,6 +212,28 @@ mod tray {
         }
     }
 
+    unsafe extern "system" fn console_ctrl_handler(ctrl_type: u32) -> BOOL {
+        match ctrl_type {
+            CTRL_C_EVENT | CTRL_BREAK_EVENT | CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT
+            | CTRL_SHUTDOWN_EVENT => {
+                let _ = crate::season_world::desktop_theme::restore_applied_theme_if_needed(false);
+                super::EXIT_REQUESTED.store(true, super::Ordering::SeqCst);
+                if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT {
+                    BOOL(1)
+                } else {
+                    BOOL(0)
+                }
+            }
+            _ => BOOL(0),
+        }
+    }
+
+    pub fn install_shutdown_handlers() {
+        unsafe {
+            let _ = SetConsoleCtrlHandler(Some(console_ctrl_handler), true);
+        }
+    }
+
     unsafe extern "system" fn tray_wndproc(
         hwnd: HWND,
         msg: u32,
@@ -217,6 +247,18 @@ mod tray {
             } else if ev == WM_LBUTTONDBLCLK {
                 TRAY_SIGNALS.with(|v| v.borrow_mut().push(TraySignal::DoubleClick));
             }
+            return LRESULT(0);
+        }
+        if msg == WM_ENDSESSION {
+            if wparam.0 != 0 {
+                let _ = crate::season_world::desktop_theme::restore_applied_theme_if_needed(false);
+                super::EXIT_REQUESTED.store(true, super::Ordering::SeqCst);
+            }
+            return LRESULT(0);
+        }
+        if msg == WM_CLOSE {
+            let _ = crate::season_world::desktop_theme::restore_applied_theme_if_needed(false);
+            super::EXIT_REQUESTED.store(true, super::Ordering::SeqCst);
             return LRESULT(0);
         }
         DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -535,6 +577,16 @@ enum BgResult {
 }
 
 pub fn run_app(seasons_only: bool) {
+    if std::env::args().any(|a| a == "--restore-theme") {
+        let _ = LOG_PATH.set(data_dir().join("buddy.log"));
+        let restored = crate::season_world::desktop_theme::restore_original_theme();
+        log_line(&format!(
+            "CLI --restore-theme executed (restored={restored}); exiting."
+        ));
+        return;
+    }
+
+    EXIT_REQUESTED.store(false, Ordering::SeqCst);
     enable_dpi_awareness();
 
     let smoke_test = std::env::var("DESKTOPCAT_SMOKE_TEST")
@@ -546,6 +598,11 @@ pub fn run_app(seasons_only: bool) {
         "DesktopCat v{} starting (seasons_only={seasons_only}, smoke_test={smoke_test})",
         crate::version::VERSION
     ));
+
+    #[cfg(target_os = "windows")]
+    if !smoke_test {
+        tray::install_shutdown_handlers();
+    }
 
     #[cfg(target_os = "windows")]
     let _mutex = if smoke_test {
@@ -691,7 +748,7 @@ pub fn run_app(seasons_only: bool) {
     let mut running = true;
     let mut tick_count = 0usize;
 
-    while running {
+    while running && !EXIT_REQUESTED.load(Ordering::SeqCst) {
         pump_messages();
         let raw_events = drain_events();
         let mut win_actions: Vec<WindowAction> = Vec::new();
@@ -832,6 +889,7 @@ pub fn run_app(seasons_only: bool) {
                                     if bed_fullscreen_hidden {
                                         bed.win.hide();
                                     }
+                                    last_theme_check = Instant::now() - Duration::from_secs(10);
                                     let tip_now = build_tray_tooltip(seasons_only, &cfg, season_world.mode, season_world.active_theme);
                                     th.add_or_update(&tip_now);
                                 }
@@ -844,6 +902,7 @@ pub fn run_app(seasons_only: bool) {
                                         swc.mode = "world_only".to_string();
                                     }
                                     season_world.apply_config(&swc, pet.always_on_top);
+                                    last_theme_check = Instant::now() - Duration::from_secs(10);
                                     let tip_now = build_tray_tooltip(seasons_only, &cfg, season_world.mode, season_world.active_theme);
                                     th.add_or_update(&tip_now);
                                 }
@@ -1004,6 +1063,7 @@ pub fn run_app(seasons_only: bool) {
                     if bed_fullscreen_hidden {
                         bed.win.hide();
                     }
+                    last_theme_check = Instant::now() - Duration::from_secs(10);
                     #[cfg(target_os = "windows")]
                     if let Some(ref mut th) = tray_host {
                         let tip_now = build_tray_tooltip(
@@ -1318,20 +1378,60 @@ pub fn run_app(seasons_only: bool) {
         }
 
         // Seasonal desktop wallpaper & Windows accent color (throttled, background thread)
+        // Automatically applies when enabled and cleanly restores wallpaper/colors on deactivation.
         if !smoke_test && last_theme_check.elapsed() >= Duration::from_secs(2) {
             last_theme_check = Instant::now();
             let swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
             let wp = swc.desktop_wallpaper && season_world.mode.shows_world();
             let colors = swc.windows_colors && season_world.mode.shows_world();
-            let desired = (season_world.active_theme, wp, colors);
-            if (wp || colors) && last_theme_apply != Some(desired) {
-                last_theme_apply = Some(desired);
-                let theme_now = season_world.active_theme;
-                std::thread::spawn(move || {
-                    crate::season_world::desktop_theme::apply_seasonal_theme(theme_now, wp, colors);
-                });
-            } else if !wp && !colors {
+            let (prev_theme, prev_wp, prev_colors) = match last_theme_apply {
+                Some((t, w, c)) => (Some(t), w, c),
+                None => (None, false, false),
+            };
+            let wp_turned_off = prev_wp && !wp;
+            let colors_turned_off = prev_colors && !colors;
+
+            if !wp && !colors {
+                if wp_turned_off && colors_turned_off {
+                    log_line("Season World deactivated -> restoring original wallpaper & Windows colors.");
+                    std::thread::spawn(|| {
+                        let _ = crate::season_world::desktop_theme::restore_original_theme();
+                    });
+                } else if wp_turned_off {
+                    log_line("Desktop wallpaper toggled OFF -> restoring original wallpaper.");
+                    std::thread::spawn(|| {
+                        let _ = crate::season_world::desktop_theme::restore_original_wallpaper();
+                    });
+                } else if colors_turned_off {
+                    log_line("Windows accent colors toggled OFF -> restoring original colors.");
+                    std::thread::spawn(|| {
+                        let _ = crate::season_world::desktop_theme::restore_original_colors();
+                    });
+                }
                 last_theme_apply = None;
+            } else {
+                let need_apply_wp = wp && (!prev_wp || prev_theme != Some(season_world.active_theme));
+                let need_apply_colors =
+                    colors && (!prev_colors || prev_theme != Some(season_world.active_theme));
+                if wp_turned_off || colors_turned_off || need_apply_wp || need_apply_colors {
+                    last_theme_apply = Some((season_world.active_theme, wp, colors));
+                    let theme_now = season_world.active_theme;
+                    std::thread::spawn(move || {
+                        if wp_turned_off {
+                            let _ = crate::season_world::desktop_theme::restore_original_wallpaper();
+                        }
+                        if colors_turned_off {
+                            let _ = crate::season_world::desktop_theme::restore_original_colors();
+                        }
+                        if need_apply_wp || need_apply_colors {
+                            crate::season_world::desktop_theme::apply_seasonal_theme(
+                                theme_now,
+                                need_apply_wp,
+                                need_apply_colors,
+                            );
+                        }
+                    });
+                }
             }
         }
 
@@ -1654,6 +1754,12 @@ pub fn run_app(seasons_only: bool) {
     // Graceful shutdown
     let _ = Local::now().hour();
     let _ = points_per_event("chat");
+    if !smoke_test {
+        let restored = crate::season_world::desktop_theme::restore_applied_theme_if_needed(false);
+        log_line(&format!(
+            "Auto-reset Windows desktop theme on exit (restored={restored})."
+        ));
+    }
     global_qwen_manager().stop();
     flush_care(&cfg);
     cfg.save();

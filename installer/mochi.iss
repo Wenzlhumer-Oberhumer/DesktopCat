@@ -61,6 +61,7 @@ Filename: "{app}\DesktopCat.exe"; Flags: nowait; Check: WizardSilent
 Filename: "taskkill"; Parameters: "/IM DesktopCat.exe /F"; Flags: runhidden; RunOnceId: "KillDesktopCat"
 Filename: "taskkill"; Parameters: "/IM DesktopCat-SeasonsOnly.exe /F"; Flags: runhidden; RunOnceId: "KillDesktopCatSeasons"
 Filename: "taskkill"; Parameters: "/IM Mochi.exe /F"; Flags: runhidden; RunOnceId: "KillMochi"
+Filename: "{app}\DesktopCat.exe"; Parameters: "--restore-theme"; Flags: runhidden waituntilterminated; RunOnceId: "RestoreTheme"
 
 [Code]
 function InitializeSetup(): Boolean;

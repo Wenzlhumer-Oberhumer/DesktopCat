@@ -31,7 +31,7 @@ base64 = "0.22"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 tiny-skia = "0.11"
 fontdue = "0.9"
-image = { version = "0.25", default-features = false, features = ["png", "gif", "webp", "ico"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "ico"] }
 eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts"] }
 winit = "0.30"
 
@@ -44,6 +44,7 @@ features = [
     "Win32_Media_Audio",
     "Win32_Security",
     "Win32_Security_Credentials",
+    "Win32_System_Console",
     "Win32_System_DataExchange",
     "Win32_System_JobObjects",
     "Win32_System_LibraryLoader",

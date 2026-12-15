@@ -1,11 +1,83 @@
 use std::f32::consts::PI;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tiny_skia::{Color, Pixmap};
 
 use crate::gfx::{crescent_moon_path, rgb, rgba, Brush, Canvas, CurvePath, Pen, RectF};
 use crate::season_world::ActiveTheme;
+
+static THEME_APPLIED_WALLPAPER: AtomicBool = AtomicBool::new(false);
+static THEME_APPLIED_COLORS: AtomicBool = AtomicBool::new(false);
+static THEME_EPOCH: AtomicU64 = AtomicU64::new(0);
+static THEME_OP_LOCK: Mutex<()> = Mutex::new(());
+
+const EMBEDDED_WINTER_JPG: &[u8] = include_bytes!("../../assets/wallpapers/winter.jpg");
+const EMBEDDED_SPRING_JPG: &[u8] = include_bytes!("../../assets/wallpapers/spring.jpg");
+const EMBEDDED_SUMMER_JPG: &[u8] = include_bytes!("../../assets/wallpapers/summer.jpg");
+const EMBEDDED_AUTUMN_JPG: &[u8] = include_bytes!("../../assets/wallpapers/autumn.jpg");
+const EMBEDDED_HALLOWEEN_JPG: &[u8] = include_bytes!("../../assets/wallpapers/halloween.jpg");
+const EMBEDDED_NEW_YEAR_JPG: &[u8] = include_bytes!("../../assets/wallpapers/new_year.jpg");
+const EMBEDDED_STARRY_NIGHT_JPG: &[u8] = include_bytes!("../../assets/wallpapers/starry_night.jpg");
+
+fn embedded_wallpaper_bytes(theme: ActiveTheme) -> &'static [u8] {
+    match theme {
+        ActiveTheme::Winter => EMBEDDED_WINTER_JPG,
+        ActiveTheme::Spring => EMBEDDED_SPRING_JPG,
+        ActiveTheme::Summer => EMBEDDED_SUMMER_JPG,
+        ActiveTheme::Autumn => EMBEDDED_AUTUMN_JPG,
+        ActiveTheme::Halloween => EMBEDDED_HALLOWEEN_JPG,
+        ActiveTheme::NewYear => EMBEDDED_NEW_YEAR_JPG,
+        ActiveTheme::StarryNight => EMBEDDED_STARRY_NIGHT_JPG,
+    }
+}
+
+fn theme_cache_slug(theme: ActiveTheme) -> &'static str {
+    match theme {
+        ActiveTheme::Winter => "winter",
+        ActiveTheme::Spring => "spring",
+        ActiveTheme::Summer => "summer",
+        ActiveTheme::Autumn => "autumn",
+        ActiveTheme::Halloween => "halloween",
+        ActiveTheme::NewYear => "new_year",
+        ActiveTheme::StarryNight => "starry_night",
+    }
+}
+
+/// Decodes the embedded seasonal artwork JPEG for `theme` and scales it cleanly
+/// to the target monitor dimensions using Catmull-Rom aspect-preserving cover fit.
+pub fn render_embedded_wallpaper(
+    theme: ActiveTheme,
+    width: u32,
+    height: u32,
+) -> Option<image::DynamicImage> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let w = width.min(3840);
+    let h = height.min(2160);
+    let bytes = embedded_wallpaper_bytes(theme);
+    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok()?;
+    if img.width() == w && img.height() == h {
+        Some(img)
+    } else {
+        Some(img.resize_to_fill(w, h, image::imageops::FilterType::CatmullRom))
+    }
+}
+
+pub fn has_applied_wallpaper() -> bool {
+    THEME_APPLIED_WALLPAPER.load(Ordering::SeqCst)
+}
+
+pub fn has_applied_colors() -> bool {
+    THEME_APPLIED_COLORS.load(Ordering::SeqCst)
+}
+
+pub fn has_applied_any() -> bool {
+    has_applied_wallpaper() || has_applied_colors()
+}
 
 /// Persisted snapshot of the user's original Windows desktop wallpaper and
 /// accent/personalization registry keys so seasonal theming is 100% reversible.
@@ -174,7 +246,32 @@ pub fn backup_file_path() -> PathBuf {
 fn wallpaper_cache_path(theme: ActiveTheme) -> PathBuf {
     let dir = crate::paths::data_dir().join("wallpapers");
     let _ = std::fs::create_dir_all(&dir);
-    dir.join(format!("season_{:?}.png", theme))
+    dir.join(format!("season_{}_art_v2.png", theme_cache_slug(theme)))
+}
+
+fn save_seasonal_wallpaper_png(theme: ActiveTheme, w: u32, h: u32, wp_path: &Path) -> bool {
+    let tmp_path = wp_path.with_extension("png.tmp");
+    let saved_tmp = if let Some(img) = render_embedded_wallpaper(theme, w, h) {
+        img.save_with_format(&tmp_path, image::ImageFormat::Png)
+            .is_ok()
+    } else if let Some(pm) = generate_seasonal_wallpaper(theme, w, h) {
+        pm.save_png(&tmp_path).is_ok()
+    } else {
+        false
+    };
+    if !saved_tmp {
+        let _ = std::fs::remove_file(&tmp_path);
+        return false;
+    }
+    if std::fs::rename(&tmp_path, wp_path).is_ok() {
+        return true;
+    }
+    if std::fs::copy(&tmp_path, wp_path).is_ok() {
+        let _ = std::fs::remove_file(&tmp_path);
+        return true;
+    }
+    let _ = std::fs::remove_file(&tmp_path);
+    false
 }
 
 fn target_wallpaper_size() -> (u32, u32) {
@@ -236,11 +333,14 @@ pub fn apply_seasonal_theme(theme: ActiveTheme, apply_wallpaper: bool, apply_col
         return;
     }
 
+    let epoch = THEME_EPOCH.load(Ordering::SeqCst);
     backup_original_theme_if_needed();
 
     #[cfg(target_os = "windows")]
     {
-        if apply_wallpaper {
+        // Decode/resize embedded artwork before taking THEME_OP_LOCK so a concurrent
+        // restore or shutdown never blocks on image processing.
+        let prepared_wp: Option<PathBuf> = if apply_wallpaper {
             let (w, h) = target_wallpaper_size();
             let wp_path = wallpaper_cache_path(theme);
             let needs_render = match image::image_dimensions(&wp_path) {
@@ -248,55 +348,155 @@ pub fn apply_seasonal_theme(theme: ActiveTheme, apply_wallpaper: bool, apply_col
                 Err(_) => true,
             };
             let ready = if needs_render {
-                if let Some(pm) = generate_seasonal_wallpaper(theme, w, h) {
-                    pm.save_png(&wp_path).is_ok()
-                } else {
-                    false
-                }
+                save_seasonal_wallpaper_png(theme, w, h, &wp_path)
             } else {
                 true
             };
-            if ready {
-                win_platform::set_desktop_wallpaper(&wp_path);
-            }
+            if ready { Some(wp_path) } else { None }
+        } else {
+            None
+        };
+
+        let _guard = THEME_OP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if THEME_EPOCH.load(Ordering::SeqCst) != epoch {
+            return;
+        }
+
+        if let Some(wp_path) = prepared_wp {
+            THEME_APPLIED_WALLPAPER.store(true, Ordering::SeqCst);
+            win_platform::set_desktop_wallpaper(&wp_path);
         }
 
         if apply_colors {
             let spec = SeasonalAccentSpec::for_theme(theme);
             let original_apps_light = load_backup_from_path(&backup_file_path())
                 .and_then(|b| b.personalize.apps_use_light_theme);
+            THEME_APPLIED_COLORS.store(true, Ordering::SeqCst);
             win_platform::apply_accent_colors(spec, original_apps_light);
         }
     }
 
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = theme;
+        let _ = (theme, epoch);
     }
 }
 
-/// Reads `original_windows_theme.json`, restores the original wallpaper path
-/// and all original HKCU registry values, and broadcasts `WM_SETTINGCHANGE`.
-/// Safe no-op in test/smoke mode. Returns `true` when restored successfully.
-pub fn restore_original_theme() -> bool {
+/// Restores ONLY the user's original desktop wallpaper path from
+/// `original_windows_theme.json`. Safe no-op in test/smoke mode.
+pub fn restore_original_wallpaper() -> bool {
     if is_test_or_smoke_mode() {
         return false;
     }
+    THEME_EPOCH.fetch_add(1, Ordering::SeqCst);
+    let _guard = THEME_OP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = backup_file_path();
     let Some(backup) = load_backup_from_path(&path) else {
+        THEME_APPLIED_WALLPAPER.store(false, Ordering::SeqCst);
         return false;
     };
 
     #[cfg(target_os = "windows")]
     {
-        win_platform::restore_theme(&backup);
+        win_platform::restore_wallpaper(&backup);
+        THEME_APPLIED_WALLPAPER.store(false, Ordering::SeqCst);
         true
     }
 
     #[cfg(not(target_os = "windows"))]
     {
         let _ = backup;
+        THEME_APPLIED_WALLPAPER.store(false, Ordering::SeqCst);
         false
+    }
+}
+
+/// Restores ONLY the user's original Windows accent/DWM/Personalize colors
+/// (including `AccentPalette`) from `original_windows_theme.json` and broadcasts
+/// `WM_SETTINGCHANGE`. Safe no-op in test/smoke mode.
+pub fn restore_original_colors() -> bool {
+    if is_test_or_smoke_mode() {
+        return false;
+    }
+    THEME_EPOCH.fetch_add(1, Ordering::SeqCst);
+    let _guard = THEME_OP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = backup_file_path();
+    let Some(backup) = load_backup_from_path(&path) else {
+        THEME_APPLIED_COLORS.store(false, Ordering::SeqCst);
+        return false;
+    };
+
+    #[cfg(target_os = "windows")]
+    {
+        win_platform::restore_colors(&backup);
+        THEME_APPLIED_COLORS.store(false, Ordering::SeqCst);
+        true
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = backup;
+        THEME_APPLIED_COLORS.store(false, Ordering::SeqCst);
+        false
+    }
+}
+
+/// Reads `original_windows_theme.json`, restores BOTH the original wallpaper path
+/// and all original HKCU registry values, and broadcasts `WM_SETTINGCHANGE`.
+/// Safe no-op in test/smoke mode. Returns `true` when restored successfully.
+pub fn restore_original_theme() -> bool {
+    if is_test_or_smoke_mode() {
+        return false;
+    }
+    THEME_EPOCH.fetch_add(1, Ordering::SeqCst);
+    let _guard = THEME_OP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = backup_file_path();
+    let Some(backup) = load_backup_from_path(&path) else {
+        THEME_APPLIED_WALLPAPER.store(false, Ordering::SeqCst);
+        THEME_APPLIED_COLORS.store(false, Ordering::SeqCst);
+        return false;
+    };
+
+    #[cfg(target_os = "windows")]
+    {
+        win_platform::restore_theme(&backup);
+        THEME_APPLIED_WALLPAPER.store(false, Ordering::SeqCst);
+        THEME_APPLIED_COLORS.store(false, Ordering::SeqCst);
+        true
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = backup;
+        THEME_APPLIED_WALLPAPER.store(false, Ordering::SeqCst);
+        THEME_APPLIED_COLORS.store(false, Ordering::SeqCst);
+        false
+    }
+}
+
+/// Restores whichever desktop theme parts (wallpaper and/or Windows colors)
+/// DesktopCat actually modified in this session, unless `force` is `true`
+/// (in which case both are restored unconditionally when a backup exists).
+pub fn restore_applied_theme_if_needed(force: bool) -> bool {
+    if is_test_or_smoke_mode() {
+        return false;
+    }
+    THEME_EPOCH.fetch_add(1, Ordering::SeqCst);
+    if force {
+        return restore_original_theme();
+    }
+    let (wp, col) = {
+        let _guard = THEME_OP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            THEME_APPLIED_WALLPAPER.load(Ordering::SeqCst),
+            THEME_APPLIED_COLORS.load(Ordering::SeqCst),
+        )
+    };
+    match (wp, col) {
+        (true, true) => restore_original_theme(),
+        (true, false) => restore_original_wallpaper(),
+        (false, true) => restore_original_colors(),
+        (false, false) => false,
     }
 }
 
@@ -629,7 +829,14 @@ mod win_platform {
         broadcast_color_change(Some(colorization));
     }
 
-    pub fn restore_theme(backup: &OriginalWindowsTheme) {
+    pub fn restore_wallpaper(backup: &OriginalWindowsTheme) {
+        // Restore original wallpaper (empty string restores solid color desktop)
+        if backup.wallpaper_path.is_empty() || Path::new(&backup.wallpaper_path).exists() {
+            set_desktop_wallpaper_str(&backup.wallpaper_path);
+        }
+    }
+
+    pub fn restore_colors(backup: &OriginalWindowsTheme) {
         // Restore DWM values
         restore_hkcu_opt_dword(SUBKEY_DWM, "AccentColor", backup.dwm.accent_color);
         restore_hkcu_opt_dword(
@@ -673,12 +880,12 @@ mod win_platform {
             backup.personalize.color_prevalence,
         );
 
-        // Restore original wallpaper (empty string restores solid color desktop)
-        if backup.wallpaper_path.is_empty() || Path::new(&backup.wallpaper_path).exists() {
-            set_desktop_wallpaper_str(&backup.wallpaper_path);
-        }
-
         broadcast_color_change(backup.dwm.colorization_color);
+    }
+
+    pub fn restore_theme(backup: &OriginalWindowsTheme) {
+        restore_colors(backup);
+        restore_wallpaper(backup);
     }
 }
 
@@ -2769,10 +2976,49 @@ mod tests {
     }
 
     #[test]
+    fn embedded_all_seven_seasonal_wallpapers_decode_and_scale() {
+        let mut distinct_checksums = std::collections::HashSet::new();
+        for theme in ALL_THEMES {
+            let img = render_embedded_wallpaper(theme, 320, 180)
+                .unwrap_or_else(|| panic!("embedded wallpaper decode failed for {:?}", theme));
+            assert_eq!(img.width(), 320);
+            assert_eq!(img.height(), 180);
+
+            let rgb = img.to_rgb8();
+            let raw = rgb.as_raw();
+            let non_zero = raw.iter().filter(|&&b| b != 0).count();
+            assert!(
+                non_zero > raw.len() / 2,
+                "embedded wallpaper for {:?} appears blank",
+                theme
+            );
+
+            let mut hash: u64 = 14695981039346656037;
+            for &b in raw.iter().step_by(17) {
+                hash ^= b as u64;
+                hash = hash.wrapping_mul(1099511628211);
+            }
+            distinct_checksums.insert(hash);
+        }
+        assert_eq!(
+            distinct_checksums.len(),
+            7,
+            "all 7 embedded seasonal wallpapers must be distinct"
+        );
+        assert!(render_embedded_wallpaper(ActiveTheme::Winter, 0, 180).is_none());
+        assert!(render_embedded_wallpaper(ActiveTheme::Spring, 320, 0).is_none());
+    }
+
+    #[test]
     fn apply_and_restore_are_safe_noops_in_test_mode() {
         // Must never panic or modify real Windows desktop/registry under cfg!(test)
         backup_original_theme_if_needed();
         apply_seasonal_theme(ActiveTheme::Winter, true, true);
+        assert!(!has_applied_any());
+        assert!(!restore_original_wallpaper());
+        assert!(!restore_original_colors());
         assert!(!restore_original_theme());
+        assert!(!restore_applied_theme_if_needed(false));
+        assert!(!restore_applied_theme_if_needed(true));
     }
 }
