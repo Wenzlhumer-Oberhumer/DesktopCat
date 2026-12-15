@@ -9,21 +9,25 @@ pub const ARROW_H: f32 = 11.0;
 pub const CARD_RADIUS: f32 = 18.0;
 
 #[inline]
-pub fn bg_top() -> Color { Color::from_rgba8(53, 55, 61, 248) }
+pub fn bg_top() -> Color { tok(crate::theme::PANEL, 248) }
 #[inline]
-pub fn bg_bot() -> Color { Color::from_rgba8(38, 40, 44, 248) }
+pub fn bg_bot() -> Color { tok(crate::theme::BG, 248) }
 #[inline]
-pub fn border_col() -> Color { Color::from_rgba8(82, 86, 98, 220) }
+pub fn border_col() -> Color { tok(crate::theme::BORDER, 220) }
 #[inline]
-pub fn accent_pink() -> Color { Color::from_rgba8(255, 143, 177, 255) }
+pub fn accent_pink() -> Color { tok(crate::theme::ACCENT, 255) }
 #[inline]
-pub fn text_white() -> Color { Color::from_rgba8(245, 246, 250, 255) }
+pub fn text_white() -> Color { tok(crate::theme::TEXT, 255) }
 #[inline]
-pub fn text_muted() -> Color { Color::from_rgba8(178, 184, 198, 255) }
+pub fn text_muted() -> Color { tok(crate::theme::MUTED, 255) }
 #[inline]
-pub fn input_bg() -> Color { Color::from_rgba8(26, 28, 32, 240) }
+pub fn input_bg() -> Color { tok(crate::theme::INPUT, 240) }
 #[inline]
-pub fn input_border() -> Color { Color::from_rgba8(78, 82, 95, 255) }
+pub fn input_border() -> Color { tok(crate::theme::BORDER, 255) }
+
+fn tok(c: crate::theme::Rgb, a: u8) -> Color {
+    Color::from_rgba8(c.0, c.1, c.2, a)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CardPlacement {

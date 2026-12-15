@@ -216,6 +216,15 @@ fn run_eframe_host(
         options,
         Box::new(move |cc| {
             apply_cozy_theme(&cc.egui_ctx);
+            #[cfg(target_os = "windows")]
+            {
+                use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                if let Ok(h) = cc.window_handle() {
+                    if let RawWindowHandle::Win32(w) = h.as_raw() {
+                        apply_win11_frame(w.hwnd.get());
+                    }
+                }
+            }
             Ok(Box::new(DialogHostApp::new(
                 cfg,
                 store,
@@ -226,6 +235,26 @@ fn run_eframe_host(
             )))
         }),
     );
+}
+
+/// Windows 11 look (#12): dark title bar tinted like the dialog background + rounded corners.
+/// ponytail: no Mica — egui paints an opaque background over it; needs a transparent egui frame.
+#[cfg(target_os = "windows")]
+fn apply_win11_frame(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWCP_ROUND,
+    };
+    let h = HWND(hwnd as *mut _);
+    let (r, g, b) = crate::theme::BG;
+    let caption: u32 = r as u32 | (g as u32) << 8 | (b as u32) << 16; // COLORREF = 0x00BBGGRR
+    let dark: i32 = 1;
+    unsafe {
+        let _ = DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
+        let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND as *const _ as _, 4);
+        let _ = DwmSetWindowAttribute(h, DWMWA_CAPTION_COLOR, &caption as *const _ as _, 4);
+    }
 }
 
 fn load_window_icon(seasons_only: bool) -> Option<egui::IconData> {
@@ -317,14 +346,17 @@ impl PreviewTexture {
     }
 }
 
-pub const COL_BG: Color32 = Color32::from_rgb(33, 35, 42);
-pub const COL_PANEL: Color32 = Color32::from_rgb(45, 48, 57);
-pub const COL_ACCENT: Color32 = Color32::from_rgb(255, 143, 177);
-pub const COL_TEXT: Color32 = Color32::from_rgb(242, 244, 248);
-pub const COL_MUTED: Color32 = Color32::from_rgb(168, 174, 190);
-pub const COL_OK: Color32 = Color32::from_rgb(110, 224, 160);
-pub const COL_WARN: Color32 = Color32::from_rgb(255, 196, 107);
-pub const COL_ERR: Color32 = Color32::from_rgb(255, 120, 130);
+const fn tok(c: crate::theme::Rgb) -> Color32 {
+    Color32::from_rgb(c.0, c.1, c.2)
+}
+pub const COL_BG: Color32 = tok(crate::theme::BG);
+pub const COL_PANEL: Color32 = tok(crate::theme::PANEL);
+pub const COL_ACCENT: Color32 = tok(crate::theme::ACCENT);
+pub const COL_TEXT: Color32 = tok(crate::theme::TEXT);
+pub const COL_MUTED: Color32 = tok(crate::theme::MUTED);
+pub const COL_OK: Color32 = tok(crate::theme::OK);
+pub const COL_WARN: Color32 = tok(crate::theme::WARN);
+pub const COL_ERR: Color32 = tok(crate::theme::ERR);
 
 pub fn is_en() -> bool {
     crate::i18n::lang() == "en"
@@ -444,6 +476,7 @@ struct DialogHostApp {
     store: Arc<MemoryStore>,
     seasons_only: bool,
     page: DialogPage,
+    fade_gen: u32,
     visible: bool,
     shutting_down: bool,
     cmd_rx: Receiver<DialogCmd>,
@@ -468,6 +501,7 @@ impl DialogHostApp {
         let onboarding_state = onboarding::OnboardingState::from_cfg(&cfg);
         let tree_state = character_tree::CharacterTreeState::from_cfg(&cfg);
         Self {
+            fade_gen: 0,
             cfg,
             store,
             seasons_only,
@@ -485,6 +519,7 @@ impl DialogHostApp {
     }
 
     fn reload_page_state(&mut self) {
+        self.fade_gen = self.fade_gen.wrapping_add(1);
         self.settings_state = settings::SettingsState::from_cfg(&self.cfg);
         self.onboarding_state = onboarding::OnboardingState::from_cfg(&self.cfg);
         self.tree_state = character_tree::CharacterTreeState::from_cfg(&self.cfg);
@@ -569,9 +604,13 @@ impl eframe::App for DialogHostApp {
             }
         }
 
+        // Animations (#13): each page fades in when opened or switched.
+        let fade_id = egui::Id::new(("page_fade", self.page as u8, self.fade_gen));
+        let opacity = ctx.animate_bool_with_time(fade_id, true, 0.18);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(COL_BG).inner_margin(Margin::same(16)))
             .show(ctx, |ui| {
+                ui.set_opacity(opacity);
                 match self.page {
                     DialogPage::Settings => {
                         settings::ui(
