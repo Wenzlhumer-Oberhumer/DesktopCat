@@ -221,19 +221,44 @@ pub struct Book {
 }
 
 /// All content files, in reading order. Each content file belongs to one manuscript.
-pub const FILES: &[(&str, &str)] = &[
-    ("01_main", include_str!("../../assets/story/01_main.json")),
-    ("02_fensterplatz", include_str!("../../assets/story/02_fensterplatz.json")),
-    ("03_nachtschicht", include_str!("../../assets/story/03_nachtschicht.json")),
-    ("04_marktgasse", include_str!("../../assets/story/04_marktgasse.json")),
-    ("05_flussbiegung", include_str!("../../assets/story/05_flussbiegung.json")),
-    ("06_geheimnisse", include_str!("../../assets/story/06_geheimnisse.json")),
-    ("08_roles", include_str!("../../assets/story/08_roles.json")),
-    ("09_kleine_tage", include_str!("../../assets/story/09_kleine_tage.json")),
-    ("10_schliessfach", include_str!("../../assets/story/10_schliessfach.json")),
+pub const NAMES: &[&str] = &[
+    "01_main", "02_fensterplatz", "03_nachtschicht", "04_marktgasse", "05_flussbiegung",
+    "06_geheimnisse", "08_roles", "09_kleine_tage", "10_schliessfach",
 ];
 
-pub fn parse(files: &[(&str, &str)]) -> Result<Book, String> {
+#[cfg(not(test))]
+const FILES: &[&str] = &[
+    include_str!("../../assets/story/01_main.json"),
+    include_str!("../../assets/story/02_fensterplatz.json"),
+    include_str!("../../assets/story/03_nachtschicht.json"),
+    include_str!("../../assets/story/04_marktgasse.json"),
+    include_str!("../../assets/story/05_flussbiegung.json"),
+    include_str!("../../assets/story/06_geheimnisse.json"),
+    include_str!("../../assets/story/08_roles.json"),
+    include_str!("../../assets/story/09_kleine_tage.json"),
+    include_str!("../../assets/story/10_schliessfach.json"),
+];
+
+/// (name, json). Release builds embed the files; tests read them from disk so content edits
+/// need no recompile.
+pub fn sources() -> Vec<(String, String)> {
+    #[cfg(not(test))]
+    {
+        NAMES.iter().zip(FILES).map(|(n, r)| (n.to_string(), r.to_string())).collect()
+    }
+    #[cfg(test)]
+    {
+        NAMES
+            .iter()
+            .map(|n| {
+                let p = format!("{}/assets/story/{n}.json", env!("CARGO_MANIFEST_DIR"));
+                (n.to_string(), std::fs::read_to_string(p).unwrap_or_else(|_| "{}".into()))
+            })
+            .collect()
+    }
+}
+
+pub fn parse(files: &[(String, String)]) -> Result<Book, String> {
     let mut b = Book::default();
     for (name, raw) in files {
         let f: File = serde_json::from_str(raw).map_err(|e| format!("{name}: {e}"))?;
@@ -251,8 +276,8 @@ pub fn book() -> &'static Book {
     // One broken file must not take the whole book down; the strict check is a test.
     B.get_or_init(|| {
         let mut all = Book::default();
-        for f in FILES {
-            match parse(std::slice::from_ref(f)) {
+        for f in sources() {
+            match parse(std::slice::from_ref(&f)) {
                 Ok(b) => {
                     all.scenes.extend(b.scenes);
                     all.puzzles.extend(b.puzzles);

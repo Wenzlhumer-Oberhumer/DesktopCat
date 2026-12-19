@@ -29,8 +29,8 @@ fn b() -> &'static Book {
 }
 
 fn file(name: &str) -> Value {
-    let raw = FILES.iter().find(|(n, _)| *n == name).map(|(_, r)| *r).unwrap_or("{}");
-    serde_json::from_str(raw).unwrap_or_else(|e| panic!("{name}: {e}"))
+    let raw = sources().into_iter().find(|(n, _)| n == name).map(|(_, r)| r).unwrap_or_else(|| "{}".into());
+    serde_json::from_str(&raw).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 fn strings(v: &Value, key_filter: Option<&str>, out: &mut Vec<String>) {
@@ -55,7 +55,7 @@ fn squash(s: &str) -> String {
 
 fn all_de() -> String {
     let mut out = Vec::new();
-    for (n, _) in FILES {
+    for n in NAMES {
         strings(&file(n), Some("de"), &mut out);
         // Untranslatable data (shown codes, answers) also counts as visible German text.
         strings(&file(n), Some("shown"), &mut out);
@@ -606,7 +606,7 @@ fn ui_words_are_used() {
 
 #[test]
 fn every_scene_parses_and_references_exist() {
-    let bk = parse(FILES).expect("content parses");
+    let bk = parse(&sources()).expect("content parses");
     for s in &bk.scenes {
         for st in &s.steps {
             if let StepKind::Puzzle { id } = &st.kind {
