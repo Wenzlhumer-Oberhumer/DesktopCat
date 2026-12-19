@@ -72,6 +72,36 @@ fn now_ts() -> f64 {
         .unwrap_or(0.0)
 }
 
+/// Schema steps; index = version it upgrades from. Append only once released.
+const MIGRATIONS: &[&str] = &[
+    // v1 (7.0): pets, money, inventory. 6.x data becomes pet 1 (Kylie);
+    // 6.x treats are converted 1:1 into Kylie's cash on top of the 25 starting cash.
+    "CREATE TABLE IF NOT EXISTS pets(
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, species TEXT NOT NULL,
+        stage INTEGER NOT NULL DEFAULT 5, progress REAL NOT NULL DEFAULT 0, active_days INTEGER NOT NULL DEFAULT 0,
+        last_active_day TEXT, born REAL, traits TEXT NOT NULL DEFAULT '{}', habits TEXT NOT NULL DEFAULT '{}',
+        prefs TEXT NOT NULL DEFAULT '{}', house TEXT NOT NULL DEFAULT '{}',
+        hunger REAL NOT NULL DEFAULT 80, happiness REAL NOT NULL DEFAULT 80, energy REAL NOT NULL DEFAULT 80,
+        job TEXT, active INTEGER NOT NULL DEFAULT 1);
+     CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, balance INTEGER NOT NULL CHECK(balance >= 0));
+     CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY, ts REAL NOT NULL, account TEXT NOT NULL,
+        delta INTEGER NOT NULL, balance INTEGER NOT NULL, memo TEXT NOT NULL, ref TEXT);
+     CREATE TABLE IF NOT EXISTS inventory(owner TEXT NOT NULL, item TEXT NOT NULL, qty INTEGER NOT NULL CHECK(qty >= 0),
+        PRIMARY KEY(owner, item));
+     CREATE TABLE IF NOT EXISTS loans(id INTEGER PRIMARY KEY, pet_id INTEGER NOT NULL, principal INTEGER NOT NULL,
+        rate REAL NOT NULL, remaining INTEGER NOT NULL, taken REAL NOT NULL);
+     CREATE TABLE IF NOT EXISTS holdings(pet_id INTEGER NOT NULL, symbol TEXT NOT NULL, qty REAL NOT NULL CHECK(qty >= 0),
+        cost INTEGER NOT NULL, PRIMARY KEY(pet_id, symbol));
+     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, ts REAL NOT NULL, pet_id INTEGER, kind TEXT NOT NULL, text TEXT NOT NULL);
+     ALTER TABLE facts ADD COLUMN pet_id INTEGER NOT NULL DEFAULT 1;
+     ALTER TABLE messages ADD COLUMN pet_id INTEGER NOT NULL DEFAULT 1;
+     INSERT OR IGNORE INTO accounts VALUES('cash:1', 25 + MAX(0, COALESCE((SELECT CAST(value AS INTEGER) FROM stats WHERE key='treats'), 0)));
+     INSERT OR IGNORE INTO accounts VALUES('bank', 50);
+     INSERT INTO ledger(ts, account, delta, balance, memo) SELECT strftime('%s','now'), id, balance, balance, 'Start 7.0' FROM accounts;
+     INSERT OR IGNORE INTO inventory SELECT 'shared', 'acc:' || substr(key, 7), 1 FROM stats WHERE key LIKE 'owned:%';
+     INSERT OR IGNORE INTO inventory VALUES('shared', 'food:kibble', 6);",
+];
+
 impl MemoryStore {
     pub fn open_default() -> rusqlite::Result<Self> {
         Self::open(data_dir().join("mochi.db"))
@@ -91,6 +121,13 @@ impl MemoryStore {
         Ok(store)
     }
 
+    /// Shared connection/lock for the 7.0 game tables (src/game).
+    pub(crate) fn with_db<T>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+        let _g = self.lock.lock().unwrap();
+        let mut db = self.conn()?;
+        f(&mut db)
+    }
+
     fn conn(&self) -> rusqlite::Result<Connection> {
         let c = Connection::open(&self.path)?;
         c.busy_timeout(std::time::Duration::from_secs(10))?;
@@ -99,7 +136,7 @@ impl MemoryStore {
 
     fn init_db(&self) -> rusqlite::Result<()> {
         let _g = self.lock.lock().unwrap();
-        let db = self.conn()?;
+        let mut db = self.conn()?;
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS conversations(id INTEGER PRIMARY KEY, started REAL, character TEXT, title TEXT);
              CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, conversation_id INTEGER, ts REAL, role TEXT, text TEXT);
@@ -115,7 +152,50 @@ impl MemoryStore {
              CREATE TABLE IF NOT EXISTS play_preferences(game TEXT PRIMARY KEY, count INTEGER);
              CREATE TABLE IF NOT EXISTS play_badges(name TEXT PRIMARY KEY);",
         )?;
-        Ok(())
+        self.migrate(&mut db)
+    }
+
+    /// Versioned schema steps (`PRAGMA user_version`). Before any step runs, the whole DB and
+    /// config.json are copied to `backups/`. Steps run in one transaction; legacy 6.x data stays
+    /// untouched so an older version can still read it.
+    fn migrate(&self, db: &mut Connection) -> rusqlite::Result<()> {
+        let version: usize = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version >= MIGRATIONS.len() {
+            return Ok(());
+        }
+        let has_data: i64 = db.query_row(
+            "SELECT (SELECT COUNT(*) FROM stats) + (SELECT COUNT(*) FROM messages) + (SELECT COUNT(*) FROM facts)",
+            [], |r| r.get(0))?;
+        if has_data > 0 {
+            self.backup(db, version);
+        }
+        let tx = db.transaction()?;
+        for step in &MIGRATIONS[version..] {
+            tx.execute_batch(step)?;
+        }
+        tx.execute_batch(&format!("PRAGMA user_version = {}", MIGRATIONS.len()))?;
+        tx.commit()
+    }
+
+    fn backup(&self, db: &Connection, version: usize) {
+        let Some(dir) = self.path.parent().map(|p| p.join("backups")) else { return };
+        let _ = std::fs::create_dir_all(&dir);
+        let stamp = Local::now().format("%Y%m%d-%H%M%S");
+        let target = dir.join(format!("mochi-v{version}-{stamp}.db"));
+        if let Err(e) = db.execute("VACUUM INTO ?1", [target.to_string_lossy()]) {
+            crate::app::log_line(&format!("DB backup failed: {e}"));
+        }
+        let cfg = dir.parent().unwrap().join("config.json");
+        let _ = std::fs::copy(&cfg, dir.join(format!("config-v{version}-{stamp}.json")));
+        // ponytail: keep the 10 newest backups.
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+            files.sort();
+            let n = files.len();
+            for old in files.into_iter().take(n.saturating_sub(20)) {
+                let _ = std::fs::remove_file(old);
+            }
+        }
     }
 
     pub fn add_message(&self, role: &str, text: &str, character: &str) {
@@ -703,6 +783,13 @@ impl MemoryStore {
                 "play_records",
                 "play_preferences",
                 "play_badges",
+                "pets",
+                "accounts",
+                "ledger",
+                "inventory",
+                "loans",
+                "holdings",
+                "events",
             ] {
                 let _ = tx.execute(&format!("DELETE FROM {tbl}"), []);
             }
@@ -715,6 +802,36 @@ impl MemoryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migrating_a_68_db_backs_up_and_converts_once() {
+        let dir = std::env::temp_dir().join(format!("dc_mig_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("mochi.db");
+        {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch(
+                "CREATE TABLE stats(key TEXT PRIMARY KEY, value TEXT);
+                 CREATE TABLE facts(id INTEGER PRIMARY KEY, ts REAL, text TEXT, due_date TEXT NULL, kind TEXT DEFAULT 'fact');
+                 CREATE TABLE messages(id INTEGER PRIMARY KEY, conversation_id INTEGER, ts REAL, role TEXT, text TEXT);
+                 INSERT INTO stats VALUES('treats','40'),('owned:cape','1');
+                 INSERT INTO facts(ts,text) VALUES(1,'mag Tee');",
+            ).unwrap();
+        }
+        std::fs::write(dir.join("config.json"), "{}").unwrap();
+        for _ in 0..2 {
+            let store = MemoryStore::open(&path).unwrap();
+            let (cash, bank, cape, legacy, facts_pet): (i64, i64, i64, String, i64) = store.with_db(|db| db.query_row(
+                "SELECT (SELECT balance FROM accounts WHERE id='cash:1'), (SELECT balance FROM accounts WHERE id='bank'),
+                        (SELECT qty FROM inventory WHERE item='acc:cape'), (SELECT value FROM stats WHERE key='treats'),
+                        (SELECT pet_id FROM facts)", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))).unwrap();
+            assert_eq!((cash, bank, cape, legacy.as_str(), facts_pet), (65, 50, 1, "40", 1));
+        }
+        let backups: Vec<_> = std::fs::read_dir(dir.join("backups")).unwrap().flatten().collect();
+        assert_eq!(backups.len(), 2, "one DB + one config backup, only for the first open");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn separate_consent_and_erasure_preserve_play_records() {
