@@ -1,7 +1,9 @@
-//! Daily quests (#6): three per day, picked deterministically from the date.
-//! Progress is counted in `fun::add_friendship_points`, the one place all activity flows through.
+//! Daily quests (#6): three per day, picked deterministically from the date, plus three weekly
+//! tasks with bigger rewards (7.0 goals). Progress is counted in `fun::add_friendship_points`,
+//! the one place all activity flows through; focus sessions and expeditions record directly.
+//! Each payout is claimed once per day/week key (`qdone:` / `wdone:` stats), so nothing pays twice.
 
-use chrono::{Datelike, Local};
+use chrono::{Datelike, Local, NaiveDate};
 
 use crate::i18n;
 use crate::memory_store::MemoryStore;
@@ -32,23 +34,62 @@ const POOL: &[Quest] = &[
     Quest { kind: "curious", goal: 1, reward: 6, de: "Beantworte {n} neugierige Frage", en: "Answer {n} curious question" },
 ];
 
-fn today() -> String {
-    Local::now().format("%Y-%m-%d").to_string()
+const WEEK_POOL: &[Quest] = &[
+    Quest { kind: "quest", goal: 7, reward: 40, de: "Schaff {n} Tagesaufgaben", en: "Finish {n} daily quests" },
+    Quest { kind: "chat", goal: 25, reward: 30, de: "Schreib {n} Nachrichten", en: "Send {n} messages" },
+    Quest { kind: "play", goal: 12, reward: 30, de: "Spiel {n}× zusammen", en: "Play together {n}×" },
+    Quest { kind: "focus", goal: 3, reward: 45, de: "Schließ {n} Fokuszeiten ab", en: "Finish {n} focus sessions" },
+    Quest { kind: "expedition", goal: 2, reward: 40, de: "Schick {n}× jemanden auf Expedition", en: "Send someone on {n} expeditions" },
+    Quest { kind: "treat", goal: 10, reward: 30, de: "Gib {n} Leckerlis", en: "Give {n} treats" },
+];
+
+fn day_key(d: NaiveDate) -> String {
+    d.format("%Y-%m-%d").to_string()
+}
+
+/// ISO week ("2026-W53"): the week-year, not the calendar year, so New Year's week stays one week.
+pub fn week_key(d: NaiveDate) -> String {
+    d.format("%G-W%V").to_string()
+}
+
+fn today() -> NaiveDate {
+    Local::now().date_naive()
+}
+
+fn pick(pool: &'static [Quest], n: usize) -> Vec<&'static Quest> {
+    let mut idx: Vec<usize> = (0..pool.len()).collect();
+    // ponytail: rotate by day/week number; true shuffle not needed for 3-of-n.
+    idx.rotate_left((n * 3) % pool.len());
+    idx.into_iter().take(3).map(|i| &pool[i]).collect()
+}
+
+pub fn quests_on(d: NaiveDate) -> Vec<&'static Quest> {
+    pick(POOL, d.num_days_from_ce() as usize)
 }
 
 pub fn todays_quests() -> Vec<&'static Quest> {
-    let d = Local::now().date_naive().num_days_from_ce() as usize;
-    let mut idx: Vec<usize> = (0..POOL.len()).collect();
-    // ponytail: rotate by day number; true shuffle not needed for 3-of-7.
-    idx.rotate_left((d * 3) % POOL.len());
-    idx.into_iter().take(3).map(|i| &POOL[i]).collect()
+    quests_on(today())
+}
+
+pub fn weekly_on(d: NaiveDate) -> Vec<&'static Quest> {
+    let w = d.iso_week();
+    pick(WEEK_POOL, (w.year() * 53 + w.week() as i32) as usize)
+}
+
+pub fn this_weeks_quests() -> Vec<&'static Quest> {
+    weekly_on(today())
+}
+
+fn stat_i(store: &MemoryStore, key: &str) -> i64 {
+    store.get_stat(key).and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
 pub fn progress(store: &MemoryStore, q: &Quest) -> i64 {
-    store
-        .get_stat(&format!("quest:{}:{}", today(), q.kind))
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0)
+    stat_i(store, &format!("quest:{}:{}", day_key(today()), q.kind))
+}
+
+pub fn weekly_progress(store: &MemoryStore, q: &Quest) -> i64 {
+    stat_i(store, &format!("wquest:{}:{}", week_key(today()), q.kind))
 }
 
 /// 7.0: 🍪 are Kylie's cash (pet 1). The 6.x `treats` stat is kept untouched for downgrades.
@@ -63,13 +104,34 @@ pub fn reward(store: &MemoryStore, amount: i64, memo: &str) {
 
 /// Counts an activity; returns the quest just completed (if any) after paying its reward.
 pub fn record(store: &MemoryStore, kind: &str) -> Option<String> {
-    let q = todays_quests().into_iter().find(|q| q.kind == kind)?;
-    let n = store.increment_stat(&format!("quest:{}:{}", today(), kind), 1);
-    if n != q.goal {
+    record_on(store, kind, today())
+}
+
+pub fn record_on(store: &MemoryStore, kind: &str, d: NaiveDate) -> Option<String> {
+    let weekly = record_weekly(store, kind, d);
+    let daily = (|| {
+        let q = quests_on(d).into_iter().find(|q| q.kind == kind)?;
+        let day = day_key(d);
+        let n = store.increment_stat(&format!("quest:{day}:{kind}"), 1);
+        if n != q.goal || !crate::game::goals::claim(store, &format!("qdone:{day}:{kind}")) {
+            return None;
+        }
+        reward(store, q.reward, "Tagesaufgabe");
+        store.increment_stat("quests_done", 1);
+        let _ = record_weekly(store, "quest", d);
+        Some(q.title())
+    })();
+    daily.or(weekly)
+}
+
+fn record_weekly(store: &MemoryStore, kind: &str, d: NaiveDate) -> Option<String> {
+    let q = weekly_on(d).into_iter().find(|q| q.kind == kind)?;
+    let week = week_key(d);
+    let n = store.increment_stat(&format!("wquest:{week}:{kind}"), 1);
+    if n != q.goal || !crate::game::goals::claim(store, &format!("wdone:{week}:{kind}")) {
         return None;
     }
-    reward(store, q.reward, "Tagesaufgabe");
-    store.increment_stat("quests_done", 1);
+    reward(store, q.reward, "Wochenaufgabe");
     Some(q.title())
 }
 
@@ -108,5 +170,51 @@ mod tests {
         assert_eq!(q.len(), 3);
         assert!(is_premium("cape") && !is_premium("bow"));
         assert!(q[0].kind != q[1].kind && q[1].kind != q[2].kind && q[0].kind != q[2].kind);
+        let w = this_weeks_quests();
+        assert!(w.len() == 3 && w[0].kind != w[1].kind && w[1].kind != w[2].kind && w[0].kind != w[2].kind);
+    }
+
+    #[test]
+    fn week_keys_follow_iso_weeks_across_new_year() {
+        let d = |y, m, day| NaiveDate::from_ymd_opt(y, m, day).unwrap();
+        assert_eq!(week_key(d(2026, 12, 28)), "2026-W53");
+        assert_eq!(week_key(d(2027, 1, 3)), "2026-W53");
+        assert_eq!(week_key(d(2027, 1, 4)), "2027-W01");
+        assert_eq!(week_key(d(2024, 12, 30)), "2025-W01");
+        // Same week → same tasks, even across the calendar year.
+        let k = |q: Vec<&Quest>| q.iter().map(|q| q.kind).collect::<Vec<_>>();
+        assert_eq!(k(weekly_on(d(2026, 12, 28))), k(weekly_on(d(2027, 1, 3))));
+    }
+
+    #[test]
+    fn daily_and_weekly_pay_once() {
+        let store = crate::game::test_store("quests");
+        let d = NaiveDate::from_ymd_opt(2026, 12, 19).unwrap();
+        let q = quests_on(d)[0];
+        let start = treats(&store);
+        for _ in 0..q.goal * 3 {
+            record_on(&store, q.kind, d);
+        }
+        let weekly_bonus: i64 = weekly_on(d).iter().filter(|w| w.kind == q.kind && w.goal <= q.goal * 3).map(|w| w.reward).sum();
+        assert_eq!(treats(&store), start + q.reward + weekly_bonus);
+        // A reset counter (e.g. a restored stat) still can't pay the same day twice.
+        store.set_stat(&format!("quest:{}:{}", day_key(d), q.kind), "0");
+        for _ in 0..q.goal {
+            record_on(&store, q.kind, d);
+        }
+        assert_eq!(treats(&store), start + q.reward + weekly_bonus);
+        // Weekly: a kind of this week pays its bigger reward exactly once.
+        let w = weekly_on(d)[0];
+        let before = treats(&store);
+        let done_before = stat_i(&store, &format!("wquest:{}:{}", week_key(d), w.kind));
+        for _ in 0..(w.goal * 2) {
+            record_weekly(&store, w.kind, d);
+        }
+        let paid = treats(&store) - before;
+        assert!(paid == w.reward || done_before >= w.goal && paid == 0, "paid {paid}");
+        for _ in 0..w.goal {
+            record_weekly(&store, w.kind, d);
+        }
+        assert_eq!(treats(&store) - before, paid);
     }
 }

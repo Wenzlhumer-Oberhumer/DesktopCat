@@ -41,6 +41,9 @@ pub const TICKERS: &[Ticker] = &[
 
 /// 3 stocks + 2 coins at start, one more every 5 active days of the oldest adult.
 pub fn unlocked(store: &MemoryStore) -> &'static [Ticker] {
+    if store.get_stat("game_sandbox").as_deref() == Some("1") {
+        return TICKERS; // sandbox mode (mirrored by goals::tick)
+    }
     let days = super::pets(store).iter().map(|p| p.days).fold(0.0, f64::max) as usize;
     &TICKERS[..(5 + days / 5).min(TICKERS.len())]
 }

@@ -34,6 +34,8 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Report {
             p.hunger = c.hunger as f64;
             p.happiness = c.happiness as f64;
         }
+        let floor = super::goals::hunger_floor(cfg);
+        p.hunger = p.hunger.max(floor);
         // Clock moved backwards (manual change, DST bug): restart from now instead of growing negative.
         if p.care_ts <= 0.0 || now < p.care_ts {
             p.care_ts = now;
@@ -47,7 +49,7 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Report {
             let dt = left.min(1.0);
             left -= dt;
             if p.id != 1 {
-                p.hunger = (p.hunger - 4.0 * dt).max(0.0);
+                p.hunger = (p.hunger - 4.0 * dt).max(floor);
                 let sad = if p.hunger < HUNGRY { 3.0 } else { 0.8 };
                 p.happiness = (p.happiness - sad * dt).max(0.0);
             }

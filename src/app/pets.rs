@@ -150,9 +150,12 @@ fn refresh_game_pets(cfg: &Config, store: &MemoryStore, pet: &mut PetWindow) {
         pet.physics.tired = p1.energy < 30.0;
         pet.physics.reduced_motion = cfg.get_bool("ui.reduced_motion", false);
     }
-    pet.adopted = pets
-        .iter()
-        .filter(|p| p.id != 1 && p.active)
+    let now = chrono::Local::now().timestamp() as f64;
+    let visitor = crate::game::goals::visitor(store, now).map(|v| v.0);
+    let mut home: Vec<&crate::game::Pet> = pets.iter().filter(|p| p.id != 1 && p.active && !crate::game::goals::is_away(p, now)).collect();
+    home.sort_by_key(|p| Some(p.id) != visitor); // a visitor always gets a spot next to Kylie
+    pet.adopted = home
+        .into_iter()
         .take(2)
         .map(|p| {
             let (k, egg) = look(p);

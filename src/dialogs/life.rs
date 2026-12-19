@@ -11,18 +11,26 @@ use std::collections::HashMap;
 mod life_shop;
 #[path = "life_work.rs"]
 mod life_work;
+#[path = "life_goals.rs"]
+mod life_goals;
 
-const TABS: [(&str, &str); 7] = [
+const TABS: [(&str, &str); 8] = [
     ("🐾 Tiere", "🐾 Pets"),
     ("🛒 Laden", "🛒 Shop"),
     ("🏦 Bank", "🏦 Bank"),
     ("💼 Arbeit", "💼 Work"),
     ("📈 Börse", "📈 Market"),
+    ("🎯 Ziele", "🎯 Goals"),
     ("📖 Tagebuch", "📖 Journal"),
     ("⚙ Optionen", "⚙ Options"),
 ];
 const MAX_PETS: usize = 6;
 const SHOP_TAB: usize = 1;
+
+/// Desktop mode hides work (3) and market (4) via cfg flags (see `game::goals::set_mode`).
+fn tab_hidden(cfg: &Config, i: usize) -> bool {
+    (i == 3 && !cfg.get_bool("game.tab_work", true)) || (i == 4 && !cfg.get_bool("game.tab_market", true))
+}
 
 /// A money/item action waiting for the player's "Bestätigen".
 #[derive(Debug, Clone)]
@@ -80,6 +88,7 @@ pub struct LifeUi {
     stock_amt: i64,
     charts: HashMap<&'static str, Vec<f64>>,
     chart_day: String,
+    goals: life_goals::GoalsUi,
 }
 
 impl LifeUi {
@@ -110,6 +119,7 @@ impl LifeUi {
             stock_amt: 10,
             charts: HashMap::new(),
             chart_day: String::new(),
+            goals: Default::default(),
         }
     }
 
@@ -175,15 +185,20 @@ impl LifeUi {
         let ctx = ui.ctx().clone();
         let n = TABS.len();
         // Ctrl+Shift+Tab first: a Ctrl pattern also matches Ctrl+Shift.
-        let key_switch = if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Tab)) {
-            self.tab = (self.tab + n - 1) % n;
-            true
+        let step = if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Tab)) {
+            n - 1
         } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Tab)) {
-            self.tab = (self.tab + 1) % n;
-            true
+            1
         } else {
-            false
+            0
         };
+        let key_switch = step != 0;
+        if key_switch {
+            self.tab = (self.tab + step) % n;
+        }
+        while tab_hidden(cfg, self.tab) {
+            self.tab = (self.tab + step.max(1)) % n;
+        }
         self.refresh(&ctx, cfg, store);
 
         ui.heading(RichText::new(bi("Kylies Welt", "Kylie’s world")).color(COL_ACCENT));
@@ -191,6 +206,10 @@ impl LifeUi {
         let mut rects = Vec::new();
         ui.horizontal_wrapped(|ui| {
             for (i, (de, en)) in TABS.iter().enumerate() {
+                if tab_hidden(cfg, i) {
+                    rects.push(egui::Rect::NOTHING);
+                    continue;
+                }
                 let sel = i == self.tab;
                 let (fill, fg) = if sel { (COL_ACCENT, Color32::from_rgb(24, 24, 30)) } else { (COL_PANEL, COL_TEXT) };
                 let r = ui.add(egui::Button::new(RichText::new(bi(de, en)).color(fg).strong()).fill(fill).corner_radius(CornerRadius::same(255)));
@@ -228,7 +247,12 @@ impl LifeUi {
             2 => self.tab_bank(ui, cfg, store),
             3 => self.tab_work(ui, cfg, store),
             4 => self.tab_market(ui, cfg, store),
-            5 => self.tab_journal(ui),
+            5 => {
+                if let Some(t) = self.goals.show(ui, cfg, store, &self.snap.pets) {
+                    self.tab = t;
+                }
+            }
+            6 => self.tab_journal(ui),
             _ => self.tab_options(ui, cfg, store, tx),
         });
 
@@ -802,6 +826,7 @@ mod tests {
             Some(Pending::StockSell { pet: 1, symbol: "PFOT" }),
             Some(Pending::Asset { pet: 1, id: "biz:stand" }),
             Some(Pending::StockBuy { pet: 1, symbol: "MEOW", amount: 5 }),
+            None,
         ];
         for tab in 0..TABS.len() {
             life.tab = tab;
@@ -812,6 +837,13 @@ mod tests {
                 });
             }
         }
+        // Desktop mode hides work/market: a selected hidden tab moves on.
+        crate::game::goals::set_mode(&cfg, "desktop");
+        life.tab = 3;
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| life.show(ui, &cfg, &store, &tx));
+        });
+        assert_eq!(life.tab, 5);
         // Nothing was confirmed, so nothing was spent.
         assert_eq!(money::balance(&store, "bank"), 50);
         assert_eq!(money::balance(&store, "cash:1"), 25);
