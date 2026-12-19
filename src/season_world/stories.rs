@@ -113,7 +113,7 @@ pub fn theme_id(theme: ActiveTheme) -> &'static str {
 }
 
 /// Chapter state lives in `story:<theme>:<n>`: missing = locked, "1" = unlocked, "2" = read.
-fn key(theme: ActiveTheme, n: u8) -> String {
+pub fn key(theme: ActiveTheme, n: u8) -> String {
     format!("story:{}:{n}", theme_id(theme))
 }
 

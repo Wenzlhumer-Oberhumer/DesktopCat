@@ -15,6 +15,11 @@ pub(super) struct GoalsUi {
     /// Floating-hearts reaction after "Zusammen spielen": (start, gain, where).
     play_fx: Option<(Instant, f64, egui::Pos2)>,
     open_story: Option<(ActiveTheme, u8)>,
+    /// One `all_stats` read per 0.5 s for the achievement grid and story book (not ~90 per frame).
+    stats: HashMap<String, String>,
+    stats_at: Option<Instant>,
+    /// Set when a click wrote to the store; `life.rs` then refreshes its snapshot.
+    pub(super) changed: bool,
 }
 
 const STORY: [(&str, &str, Option<usize>); goals::STORY_STEPS] = [
@@ -75,6 +80,10 @@ impl GoalsUi {
     pub(super) fn show(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, pets: &[Pet]) -> Option<usize> {
         let now = now_ts();
         let mut jump = None;
+        if self.changed || self.stats_at.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
+            self.stats = store.all_stats();
+            self.stats_at = Some(Instant::now());
+        }
         self.modes(ui, cfg, &mut jump, pets);
         section_card(ui, |ui| {
             title(ui, "🎯 Heute", "🎯 Today");
@@ -91,8 +100,11 @@ impl GoalsUi {
         self.focus(ui, cfg, store, pets, now);
         self.expeditions(ui, cfg, store, pets, now);
         self.friends(ui, cfg, store, pets, now);
-        achievements(ui, store);
+        achievements(ui, &self.stats);
         self.story_book(ui, store);
+        if self.changed {
+            self.stats_at = None;
+        }
         jump
     }
 
@@ -104,6 +116,7 @@ impl GoalsUi {
                 for (id, de, en, _, _) in goals::MODES {
                     if tab_pill(ui, cur == id, bi(de, en)) && cur != id {
                         goals::set_mode(cfg, id);
+                        self.changed = true;
                     }
                 }
             });
@@ -135,9 +148,11 @@ impl GoalsUi {
                     }
                     if accent_button(ui, bi("✔ Weiter", "✔ Next")).clicked() {
                         goals::set_story_step(cfg, step + 1);
+                        self.changed = true;
                     }
                     if ui.button(bi("Überspringen", "Skip")).clicked() {
                         goals::set_story_step(cfg, goals::STORY_STEPS);
+                        self.changed = true;
                     }
                 });
             });
@@ -163,6 +178,7 @@ impl GoalsUi {
                     bar(ui, cfg, "focus", 1.0 - left / total, text, COL_OK);
                     if left > 0.0 && ui.button(bi("Abbrechen", "Cancel")).clicked() {
                         goals::cancel_focus(store);
+                        self.changed = true;
                     }
                     ui.ctx().request_repaint_after(Duration::from_secs(1));
                 }
@@ -176,6 +192,7 @@ impl GoalsUi {
                         pet_combo(ui, "focus_pet", &home, &mut self.focus_pet);
                         if accent_button(ui, bi("▶ 25 Minuten Fokus", "▶ 25-minute focus")).clicked() && self.focus_pet > 0 {
                             goals::start_focus(store, self.focus_pet, now);
+                            self.changed = true;
                         }
                     });
                 }
@@ -213,6 +230,7 @@ impl GoalsUi {
                                 let len = if *m < 60 { format!("{m} min") } else { format!("{} h", m / 60) };
                                 if ui.button(format!("{} · {len}", bi(de, en))).clicked() {
                                     goals::start_expedition(cfg, store, p.id, i, now);
+                                    self.changed = true;
                                 }
                             }
                         });
@@ -251,6 +269,7 @@ impl GoalsUi {
                     if r.clicked() && self.pair.0 != self.pair.1 {
                         let gain = goals::play_together(store, self.pair.0, self.pair.1, chrono::Local::now().date_naive());
                         self.play_fx = Some((Instant::now(), gain, r.rect.center_top()));
+                        self.changed = true;
                     }
                 });
             }
@@ -322,6 +341,7 @@ impl GoalsUi {
         });
         if ok {
             goals::invite(store, id, now);
+            self.changed = true;
         }
         if ok || cancel || resp.should_close() {
             self.visit_confirm = None;
@@ -339,10 +359,11 @@ impl GoalsUi {
                 let pages = stories::story(theme, is_en());
                 let (_, item_de, item_en) = crate::windows::collectible::item_for(theme);
                 ui.horizontal_wrapped(|ui| {
-                    let done = stories::fully_read(store, theme);
+                    let done = (1..=stories::CHAPTERS).all(|n| self.stats.get(&stories::key(theme, n)).map(String::as_str) == Some("2"));
                     ui.add_sized([170.0, 22.0], egui::Label::new(RichText::new(format!("{} {}", if done { "✅" } else { "📖" }, pages[0])).strong().color(COL_TEXT)));
                     for n in 1..=stories::CHAPTERS {
-                        match stories::state(store, theme, n) {
+                        let state = self.stats.get(&stories::key(theme, n)).and_then(|v| v.parse::<u8>().ok()).unwrap_or(0);
+                        match state {
                             0 => {
                                 ui.label(RichText::new("🔒").color(COL_MUTED)).on_hover_text(if is_en() { format!("Catch a {item_en} in this world") } else { format!("Fang ein {item_de} in dieser Welt") });
                             }
@@ -350,6 +371,7 @@ impl GoalsUi {
                                 let label = if s == 1 { format!("✉ {n} · {}", bi("neu", "new")) } else { format!("📄 {n}") };
                                 if ui.selectable_label(self.open_story == Some((theme, n)), label).clicked() {
                                     stories::mark_read(store, theme, n);
+                                    self.changed = true;
                                     self.open_story = if self.open_story == Some((theme, n)) { None } else { Some((theme, n)) };
                                 }
                             }
@@ -366,15 +388,21 @@ impl GoalsUi {
     }
 }
 
-fn achievements(ui: &mut egui::Ui, store: &MemoryStore) {
-    use crate::achievements::{get_achievement_status, ACHIEVEMENTS};
+fn achievements(ui: &mut egui::Ui, stats: &HashMap<String, String>) {
+    use crate::achievements::ACHIEVEMENTS;
+    // Same rules as `achievements::get_achievement_status`, read from the cached stats.
+    let status = |a: &crate::achievements::AchievementDef| {
+        let unlocked = stats.get(&format!("ach_unlocked_{}", a.id)).map(String::as_str) == Some("1");
+        let cur = stats.get(a.stat).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+        (cur.min(a.target), a.target, unlocked)
+    };
     section_card(ui, |ui| {
-        let done = ACHIEVEMENTS.iter().filter(|a| get_achievement_status(store, a).2).count();
+        let done = ACHIEVEMENTS.iter().filter(|a| status(a).2).count();
         let head = if is_en() { format!("🏆 Achievements · {done}/{}", ACHIEVEMENTS.len()) } else { format!("🏆 Erfolge · {done}/{}", ACHIEVEMENTS.len()) };
         ui.label(RichText::new(head).strong().size(16.0).color(COL_ACCENT));
         egui::Grid::new("goal_achievements").num_columns(2).spacing([10.0, 4.0]).striped(true).show(ui, |ui| {
             for a in ACHIEVEMENTS {
-                let (cur, target, unlocked) = get_achievement_status(store, a);
+                let (cur, target, unlocked) = status(a);
                 let icon = if unlocked { a.icon } else { "🔒" };
                 ui.label(RichText::new(format!("{icon} {}", a.name())).strong().color(if unlocked { COL_ACCENT } else { COL_MUTED }));
                 let progress = if unlocked || target <= 1 { String::new() } else { format!("  ({cur}/{target})") };

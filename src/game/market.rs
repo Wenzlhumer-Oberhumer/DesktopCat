@@ -45,7 +45,16 @@ pub fn unlocked(store: &MemoryStore) -> &'static [Ticker] {
         return TICKERS; // sandbox mode (mirrored by goals::tick)
     }
     let days = super::pets(store).iter().map(|p| p.days).fold(0.0, f64::max) as usize;
-    &TICKERS[..(5 + days / 5).min(TICKERS.len())]
+    // Anything still held (e.g. bought in sandbox) stays listed so it can be sold.
+    let held: Vec<String> = store
+        .with_db(|db| {
+            let mut st = db.prepare("SELECT symbol FROM holdings WHERE qty > 0")?;
+            let rows = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>();
+            rows
+        })
+        .unwrap_or_default();
+    let n = held.iter().filter_map(|s| TICKERS.iter().position(|t| t.symbol == s)).map(|i| i + 1).fold(5 + days / 5, usize::max);
+    &TICKERS[..n.min(TICKERS.len())]
 }
 
 pub fn ticker(symbol: &str) -> Option<&'static Ticker> {

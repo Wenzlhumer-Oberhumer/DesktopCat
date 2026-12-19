@@ -18,6 +18,12 @@ pub fn claim(store: &MemoryStore, key: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn set_if_changed(store: &MemoryStore, key: &str, value: &str) {
+    if store.get_stat(key).as_deref() != Some(value) {
+        store.set_stat(key, value);
+    }
+}
+
 fn stat_f(store: &MemoryStore, key: &str) -> f64 {
     store.get_stat(key).and_then(|v| v.parse().ok()).unwrap_or(0.0)
 }
@@ -243,6 +249,7 @@ pub fn play_together(store: &MemoryStore, a: i64, b: i64, day: NaiveDate) -> f64
 }
 
 /// Pets that are home together grow closer: ~3 points per hour the app runs.
+/// ponytail: one stat write per pair and tick (≤ 15 pairs at 6 pets); batch in one tx if it shows up.
 fn grow_friendships(store: &MemoryStore, all: &[Pet], now: f64) {
     let last = stat_f(store, "friend_ts");
     store.set_stat("friend_ts", &now.to_string());
@@ -294,9 +301,9 @@ pub fn check_achievements(store: &MemoryStore, cfg: &Config) -> Vec<String> {
     let stocks: i64 = store.with_db(|db| db.query_row("SELECT COUNT(*) FROM holdings WHERE qty > 0", [], |r| r.get(0))).unwrap_or(0);
     let best = all.iter().map(|p| money::balance(store, &p.cash_account())).chain([money::balance(store, "bank")]).max().unwrap_or(0);
     let saved = best.max(stat_f(store, "life_savings") as i64);
-    store.set_stat("life_savings", &saved.to_string());
+    set_if_changed(store, "life_savings", &saved.to_string());
     let read = crate::season_world::stories::THEMES.iter().filter(|t| crate::season_world::stories::fully_read(store, **t)).count();
-    store.set_stat("stories_read", &read.to_string());
+    set_if_changed(store, "stories_read", &read.to_string());
     let streak = stat_f(store, "streak_days") as i64;
     let checks = [
         ("life_adopt", all.iter().any(|p| p.id != 1)),
@@ -311,7 +318,7 @@ pub fn check_achievements(store: &MemoryStore, cfg: &Config) -> Vec<String> {
     ];
     let mut lines = Vec::new();
     for (id, ok) in checks {
-        if !ok {
+        if !ok || store.get_stat(&format!("ach_unlocked_{id}")).as_deref() == Some("1") {
             continue;
         }
         if let Some(a) = crate::achievements::unlock_achievement_direct(store, id) {
@@ -331,7 +338,7 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
     update_streak(store, local_day(now));
     crate::season_world::stories::backfill(store, None);
     // Mirrored for `market::unlocked`, which only sees the store.
-    store.set_stat("game_sandbox", if mode(cfg) == "sandbox" { "1" } else { "0" });
+    set_if_changed(store, "game_sandbox", if mode(cfg) == "sandbox" { "1" } else { "0" });
     let all = pets(store);
     for p in &all {
         lines.extend(settle_expedition(store, p, now));

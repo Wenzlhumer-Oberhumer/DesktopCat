@@ -251,6 +251,7 @@ impl LifeUi {
                 if let Some(t) = self.goals.show(ui, cfg, store, &self.snap.pets) {
                     self.tab = t;
                 }
+                self.dirty |= std::mem::take(&mut self.goals.changed);
             }
             6 => self.tab_journal(ui),
             _ => self.tab_options(ui, cfg, store, tx),

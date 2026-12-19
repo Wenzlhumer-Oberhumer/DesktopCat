@@ -39,7 +39,7 @@ const WEEK_POOL: &[Quest] = &[
     Quest { kind: "chat", goal: 25, reward: 30, de: "Schreib {n} Nachrichten", en: "Send {n} messages" },
     Quest { kind: "play", goal: 12, reward: 30, de: "Spiel {n}× zusammen", en: "Play together {n}×" },
     Quest { kind: "focus", goal: 3, reward: 45, de: "Schließ {n} Fokuszeiten ab", en: "Finish {n} focus sessions" },
-    Quest { kind: "expedition", goal: 2, reward: 40, de: "Schick {n}× jemanden auf Expedition", en: "Send someone on {n} expeditions" },
+    Quest { kind: "collect", goal: 5, reward: 35, de: "Fang {n} Saison-Fundstücke", en: "Catch {n} seasonal finds" },
     Quest { kind: "treat", goal: 10, reward: 30, de: "Gib {n} Leckerlis", en: "Give {n} treats" },
 ];
 
@@ -56,15 +56,15 @@ fn today() -> NaiveDate {
     Local::now().date_naive()
 }
 
-fn pick(pool: &'static [Quest], n: usize) -> Vec<&'static Quest> {
+fn pick(pool: &'static [Quest], offset: usize) -> Vec<&'static Quest> {
     let mut idx: Vec<usize> = (0..pool.len()).collect();
     // ponytail: rotate by day/week number; true shuffle not needed for 3-of-n.
-    idx.rotate_left((n * 3) % pool.len());
+    idx.rotate_left(offset % pool.len());
     idx.into_iter().take(3).map(|i| &pool[i]).collect()
 }
 
 pub fn quests_on(d: NaiveDate) -> Vec<&'static Quest> {
-    pick(POOL, d.num_days_from_ce() as usize)
+    pick(POOL, d.num_days_from_ce() as usize * 3)
 }
 
 pub fn todays_quests() -> Vec<&'static Quest> {
@@ -184,6 +184,9 @@ mod tests {
         // Same week → same tasks, even across the calendar year.
         let k = |q: Vec<&Quest>| q.iter().map(|q| q.kind).collect::<Vec<_>>();
         assert_eq!(k(weekly_on(d(2026, 12, 28))), k(weekly_on(d(2027, 1, 3))));
+        // Consecutive weeks cycle through more than two sets.
+        let sets: std::collections::HashSet<_> = (0..6).map(|w| k(weekly_on(d(2027, 1, 4) + chrono::Duration::weeks(w)))).collect();
+        assert_eq!(sets.len(), 6);
     }
 
     #[test]
