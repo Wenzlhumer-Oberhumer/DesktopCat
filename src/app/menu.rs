@@ -186,6 +186,13 @@ impl App {
                     }
                     season_world.apply_config(&swc, pet.always_on_top);
                 }
+                tray::MenuCmd::SnowPreset(key) => {
+                    if let Some(p) = crate::season_world::snow::SnowProfile::preset(key) {
+                        p.store(&cfg);
+                        cfg.save();
+                        season_world.set_snow(p);
+                    }
+                }
                 tray::MenuCmd::ToggleLights => {
                     cfg.set_bool("season_world.window_lights", !sw.string_lights);
                     cfg.save();

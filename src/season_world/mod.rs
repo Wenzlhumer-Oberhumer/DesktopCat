@@ -19,7 +19,7 @@ use surfaces::SurfaceTracker;
 pub struct SeasonWorldConfig {
     pub mode: String,
     pub theme: String,
-    pub intensity: String,
+    /// One particle profile for all seasons (Season Hub, menu presets, chat).
     pub snow: snow::SnowProfile,
     pub particles: bool,
     pub window_ledges: bool,
@@ -47,7 +47,6 @@ impl SeasonWorldConfig {
         Self {
             mode: get_str("mode", "cat_and_world"),
             theme: get_str("theme", "auto"),
-            intensity: get_str("intensity", "normal"),
             snow: snow::SnowProfile::read(
                 sw.and_then(|o| o.get("snow")),
                 Intensity::from_str(&get_str("intensity", "normal")),
@@ -267,7 +266,6 @@ pub struct SeasonWorldEngine {
     pub mode: WorldMode,
     pub theme_setting: SeasonTheme,
     pub active_theme: ActiveTheme,
-    pub intensity: Intensity,
     snow: snow::SnowProfile,
     pub particles_enabled: bool,
     pub ledges_enabled: bool,
@@ -293,12 +291,10 @@ impl SeasonWorldEngine {
         let mode = WorldMode::from_str(&cfg.mode);
         let theme_setting = SeasonTheme::from_str(&cfg.theme);
         let active_theme = theme_setting.resolve_now();
-        let intensity = Intensity::from_str(&cfg.intensity);
         let mut engine = Self {
             mode,
             theme_setting,
             active_theme,
-            intensity,
             snow: cfg.snow,
             particles_enabled: cfg.particles,
             ledges_enabled: cfg.window_ledges,
@@ -330,7 +326,6 @@ impl SeasonWorldEngine {
         self.theme_setting = SeasonTheme::from_str(&cfg.theme);
         self.refresh_theme();
         self.snow = cfg.snow;
-        self.intensity = Intensity::from_str(&cfg.intensity);
         self.particles_enabled = cfg.particles;
         if !self.particles_enabled {
             self.overlay.clear_ambient_particles();
@@ -420,6 +415,11 @@ impl SeasonWorldEngine {
         }
         let kind = self.active_theme.prop_kind();
         self.props.spawn(kind);
+    }
+
+    /// Cached here so the 60 FPS loop never touches cfg; the overlay eases into the change.
+    pub fn set_snow(&mut self, profile: snow::SnowProfile) {
+        self.snow = profile;
     }
 
     pub fn clear_ledges(&mut self) {
@@ -542,7 +542,7 @@ impl SeasonWorldEngine {
             .filter_map(|&idx| monitors.get(idx).map(|m| m.full))
             .collect();
 
-        self.surfaces.seed_new = self.active_theme != ActiveTheme::Winter || self.snow.growth > 0.0;
+        self.surfaces.seed_new = self.snow.growth > 0.0;
         self.surfaces.maybe_scan(&ignore, &excluded_rects);
         if self.surfaces.track_positions() {
             self.overlay.force_render = true;
@@ -555,7 +555,6 @@ impl SeasonWorldEngine {
 
         self.overlay.tick(
             self.active_theme,
-            self.intensity,
             self.snow,
             self.particles_enabled,
             self.ledges_enabled,

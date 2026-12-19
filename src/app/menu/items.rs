@@ -3,7 +3,7 @@ use crate::dialogs::bi;
 use crate::season_world::SeasonWorldConfig;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Page { Home, Care, Ai, Behavior, World, Themes, Effects, Hide }
+pub(super) enum Page { Home, Care, Ai, Behavior, World, Themes, Effects, Snow, Hide }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Target { Run(MenuCmd), Go(Page), Back, Close }
@@ -134,8 +134,15 @@ impl State {
                 (bi("2 Stunden","2 hours"), 120),
                 (bi("4 Stunden","4 hours"), 240),
             ].into_iter().map(|(label,m)| I::new(label, '\u{E916}', Run(HideFor(m)))).collect(),
+            Snow => {
+                let current = sw.snow.preset_key();
+                crate::season_world::snow::PRESETS.into_iter()
+                    .map(|(key,de,en)| I::new(bi(de,en), '\u{E9C8}', Run(SnowPreset(key))).checked(current == Some(key)))
+                    .collect()
+            }
             Effects => vec![
                 I::new(bi("Schnee & Laub","Snow & leaves"), '\u{E9C8}', Run(ToggleParticles)).checked(sw.particles),
+                I::new(bi("Schnee-Stärke","Snow strength"), '\u{E9C8}', Go(Snow)),
                 I::new(bi("Lichterketten","String lights"), '\u{E793}', Run(ToggleLights)).checked(sw.string_lights),
                 I::new(bi("Ablagerungen","Deposits"), '\u{E8FD}', Run(TogglePileup)).checked(sw.window_ledges),
                 I::new(bi("Räum-Events","Clearing events"), '\u{E804}', Run(TogglePatrol)).checked(sw.patrol_clearer),

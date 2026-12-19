@@ -55,6 +55,8 @@ pub enum MenuCmd {
     SetWorldMode(&'static str),
     SetTheme(&'static str),
     ToggleParticles,
+    /// Snow & particle preset key from `season_world::snow::PRESETS`.
+    SnowPreset(&'static str),
     ToggleLights,
     TogglePileup,
     TogglePatrol,

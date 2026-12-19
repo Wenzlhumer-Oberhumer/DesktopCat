@@ -79,6 +79,19 @@ impl App {
                 WindowAction::SendChat(user_msg) => {
                     // Handle local travel commands here before forwarding text to the model.
                     dialogs.push_chat_user(&user_msg);
+                    // "mehr Schnee", "blizzard" … answered locally, never sent to the LLM.
+                    if let Some(intent) = crate::season_world::snow::parse_chat_intent(&user_msg) {
+                        let (p, reply) = intent.apply(crate::season_world::snow::SnowProfile::from_cfg(cfg));
+                        p.store(&cfg);
+                        cfg.save();
+                        season_world.set_snow(p);
+                        dialogs.push_chat_reply(&reply);
+                        if !cat_fullscreen_hidden {
+                            let (ax, ay) = pet.physics.head_anchor();
+                            bubble.show(&reply, ax, ay, Some(6.0));
+                        }
+                        continue;
+                    }
                     let _ = add_friendship_points(&store, "chat", None);
                     pet.physics.set_working(35.0);
                     if !cat_fullscreen_hidden {
