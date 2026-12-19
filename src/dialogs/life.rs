@@ -1,67 +1,801 @@
+//! "Leben" page: the 7.0 life sim (pets, shop, bank, work, market, journal, options).
+//! Every action that spends money or items goes through `pending` → one confirmation modal.
+
 use super::*;
+use crate::game::money::{self, Consent, MoneyError};
+use crate::game::{self, career, market, shop, Pet, Speed, Stage, TRAITS};
 use crate::pet_care::get_care_stats;
+use std::collections::HashMap;
+
+#[path = "life_shop.rs"]
+mod life_shop;
+#[path = "life_work.rs"]
+mod life_work;
+
+const TABS: [(&str, &str); 7] = [
+    ("🐾 Tiere", "🐾 Pets"),
+    ("🛒 Laden", "🛒 Shop"),
+    ("🏦 Bank", "🏦 Bank"),
+    ("💼 Arbeit", "💼 Work"),
+    ("📈 Börse", "📈 Market"),
+    ("📖 Tagebuch", "📖 Journal"),
+    ("⚙ Optionen", "⚙ Options"),
+];
+const MAX_PETS: usize = 6;
+const SHOP_TAB: usize = 1;
+
+/// A money/item action waiting for the player's "Bestätigen".
+#[derive(Debug, Clone)]
+enum Pending {
+    Buy { account: String, item: &'static str, n: i64 },
+    Sell { account: String, owner: String, item: &'static str },
+    Give { from: String, to: String, item: &'static str },
+    Transfer { from: String, to: String, amount: i64 },
+    Loan { pet: i64, amount: i64 },
+    Repay { pet: i64, amount: i64 },
+    Asset { pet: i64, id: &'static str },
+    StockBuy { pet: i64, symbol: &'static str, amount: i64 },
+    StockSell { pet: i64, symbol: &'static str },
+}
+
+/// DB snapshot, refreshed after an action or every 0.5 s (the portrait repaints at 30 Hz).
+#[derive(Default)]
+struct Snap {
+    pets: Vec<Pet>,
+    cash: HashMap<i64, i64>,
+    bank: i64,
+    ledger: Vec<(f64, String, i64, i64, String)>,
+    events: Vec<(f64, String)>,
+    /// Food in stock per pet: own + shared pantry.
+    food: HashMap<i64, Vec<(&'static shop::Item, i64)>>,
+    at: Option<Instant>,
+}
 
 pub struct LifeUi {
-    portrait: PreviewTexture,
+    tab: usize,
+    sel: i64,
+    snap: Snap,
+    dirty: bool,
+    pending: Option<Pending>,
+    toast: Option<(String, bool, Instant)>,
+    portraits: HashMap<i64, PreviewTexture>,
+    renaming: Option<(i64, String)>,
+    trait_buf: HashMap<(i64, &'static str), i64>,
+    food_pick: HashMap<i64, &'static str>,
+    adopt_name: String,
+    adopt_species: String,
+    adopt_stage: Stage,
+    adopt_traits: [i64; 6],
+    // shop
+    qty: HashMap<&'static str, i64>,
+    buyer: String,
+    gift_to: String,
+    // bank
+    xfer_amt: i64,
+    xfer_to_bank: bool,
+    loan_amt: i64,
+    repay_amt: i64,
+    goal_label: Option<String>,
+    // market
+    stock_amt: i64,
+    charts: HashMap<&'static str, Vec<f64>>,
+    chart_day: String,
 }
 
 impl LifeUi {
     pub fn new() -> Self {
         Self {
-            portrait: PreviewTexture::new(),
+            tab: 0,
+            sel: 1,
+            snap: Snap::default(),
+            dirty: true,
+            pending: None,
+            toast: None,
+            portraits: HashMap::new(),
+            renaming: None,
+            trait_buf: HashMap::new(),
+            food_pick: HashMap::new(),
+            adopt_name: String::new(),
+            adopt_species: "cat_mochi".into(),
+            adopt_stage: Stage::Kitten,
+            adopt_traits: [50; 6],
+            qty: HashMap::new(),
+            buyer: "bank".into(),
+            gift_to: "shared".into(),
+            xfer_amt: 10,
+            xfer_to_bank: true,
+            loan_amt: 50,
+            repay_amt: 10,
+            goal_label: None,
+            stock_amt: 10,
+            charts: HashMap::new(),
+            chart_day: String::new(),
         }
     }
 
-    pub fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        cfg: &Config,
-        store: &MemoryStore,
-        tx: &Sender<DialogAction>,
-    ) {
-        let stats = get_care_stats(cfg);
-        let character = cfg.get_str("pet.character", "cat_mochi");
-        let name = cfg.get_str("pet.name", "Kylie");
-        let worn = cfg
-            .get_str("fun.worn", "")
-            .split(',')
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
-        let level = crate::fun::level_for(store.get_friendship_points()).0;
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.heading(bi("Kylies Welt", "Kylie’s world"));
-            section_card(ui, |ui| {
-                ui.vertical_centered(|ui| {
-                    self.portrait
-                        .show(ui, &ui.ctx().clone(), &character, &worn, 160.0);
-                    ui.heading(name);
-                    ui.label(
-                        RichText::new(format!(
-                            "{} {level}",
-                            bi("Freundschaftsstufe", "Friendship level")
-                        ))
-                        .color(COL_ACCENT),
-                    );
-                });
-                for (title, value, color) in [
-                    (bi("Sättigung", "Fullness"), stats.hunger, COL_WARN),
-                    (bi("Stimmung", "Mood"), stats.happiness, COL_OK),
-                ] {
-                    ui.label(format!("{title}   {value}%"));
-                    ui.add(egui::ProgressBar::new(value as f32 / 100.0).fill(color));
+    fn refresh(&mut self, ctx: &egui::Context, store: &MemoryStore) {
+        let stale = self.snap.at.is_none_or(|t| t.elapsed() > Duration::from_millis(500));
+        // Don't swap data under a dragged slider.
+        if !(self.dirty || stale && !ctx.input(|i| i.pointer.any_down())) {
+            return;
+        }
+        let pets = game::pets(store);
+        self.snap.cash = pets.iter().map(|p| (p.id, money::balance(store, &p.cash_account()))).collect();
+        self.snap.bank = money::balance(store, "bank");
+        self.snap.ledger = money::ledger(store, None, 40);
+        self.snap.events = game::recent_events(store, 50);
+        let shared: HashMap<String, i64> = money::items(store, "shared").into_iter().collect();
+        self.snap.food = pets
+            .iter()
+            .map(|p| {
+                let own: HashMap<String, i64> = money::items(store, &p.id.to_string()).into_iter().collect();
+                let stock = shop::CATALOG
+                    .iter()
+                    .filter(|i| i.kind == shop::Kind::Food)
+                    .map(|i| (i, own.get(i.id).copied().unwrap_or(0) + shared.get(i.id).copied().unwrap_or(0)))
+                    .filter(|(_, n)| *n > 0)
+                    .collect();
+                (p.id, stock)
+            })
+            .collect();
+        if !pets.iter().any(|p| p.id == self.sel) {
+            self.sel = pets.first().map_or(1, |p| p.id);
+        }
+        self.snap.pets = pets;
+        self.snap.at = Some(Instant::now());
+        self.dirty = false;
+    }
+
+    fn say(&mut self, text: impl Into<String>, ok: bool) {
+        self.toast = Some((text.into(), ok, Instant::now()));
+        self.dirty = true;
+    }
+
+    fn pet_name(&self, id: i64) -> String {
+        self.snap.pets.iter().find(|p| p.id == id).map_or_else(|| format!("#{id}"), |p| p.name.clone())
+    }
+
+    fn acc_label(&self, acc: &str) -> String {
+        match acc.strip_prefix("cash:").and_then(|s| s.parse().ok()) {
+            Some(id) => format!("👛 {}", self.pet_name(id)),
+            None => bi("🏦 Gemeinsame Bank", "🏦 Shared bank").into(),
+        }
+    }
+
+    fn owner_label(&self, owner: &str) -> String {
+        match owner.parse() {
+            Ok(id) => format!("🐾 {}", self.pet_name(id)),
+            Err(_) => bi("🧺 Vorratskammer", "🧺 Pantry").into(),
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, tx: &Sender<DialogAction>) {
+        let ctx = ui.ctx().clone();
+        let n = TABS.len();
+        // Ctrl+Shift+Tab first: a Ctrl pattern also matches Ctrl+Shift.
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Tab)) {
+            self.tab = (self.tab + n - 1) % n;
+        } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Tab)) {
+            self.tab = (self.tab + 1) % n;
+        }
+        self.refresh(&ctx, store);
+
+        ui.heading(RichText::new(bi("Kylies Welt", "Kylie’s world")).color(COL_ACCENT));
+        ui.add_space(4.0);
+        let mut rects = Vec::new();
+        ui.horizontal_wrapped(|ui| {
+            for (i, (de, en)) in TABS.iter().enumerate() {
+                let sel = i == self.tab;
+                let (fill, fg) = if sel { (COL_ACCENT, Color32::from_rgb(24, 24, 30)) } else { (COL_PANEL, COL_TEXT) };
+                let r = ui.add(egui::Button::new(RichText::new(bi(de, en)).color(fg).strong()).fill(fill).corner_radius(CornerRadius::same(255)));
+                if r.clicked() {
+                    self.tab = i;
                 }
+                rects.push(r.rect);
+            }
+        });
+        // Sliding underline under the active pill + content fade.
+        if let Some(r) = rects.get(self.tab) {
+            let x = smooth(&ctx, cfg, "life_tab_x", r.center().x, 0.22);
+            let w = smooth(&ctx, cfg, "life_tab_w", r.width() * 0.5, 0.22);
+            let y = r.bottom() + 4.0;
+            ui.painter().rect_filled(egui::Rect::from_center_size(egui::pos2(x, y), Vec2::new(w, 3.0)), 2.0, COL_ACCENT);
+        }
+        ui.add_space(10.0);
+        let t = smooth(&ctx, cfg, "life_tab_fade", self.tab as f32, 0.25);
+        ui.set_opacity(1.0 - (t - self.tab as f32).abs().min(1.0) * 0.85);
+
+        if let Some((text, ok, at)) = &self.toast {
+            let age = at.elapsed().as_secs_f32();
+            if age < 5.0 {
+                let a = if reduced(cfg) { 1.0 } else { (5.0 - age).min(1.0) };
+                let col = if *ok { COL_OK } else { COL_WARN };
+                status_badge(ui, text, col.gamma_multiply(a), COL_PANEL);
+                ui.add_space(6.0);
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
+        }
+
+        egui::ScrollArea::vertical().id_salt(("life_scroll", self.tab)).auto_shrink([false, false]).show(ui, |ui| match self.tab {
+            0 => self.tab_pets(ui, cfg, store, tx),
+            1 => self.tab_shop(ui, cfg, store),
+            2 => self.tab_bank(ui, cfg, store),
+            3 => self.tab_work(ui, cfg, store),
+            4 => self.tab_market(ui, cfg, store),
+            5 => self.tab_journal(ui),
+            _ => self.tab_options(ui, cfg, store, tx),
+        });
+
+        self.confirm_modal(&ctx, cfg, store);
+    }
+
+    // ---------- confirmation ----------
+
+    fn describe(&self, p: &Pending, cfg: &Config, store: &MemoryStore) -> String {
+        let item = |id: &str| shop::item(id).map_or_else(|| id.to_string(), |i| format!("{} {}", i.icon, i.name()));
+        match p {
+            Pending::Buy { account, item: id, n } => {
+                let total = shop::item(id).map_or(0, |i| shop::price(cfg, i)) * n;
+                format!(
+                    "{n}× {}\n{}: {total}🍪\n{}: {}\n{}: {}",
+                    item(id), bi("Preis", "Price"), bi("Bezahlt von", "Paid by"), self.acc_label(account),
+                    bi("Geht an", "Goes to"), self.owner_label("shared")
+                )
+            }
+            Pending::Sell { account, owner, item: id } => {
+                let back = shop::item(id).map_or(0, |i| (shop::price(cfg, i) / 2).max(1));
+                format!(
+                    "1× {} {}\n{}: {back}🍪 ({})\n{}: {}\n{}: {}",
+                    item(id), bi("verkaufen", "sell"), bi("Erlös", "You get"), bi("halber Preis", "half price"),
+                    bi("Aus", "From"), self.owner_label(owner), bi("Geld an", "Money to"), self.acc_label(account)
+                )
+            }
+            Pending::Give { from, to, item: id } => format!(
+                "1× {} {}\n{}: {}\n{}: {}",
+                item(id), bi("verschenken", "give away"), bi("Von", "From"), self.owner_label(from), bi("An", "To"), self.owner_label(to)
+            ),
+            Pending::Transfer { from, to, amount } => format!(
+                "{amount}🍪 {}\n{}: {}\n{}: {}",
+                bi("überweisen", "transfer"), bi("Von", "From"), self.acc_label(from), bi("An", "To"), self.acc_label(to)
+            ),
+            Pending::Loan { pet, amount } => format!(
+                "{} {amount}🍪 {} {}\n{}: {} %\n{}: {}🍪",
+                bi("Kredit über", "Loan of"), bi("für", "for"), self.pet_name(*pet),
+                bi("Zinsen pro Tag", "Interest per day"), career::LOAN_RATE_DAY * 100.0,
+                bi("Schulden danach", "Debt afterwards"), career::debt(store, *pet) + amount
+            ),
+            Pending::Repay { pet, amount } => format!(
+                "{}: {}🍪\n{}: {}",
+                bi("Kredit tilgen", "Repay loan"), (*amount).min(career::debt(store, *pet)),
+                bi("Bezahlt von", "Paid by"), self.acc_label(&format!("cash:{pet}"))
+            ),
+            Pending::Asset { pet, id } => {
+                let a = career::ASSETS.iter().find(|a| a.id == *id);
+                format!(
+                    "{} {}\n{}: {}🍪\n{}: {}",
+                    a.map_or("", |a| a.icon), a.map_or("", |a| a.name()), bi("Preis", "Price"),
+                    a.map_or(0, |a| life_work::asset_price(cfg, a)), bi("Bezahlt von", "Paid by"),
+                    self.acc_label(&format!("cash:{pet}"))
+                )
+            }
+            Pending::StockBuy { pet, symbol, amount } => {
+                let px = market::ticker(symbol).map_or(1.0, market::price);
+                format!(
+                    "{symbol} {} {amount}🍪 (≈ {:.3} × {px:.2}🍪)\n{}: {}",
+                    bi("kaufen für", "buy for"), *amount as f64 / px, bi("Bezahlt von", "Paid by"),
+                    self.acc_label(&format!("cash:{pet}"))
+                )
+            }
+            Pending::StockSell { pet, symbol } => {
+                let (q, _) = market::holding(store, *pet, symbol);
+                let px = market::ticker(symbol).map_or(0.0, market::price);
+                format!(
+                    "{} {q:.3} {symbol} {}\n≈ {}🍪 → {}",
+                    bi("Alle", "Sell all"), bi("verkaufen", ""), (q * px).floor(), self.acc_label(&format!("cash:{pet}"))
+                )
+            }
+        }
+    }
+
+    fn confirm_modal(&mut self, ctx: &egui::Context, cfg: &Config, store: &MemoryStore) {
+        let Some(p) = self.pending.clone() else { return };
+        let text = self.describe(&p, cfg, store);
+        let (mut confirm, mut cancel) = (false, false);
+        let resp = egui::Modal::new(egui::Id::new("life_confirm")).show(ctx, |ui| {
+            ui.set_width(360.0);
+            ui.heading(RichText::new(bi("Bitte bestätigen", "Please confirm")).color(COL_ACCENT));
+            ui.add_space(6.0);
+            ui.label(RichText::new(text).color(COL_TEXT).size(15.0));
+            ui.add_space(4.0);
+            ui.label(RichText::new(bi("Nur Spielgeld – kein echtes Geld.", "Play money only – no real money.")).color(COL_MUTED).size(12.0));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                confirm = accent_button(ui, bi("✔ Bestätigen", "✔ Confirm")).clicked();
+                cancel = ui.button(bi("Abbrechen", "Cancel")).clicked();
+            });
+        });
+        if confirm {
+            // The only place a player Consent is created: this click on "Bestätigen".
+            match execute(&p, cfg, store, Consent::confirmed()) {
+                Ok(msg) => self.say(msg, true),
+                Err(e) => self.say(format!("✖ {e}"), false),
+            }
+        }
+        if confirm || cancel || resp.should_close() {
+            self.pending = None;
+            self.dirty = true;
+        }
+    }
+
+    // ---------- shared widgets ----------
+
+    /// Chip row to pick the pet a tab works on. ←/→ switch while nothing has keyboard focus.
+    fn pet_chips(&mut self, ui: &mut egui::Ui) {
+        let ids: Vec<i64> = self.snap.pets.iter().filter(|p| p.active).map(|p| p.id).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let pos = ids.iter().position(|&i| i == self.sel).unwrap_or(0);
+        if ui.memory(|m| m.focused().is_none()) {
+            if ui.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
+                self.sel = ids[(pos + 1) % ids.len()];
+            } else if ui.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+                self.sel = ids[(pos + ids.len() - 1) % ids.len()];
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            for &id in &ids {
+                if tab_pill(ui, id == self.sel, &self.pet_name(id)) {
+                    self.sel = id;
+                }
+            }
+        });
+        ui.add_space(6.0);
+    }
+
+    fn selected(&self) -> Option<Pet> {
+        self.snap.pets.iter().find(|p| p.id == self.sel).cloned()
+    }
+
+    // ---------- 1. pets ----------
+
+    fn tab_pets(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, tx: &Sender<DialogAction>) {
+        let speed = Speed::from_cfg(cfg);
+        if !cfg.get_bool("game.stage_chosen", false) {
+            if let Some(kylie) = self.snap.pets.iter().find(|p| p.id == 1).cloned() {
+                self.stage_choice(ui, cfg, store, &kylie, speed);
+            }
+        }
+        let pets = self.snap.pets.clone();
+        for p in &pets {
+            ui.push_id(p.id, |ui| self.pet_card(ui, cfg, store, tx, p, speed));
+        }
+        self.adoption(ui, store, speed);
+    }
+
+    fn stage_choice(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, kylie: &Pet, speed: Speed) {
+        egui::Frame::new()
+            .fill(COL_PANEL)
+            .corner_radius(CornerRadius::same(14))
+            .stroke(Stroke::new(1.5, COL_ACCENT))
+            .inner_margin(Margin::same(16))
+            .show(ui, |ui| {
+                let q = if is_en() { format!("🎂 How old should {} be?", kylie.name) } else { format!("🎂 Wie alt soll {} sein?", kylie.name) };
+                ui.label(RichText::new(q).strong().size(18.0).color(COL_ACCENT));
+                ui.label(RichText::new(bi(
+                    "Neu: Tiere werden jetzt älter. Du darfst einmal aussuchen, wo sie startet – „Erwachsen“ lässt alles genau wie bisher.",
+                    "New: pets grow up now. You may pick once where she starts – “Adult” keeps everything exactly as before.",
+                )).color(COL_MUTED));
+                ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
-                    if accent_button(ui, bi("🐟 Füttern", "🐟 Feed")).clicked() {
-                        let _ = tx.send(DialogAction::FeedPet);
-                    }
-                    if ui.button(bi("Streicheln", "Pet")).clicked() {
-                        let _ = tx.send(DialogAction::PlayWithPet);
-                    }
-                    if ui.button(bi("Wollknäuel werfen", "Throw yarn")).clicked() {
-                        let _ = tx.send(DialogAction::SpawnYarn);
+                    for st in Stage::ALL {
+                        let clicked = if st == Stage::Adult { accent_button(ui, st.label()).clicked() } else { ui.button(st.label()).clicked() };
+                        if clicked {
+                            if st != Stage::Adult {
+                                if let Some(mut fresh) = game::pet(store, kylie.id) {
+                                    fresh.days = speed.days_for(st, 0.0);
+                                    game::save_pet(store, &fresh);
+                                }
+                            }
+                            cfg.set_bool("game.stage_chosen", true);
+                            cfg.save();
+                            let line = format!("{} – {}", kylie.name, st.label());
+                            self.say(format!("✔ {line}"), true);
+                        }
                     }
                 });
             });
+        ui.add_space(8.0);
+    }
+
+    fn pet_card(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, tx: &Sender<DialogAction>, p: &Pet, speed: Speed) {
+        let ctx = ui.ctx().clone();
+        let kylie = p.id == 1;
+        let (stage, pct) = p.stage(speed);
+        section_card(ui, |ui| {
+            ui.horizontal(|ui| {
+                // Portrait: Kylie keeps the classic big one; younger pets are drawn smaller.
+                ui.vertical(|ui| {
+                    let worn: Vec<String> = if kylie { cfg.get_str("fun.worn", "").split(',').map(str::to_owned).collect() } else { Vec::new() };
+                    let base = if kylie { 160.0 } else { 110.0 };
+                    // ponytail: every portrait re-renders at 30 fps; throttle the small ones if 6 pets get heavy.
+                    let tex = self.portraits.entry(p.id).or_insert_with(PreviewTexture::new);
+                    tex.show(ui, &ctx, &p.species, &worn, base * stage.scale());
+                    if !p.active {
+                        ui.label(RichText::new(bi("💤 im Ruhestand", "💤 retired")).color(COL_MUTED));
+                    }
+                });
+                ui.vertical(|ui| {
+                    self.name_row(ui, cfg, store, tx, p);
+                    if kylie {
+                        let level = crate::fun::level_for(store.get_friendship_points()).0;
+                        ui.label(RichText::new(format!("{} {level}", bi("Freundschaftsstufe", "Friendship level"))).color(COL_ACCENT));
+                    }
+                    // Stage + progress to the next one.
+                    let next = if stage == Stage::Experienced { String::new() } else { format!(" → {}", Stage::from_i(stage as i64 + 1).label()) };
+                    ui.label(RichText::new(format!("{}{next}", stage.label())).strong().color(COL_TEXT));
+                    let v = smooth(&ctx, cfg, ("stage", p.id), pct as f32, 0.6);
+                    ui.add(egui::ProgressBar::new(v).fill(COL_ACCENT).text(format!("{:.0} %", pct * 100.0)));
+                    if cfg.get_bool("game.growth_paused", false) {
+                        ui.label(RichText::new(bi("⏸ Wachstum pausiert", "⏸ Growth paused")).color(COL_MUTED).size(12.0));
+                    }
+                    let (hunger, happy) = if kylie {
+                        let c = get_care_stats(cfg);
+                        (c.hunger as f64, c.happiness as f64)
+                    } else {
+                        (p.hunger, p.happiness)
+                    };
+                    for (key, label, value, col) in [
+                        ("h", bi("Sättigung", "Fullness"), hunger, COL_WARN),
+                        ("m", bi("Stimmung", "Mood"), happy, COL_OK),
+                        ("e", bi("Energie", "Energy"), p.energy, Color32::from_rgb(130, 170, 255)),
+                    ] {
+                        let v = smooth(&ctx, cfg, (key, p.id), value as f32 / 100.0, 0.6);
+                        ui.add(egui::ProgressBar::new(v).fill(col).text(format!("{label} {value:.0} %")));
+                    }
+                    let cash = self.snap.cash.get(&p.id).copied().unwrap_or(0);
+                    let fav = shop::favorite_food(p).map_or_else(String::new, |f| format!("   ·   {} {} {}", bi("Liebt", "Loves"), f.icon, f.name()));
+                    ui.label(RichText::new(format!("👛 {cash}🍪{fav}")).color(COL_TEXT));
+                });
+            });
+            ui.add_space(4.0);
+            self.feed_row(ui, store, tx, p);
+            egui::CollapsingHeader::new(bi("🎭 Persönlichkeit", "🎭 Personality")).id_salt(("traits", p.id)).show(ui, |ui| {
+                for (key, de, en) in TRAITS {
+                    let mut v = self.trait_buf.get(&(p.id, key)).copied().unwrap_or_else(|| p.trait_value(key));
+                    let r = ui.add(egui::Slider::new(&mut v, 0..=100).text(bi(de, en)));
+                    if r.changed() {
+                        self.trait_buf.insert((p.id, key), v);
+                    }
+                    // Write once per drag (or per keyboard step), never every frame.
+                    if (r.drag_stopped() || r.changed() && !r.dragged()) && self.trait_buf.contains_key(&(p.id, key)) {
+                        if let Some(mut fresh) = game::pet(store, p.id) {
+                            fresh.traits[key] = serde_json::json!(v);
+                            game::save_pet(store, &fresh);
+                        }
+                        self.trait_buf.remove(&(p.id, key));
+                        self.dirty = true;
+                    }
+                }
+            });
+            if !kylie {
+                let mut active = p.active;
+                if ui.checkbox(&mut active, bi("Aktiv (im Ruhestand ruht alles: kein Hunger, kein Wachstum)", "Active (retired pets rest: no hunger, no growth)")).changed() {
+                    if let Some(mut fresh) = game::pet(store, p.id) {
+                        fresh.active = active;
+                        game::save_pet(store, &fresh);
+                    }
+                    self.dirty = true;
+                }
+            }
         });
+    }
+
+    fn name_row(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, tx: &Sender<DialogAction>, p: &Pet) {
+        ui.horizontal(|ui| {
+            let editing = self.renaming.as_ref().is_some_and(|(id, _)| *id == p.id);
+            if !editing {
+                ui.label(RichText::new(&p.name).heading().color(COL_TEXT));
+                if ui.small_button("✏").on_hover_text(bi("Umbenennen", "Rename")).clicked() {
+                    self.renaming = Some((p.id, p.name.clone()));
+                    ui.memory_mut(|m| m.request_focus(egui::Id::new(("rename", p.id))));
+                }
+                return;
+            }
+            let Some((_, buf)) = self.renaming.as_mut() else { return };
+            let r = ui.add(egui::TextEdit::singleline(buf).id(egui::Id::new(("rename", p.id))).desired_width(160.0).char_limit(24));
+            let done = r.lost_focus() || ui.button("✔").clicked();
+            if done {
+                let name = buf.trim().to_string();
+                self.renaming = None;
+                if !name.is_empty() && name != p.name {
+                    if p.id == 1 {
+                        // sync_kylie copies pet.name into the DB, so the config is the source of truth.
+                        cfg.set_str("pet.name", &name);
+                        cfg.save();
+                        let _ = tx.send(DialogAction::ConfigChanged);
+                    }
+                    if let Some(mut fresh) = game::pet(store, p.id) {
+                        fresh.name = name;
+                        game::save_pet(store, &fresh);
+                    }
+                    self.dirty = true;
+                }
+            }
+        });
+    }
+
+    fn feed_row(&mut self, ui: &mut egui::Ui, store: &MemoryStore, tx: &Sender<DialogAction>, p: &Pet) {
+        let foods = self.snap.food.get(&p.id).cloned().unwrap_or_default();
+        ui.horizontal_wrapped(|ui| {
+            if p.id == 1 {
+                // Through the main loop so the desktop cat eats and reacts (she picks her favourite in stock).
+                if accent_button(ui, bi("🐟 Füttern", "🐟 Feed")).clicked() {
+                    let _ = tx.send(DialogAction::FeedPet);
+                    self.dirty = true;
+                }
+                if ui.button(bi("Streicheln", "Pet")).clicked() {
+                    let _ = tx.send(DialogAction::PlayWithPet);
+                }
+                if ui.button(bi("Wollknäuel werfen", "Throw yarn")).clicked() {
+                    let _ = tx.send(DialogAction::SpawnYarn);
+                }
+            } else if !foods.is_empty() && p.active {
+                let pick = self.food_pick.get(&p.id).copied().filter(|id| foods.iter().any(|(f, _)| f.id == *id)).unwrap_or(foods[0].0.id);
+                let mut chosen = pick;
+                egui::ComboBox::from_id_salt(("food", p.id))
+                    .selected_text(shop::item(pick).map_or("", |i| i.name()))
+                    .show_ui(ui, |ui| {
+                        for (f, n) in &foods {
+                            ui.selectable_value(&mut chosen, f.id, format!("{} {} ×{n}", f.icon, f.name()));
+                        }
+                    });
+                self.food_pick.insert(p.id, chosen);
+                if accent_button(ui, bi("Füttern", "Feed")).clicked() {
+                    if let Some(mut fresh) = game::pet(store, p.id) {
+                        match shop::feed(store, &mut fresh, chosen) {
+                            Some(reaction) => self.say(format!("{}: {reaction}", fresh.name), true),
+                            None => self.say(bi("Davon ist nichts mehr da.", "None of that left."), false),
+                        }
+                    }
+                }
+            }
+            if foods.is_empty() {
+                ui.label(RichText::new(bi("Kein Futter im Vorrat 🥺", "No food in stock 🥺")).color(COL_WARN));
+                if ui.button(bi("🛒 Zum Laden", "🛒 To the shop")).clicked() {
+                    self.tab = SHOP_TAB;
+                }
+            }
+        });
+    }
+
+    fn adoption(&mut self, ui: &mut egui::Ui, store: &MemoryStore, speed: Speed) {
+        section_card(ui, |ui| {
+            ui.label(RichText::new(bi("🏠 Tierheim – ein neues Familienmitglied", "🏠 Adoption centre – a new family member")).strong().size(16.0).color(COL_ACCENT));
+            if self.snap.pets.len() >= MAX_PETS {
+                ui.label(RichText::new(bi("Euer Zuhause ist voll – höchstens 6 Tiere.", "Your home is full – 6 pets at most.")).color(COL_MUTED));
+                return;
+            }
+            egui::Grid::new("adopt_grid").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+                ui.label(bi("Name", "Name"));
+                ui.add(egui::TextEdit::singleline(&mut self.adopt_name).hint_text(bi("z. B. Luna", "e.g. Luna")).char_limit(24));
+                ui.end_row();
+                ui.label(bi("Tierart", "Species"));
+                let unlocked: Vec<_> = crate::sprites::CHARACTERS
+                    .iter()
+                    .filter(|c| crate::pet_care::is_character_unlocked(c.id, Some(store)).0)
+                    .collect();
+                let cur = crate::sprites::get_character_info(&self.adopt_species);
+                egui::ComboBox::from_id_salt("adopt_species").selected_text(format!("{} {} ({})", cur.emoji, cur.name, cur.species())).show_ui(ui, |ui| {
+                    for c in unlocked {
+                        ui.selectable_value(&mut self.adopt_species, c.id.to_string(), format!("{} {} ({})", c.emoji, c.name, c.species()));
+                    }
+                });
+                ui.end_row();
+                ui.label(bi("Alter", "Age"));
+                egui::ComboBox::from_id_salt("adopt_stage").selected_text(self.adopt_stage.label()).show_ui(ui, |ui| {
+                    for st in Stage::ALL {
+                        ui.selectable_value(&mut self.adopt_stage, st, st.label());
+                    }
+                });
+                ui.end_row();
+                for (i, (_, de, en)) in TRAITS.iter().enumerate() {
+                    ui.label(bi(de, en));
+                    ui.add(egui::Slider::new(&mut self.adopt_traits[i], 0..=100));
+                    ui.end_row();
+                }
+            });
+            let name = self.adopt_name.trim().to_string();
+            if ui.add_enabled(!name.is_empty(), egui::Button::new(RichText::new(bi("💕 Adoptieren", "💕 Adopt")).strong().color(Color32::from_rgb(24, 24, 30))).fill(COL_ACCENT)).clicked() {
+                let traits: serde_json::Map<String, serde_json::Value> =
+                    TRAITS.iter().zip(self.adopt_traits).map(|((k, _, _), v)| (k.to_string(), serde_json::json!(v))).collect();
+                match game::adopt(store, &name, &self.adopt_species, self.adopt_stage, speed, serde_json::Value::Object(traits)) {
+                    Some(id) => {
+                        self.sel = id;
+                        self.adopt_name.clear();
+                        let msg = if is_en() { format!("🎉 Welcome home, {name}!") } else { format!("🎉 Willkommen zu Hause, {name}!") };
+                        self.say(msg, true);
+                    }
+                    None => self.say(bi("Adoption hat nicht geklappt.", "Adoption failed."), false),
+                }
+            }
+        });
+    }
+
+    // ---------- 6. journal ----------
+
+    fn tab_journal(&mut self, ui: &mut egui::Ui) {
+        section_card(ui, |ui| {
+            ui.label(RichText::new(bi("📖 Was zuletzt passiert ist", "📖 What happened lately")).strong().size(16.0).color(COL_ACCENT));
+            if self.snap.events.is_empty() {
+                ui.label(RichText::new(bi("Noch ist alles ruhig. ✨", "All quiet so far. ✨")).color(COL_MUTED));
+            }
+            let now = chrono::Local::now().timestamp() as f64;
+            for (ts, text) in &self.snap.events {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_sized([110.0, 18.0], egui::Label::new(RichText::new(rel_time(now - ts)).color(COL_MUTED).size(12.5)));
+                    ui.label(RichText::new(text).color(COL_TEXT));
+                });
+            }
+        });
+    }
+
+    // ---------- 7. options ----------
+
+    fn tab_options(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, tx: &Sender<DialogAction>) {
+        section_card(ui, |ui| {
+            ui.label(RichText::new(bi("🌱 Wachstum", "🌱 Growth")).strong().size(16.0).color(COL_ACCENT));
+            let cur = Speed::from_cfg(cfg);
+            ui.horizontal_wrapped(|ui| {
+                for s in Speed::ALL {
+                    if ui.radio(cur == s, s.label()).clicked() && cur != s {
+                        game::set_speed(cfg, store, s);
+                        self.say(format!("✔ {}: {}", bi("Tempo", "Speed"), s.label()), true);
+                    }
+                }
+            });
+            let t = cur.thresholds();
+            let line = if is_en() {
+                format!("Adult after {} active days, experienced after {}. Each pet keeps its progress when you switch.", t[5], t[6])
+            } else {
+                format!("Erwachsen nach {} aktiven Tagen, erfahren nach {}. Beim Wechsel behält jedes Tier seinen Fortschritt.", t[5], t[6])
+            };
+            ui.label(RichText::new(line).color(COL_MUTED).size(12.5));
+        });
+        section_card(ui, |ui| {
+            ui.label(RichText::new(bi("🎚 Schwierigkeit", "🎚 Difficulty")).strong().size(16.0).color(COL_ACCENT));
+            let cur = cfg.get_str("game.difficulty", "balanced");
+            ui.horizontal_wrapped(|ui| {
+                for (id, de, en) in [("cozy", "Gemütlich", "Cozy"), ("balanced", "Ausgewogen", "Balanced"), ("demanding", "Fordernd", "Demanding")] {
+                    if ui.radio(cur == id, bi(de, en)).clicked() && cur != id {
+                        cfg.set_str("game.difficulty", id);
+                        cfg.save();
+                        self.dirty = true;
+                    }
+                }
+            });
+            ui.label(RichText::new(bi("Beeinflusst Preise und Löhne.", "Affects prices and wages.")).color(COL_MUTED).size(12.5));
+        });
+        section_card(ui, |ui| {
+            ui.label(RichText::new(bi("🧩 Spielsysteme", "🧩 Game systems")).strong().size(16.0).color(COL_ACCENT));
+            for (key, def, de, en) in [
+                ("game.economy", true, "Wirtschaft (Einnahmen, Zinsen, Miete)", "Economy (income, interest, rent)"),
+                ("game.market", true, "Börse (nur Spielgeld)", "Market (play money only)"),
+                ("game.inflation", true, "Sanfte Inflation (Preise steigen langsam, max. +50 %)", "Gentle inflation (prices rise slowly, max +50 %)"),
+                ("game.auto_feed", true, "Automatisch füttern, während du weg bist", "Feed automatically while you’re away"),
+                ("game.growth_paused", false, "Wachstum pausieren", "Pause growth"),
+            ] {
+                let mut on = cfg.get_bool(key, def);
+                if ui.checkbox(&mut on, bi(de, en)).changed() {
+                    cfg.set_bool(key, on);
+                    cfg.save();
+                    self.dirty = true;
+                }
+            }
+        });
+        section_card(ui, |ui| {
+            ui.label(RichText::new(bi("🙈 Alles ausblenden", "🙈 Hide everything")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi(
+                "Blendet Kylie, Schnee und die Welt eine Weile aus – ihr Leben läuft währenddessen weiter.",
+                "Hides Kylie, snow and the world for a while – her life keeps going meanwhile.",
+            )).color(COL_MUTED));
+            let until = game::hidden_until(cfg);
+            if until > 0.0 {
+                let t = chrono::DateTime::from_timestamp(until as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
+                ui.label(RichText::new(format!("{} {t}", bi("Ausgeblendet bis", "Hidden until"))).color(COL_ACCENT));
+            }
+            ui.horizontal_wrapped(|ui| {
+                for m in [15u64, 30, 60, 120, 240] {
+                    let label = if m < 60 { format!("{m} Min.") } else { format!("{} {}", m / 60, bi("Std.", "h")) };
+                    if ui.button(label).clicked() {
+                        let _ = tx.send(DialogAction::HideFor(m));
+                        self.say(bi("🙈 Bis gleich!", "🙈 See you soon!"), true);
+                    }
+                }
+                if accent_button(ui, bi("👀 Wieder zeigen", "👀 Show again")).clicked() {
+                    let _ = tx.send(DialogAction::HideFor(0));
+                }
+            });
+        });
+    }
+}
+
+/// The single executor for confirmed actions. `ok` comes from `confirm_modal` only.
+fn execute(p: &Pending, cfg: &Config, store: &MemoryStore, ok: Consent) -> Result<String, MoneyError> {
+    let pet = |id: i64| game::pet(store, id).ok_or(MoneyError::Invalid);
+    match p {
+        Pending::Buy { account, item, n } => shop::buy(store, cfg, account, "shared", item, *n, ok).map(|t| format!("✔ {} {t}🍪", bi("Gekauft für", "Bought for"))),
+        Pending::Sell { account, owner, item } => shop::sell(store, cfg, account, owner, item, ok).map(|b| format!("✔ {} {b}🍪", bi("Verkauft für", "Sold for"))),
+        Pending::Give { from, to, item } => money::give_item(store, from, to, item, ok).map(|_| bi("🎁 Verschenkt!", "🎁 Given!").to_string()),
+        Pending::Transfer { from, to, amount } => {
+            money::transfer(store, Some(from), Some(to), *amount, "Umbuchung", ok).map(|_| format!("✔ {amount}🍪 {}", bi("überwiesen", "transferred")))
+        }
+        Pending::Loan { pet: id, amount } => career::take_loan(store, &pet(*id)?, *amount, ok).map(|_| format!("✔ {} {amount}🍪", bi("Kredit erhalten:", "Loan received:"))),
+        Pending::Repay { pet: id, amount } => career::repay(store, &pet(*id)?, *amount, ok).map(|n| format!("✔ {n}🍪 {}", bi("getilgt", "repaid"))),
+        Pending::Asset { pet: id, id: asset } => career::buy_asset(store, cfg, &pet(*id)?, asset, ok).map(|_| bi("🔑 Gehört jetzt euch!", "🔑 It’s yours now!").to_string()),
+        Pending::StockBuy { pet: id, symbol, amount } => {
+            market::buy(cfg, store, &pet(*id)?, symbol, *amount, ok).map(|q| format!("✔ {q:.3} {symbol} {}", bi("gekauft", "bought")))
+        }
+        Pending::StockSell { pet: id, symbol } => market::sell_all(cfg, store, &pet(*id)?, symbol, ok).map(|g| format!("✔ {} {g}🍪", bi("Verkauft für", "Sold for"))),
+    }
+}
+
+fn reduced(cfg: &Config) -> bool {
+    cfg.get_bool("ui.reduced_motion", false)
+}
+
+/// Eases a value towards `target`; jumps straight there with reduced motion.
+fn smooth(ctx: &egui::Context, cfg: &Config, id: impl std::hash::Hash, target: f32, secs: f32) -> f32 {
+    let id = egui::Id::new(("life_anim", id));
+    ctx.animate_value_with_time(id, target, if reduced(cfg) { 0.0 } else { secs })
+}
+
+fn rel_time(secs: f64) -> String {
+    let s = secs.max(0.0) as i64;
+    let en = is_en();
+    match s {
+        0..=59 => bi("gerade eben", "just now").into(),
+        60..=3599 => if en { format!("{} min ago", s / 60) } else { format!("vor {} Min.", s / 60) },
+        3600..=86399 => if en { format!("{} h ago", s / 3600) } else { format!("vor {} Std.", s / 3600) },
+        86400..=172799 => bi("gestern", "yesterday").into(),
+        _ => if en { format!("{} days ago", s / 86400) } else { format!("vor {} Tagen", s / 86400) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Renders every tab (and the confirmation modal) headless: catches panics a clean build can't.
+    #[test]
+    fn all_tabs_render() {
+        let store = crate::game::test_store("life_ui");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        crate::game::adopt(&store, "Luna", "cat_luna", Stage::Kitten, Speed::Normal, serde_json::json!({})).unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let mut life = LifeUi::new();
+        let ctx = egui::Context::default();
+        let pendings = [
+            None,
+            Some(Pending::Buy { account: "bank".into(), item: "food:fish", n: 2 }),
+            Some(Pending::Sell { account: "cash:1".into(), owner: "shared".into(), item: "food:kibble" }),
+            Some(Pending::Loan { pet: 1, amount: 50 }),
+            Some(Pending::StockSell { pet: 1, symbol: "PFOT" }),
+            Some(Pending::Asset { pet: 1, id: "biz:stand" }),
+            Some(Pending::StockBuy { pet: 1, symbol: "MEOW", amount: 5 }),
+        ];
+        for tab in 0..TABS.len() {
+            life.tab = tab;
+            life.pending = pendings[tab].clone();
+            for _ in 0..2 {
+                let _ = ctx.run(Default::default(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| life.show(ui, &cfg, &store, &tx));
+                });
+            }
+        }
+        // Nothing was confirmed, so nothing was spent.
+        assert_eq!(money::balance(&store, "bank"), 50);
+        assert_eq!(money::balance(&store, "cash:1"), 25);
     }
 }

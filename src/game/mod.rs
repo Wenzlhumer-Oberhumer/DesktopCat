@@ -307,6 +307,21 @@ pub fn sync_kylie(cfg: &Config, store: &MemoryStore) {
     }
 }
 
+/// Switch the growth speed while keeping every pet's stage and percent (retired pets too).
+/// ponytail: Experienced pets past the last threshold are clamped to it; nothing grows beyond.
+pub fn set_speed(cfg: &Config, store: &MemoryStore, new: Speed) {
+    let old = Speed::from_cfg(cfg);
+    if old != new {
+        for mut p in pets(store) {
+            let (st, pct) = old.stage_at(p.days);
+            p.days = new.days_for(st, pct);
+            save_pet(store, &p);
+        }
+    }
+    cfg.set_str("game.speed", new.id());
+    cfg.save();
+}
+
 pub fn log_event(store: &MemoryStore, pet: Option<i64>, kind: &str, text: &str) {
     let _ = store.with_db(|db| {
         db.execute(
@@ -392,5 +407,25 @@ mod tests {
         assert_eq!(pet(&store, id).unwrap().stage(Speed::Normal).0, Stage::Kitten);
         assert_eq!(pet(&store, id).unwrap().trait_value("playful"), 80);
         assert_eq!(money::balance(&store, &format!("cash:{id}")), 25);
+    }
+
+    #[test]
+    fn set_speed_keeps_stage_and_percent() {
+        let store = test_store("speed");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        ensure_kylie(&cfg, &store);
+        let id = adopt(&store, "Luna", "cat_luna", Stage::Juvenile, Speed::Normal, serde_json::json!({})).unwrap();
+        let mut luna = pet(&store, id).unwrap();
+        luna.days = 16.5; // Juvenile 50 % under Normal
+        luna.active = false; // retired pets convert too
+        save_pet(&store, &luna);
+        set_speed(&cfg, &store, Speed::Slow);
+        assert_eq!(cfg.get_str("game.speed", ""), "slow");
+        let (st, pct) = pet(&store, id).unwrap().stage(Speed::Slow);
+        assert_eq!(st, Stage::Juvenile);
+        assert!((pct - 0.5).abs() < 1e-9);
+        assert_eq!(pet(&store, 1).unwrap().stage(Speed::Slow), (Stage::Adult, 0.0));
+        set_speed(&cfg, &store, Speed::Slow); // no-op
+        assert!((pet(&store, id).unwrap().stage(Speed::Slow).1 - 0.5).abs() < 1e-9);
     }
 }
