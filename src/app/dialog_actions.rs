@@ -128,7 +128,7 @@ impl App {
                     if let Some(stats) = stats {
                         bed.set_hunger(stats.hunger as f32);
                         pet.physics.care_avg = ((stats.hunger + stats.happiness) as f32) * 0.5;
-                        pet.physics.set_reaction(PetState::Success, 2.5);
+                        pet.physics.set_reaction(PetState::Eat, 2.5);
                         play_sound("chomp", Some(&cfg));
                     }
                     if !text.is_empty() {
@@ -137,7 +137,7 @@ impl App {
                     }
                 }
                 DialogAction::PlayWithPet => {
-                    pet.physics.set_reaction(PetState::Dance, 2.8);
+                    pet.physics.set_reaction(PetState::Play, 2.8);
                     play_sound("meow_purr", Some(&cfg));
                     let _ = add_friendship_points(&store, "play", None);
                 }

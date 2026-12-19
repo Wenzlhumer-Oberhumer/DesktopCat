@@ -899,6 +899,76 @@ pub fn compute_pose(c: &PoseContext<'_>) -> Pose {
             p.shadow = 0.4;
             p.blush = 0.5;
         }
+        // 7.0 care poses: new keys only, the adult arms above stay untouched.
+        "eat" => {
+            let chew = (t * TAU * 2.2).sin();
+            p.head_dy = 9.0 + 1.5 * chew;
+            p.head_rot = -4.0;
+            p.sy = 0.97;
+            p.sx = 1.01;
+            p.eyes = "happy";
+            p.mouth = if chew > 0.0 { "o" } else { "w" };
+            p.tail = (t * 2.0).sin() * 0.6;
+            p.ear_l = -4.0;
+            p.ear_r = 4.0;
+            p.blush = 0.75;
+            p.crumbs = Some(t);
+            p.look = (0.0, 0.8);
+        }
+        "drink" => {
+            let lap = (t * TAU * 3.0).sin();
+            p.head_dy = 10.0 + 0.8 * lap;
+            p.head_rot = 3.0;
+            p.sy = 0.97;
+            p.eyes = "happy";
+            p.mouth = if lap > 0.3 { "o" } else { "w" };
+            p.tail = (t * 1.6).sin() * 0.5;
+            p.blush = 0.6;
+            p.water = Some(t);
+            p.look = (0.0, 1.0);
+        }
+        "play" => {
+            let ph = t * TAU * 1.8;
+            let s = ph.sin();
+            let bat = (ph * 2.0).sin();
+            p.dy = -s.max(0.0) * 14.0;
+            p.rot = s * 5.0;
+            p.sx = 1.0 + 0.05 * (-s).max(0.0);
+            p.sy = 1.0 - 0.06 * (-s).max(0.0);
+            p.paws_up = true;
+            p.paw_l = bat.max(0.0) * 9.0;
+            p.paw_r = (-bat).max(0.0) * 9.0;
+            p.paw_lx = (ph * 2.0).cos() * 3.0;
+            p.paw_rx = -p.paw_lx;
+            p.pounce_wiggle = s;
+            p.head_dx = 3.0 * s;
+            p.head_rot = -s * 4.0;
+            p.eyes = "wide";
+            p.mouth = "smile";
+            p.tail = (t * 9.0).sin() * 0.9;
+            p.ear_l = -6.0 * s;
+            p.ear_r = 6.0 * s;
+            p.blush = 0.8;
+            p.bubbles = Some(t);
+            p.shadow = (1.0 - s.max(0.0) * 0.3).clamp(0.5, 1.0);
+            p.look = (0.6, -0.3);
+        }
+        "yawn" => {
+            // age = seconds since the yawn started; one big yawn over ~1.8 s.
+            let open = ((c.age / 1.8).clamp(0.0, 1.0) * PI).sin();
+            p.head_rot = -6.0 * open;
+            p.head_dy = -1.5 * open;
+            p.sy = 1.0 + 0.03 * open;
+            p.sx = 1.0 - 0.015 * open;
+            p.eyes = if open > 0.2 { "sleep" } else { "open" };
+            p.mouth = if open > 0.3 { "yawn" } else { "w" };
+            p.mouth_open = open;
+            p.ear_l = -5.0 * open;
+            p.ear_r = 5.0 * open;
+            p.tail = -0.3;
+            p.blush = 0.6;
+            p.look = (0.0, 0.0);
+        }
         _ => {}
     }
 
@@ -1144,7 +1214,45 @@ impl SpriteLibrary {
     }
 }
 
+/// Life-stage size: scales everything drawn after it around the feet (80, FLOOR).
+/// Does nothing at k == 1.0, so adults (Kylie) stay bit-identical.
+pub fn apply_stage_scale(canvas: &mut Canvas<'_>, k: f32) {
+    if k != 1.0 {
+        canvas.translate(80.0, FLOOR);
+        canvas.scale(k, k);
+        canvas.translate(-80.0, -FLOOR);
+    }
+}
+
+/// Main fur colour, used for the spots on a species' egg.
+// ponytail: hand-picked per id, CharacterInfo has no colour field; add one if more UI needs it.
+pub fn main_color(char_id: &str) -> &'static str {
+    match char_id {
+        "cat_luna" => "#3A3550",
+        "dog_shiba" => "#E8A05A",
+        "dog_balu" => "#C8A27A",
+        "fantasy_drago" => "#7BC67E",
+        "fantasy_byte" => "#7FB3FF",
+        "fantasy_spooky" => "#B9B4E6",
+        "fantasy_axolotl" => "#FFB3C7",
+        "animal_penguin" => "#3B4252",
+        "animal_bunny" => "#D9C9BC",
+        "animal_cocoa_bunny" => "#B88061",
+        "animal_fox" | "custom" => "#E65100",
+        "animal_arctic_fox" => "#9DB8CF",
+        "animal_panda" => "#2B2B2B",
+        "animal_hamster" => "#E8B46A",
+        "animal_raccoon" => "#8A8A8A",
+        "animal_frog" => "#7CC36E",
+        _ => "#F4A259",
+    }
+}
+
 pub fn draw_character(canvas: &mut Canvas<'_>, pose: &mut Pose, char_id: &str) {
+    // ponytail: only the two cats have a real yawn mouth; everyone else yawns with "o".
+    if pose.mouth == "yawn" && !matches!(char_id, "cat_mochi" | "cat_luna") {
+        pose.mouth = "o";
+    }
     accessories_draw::draw_accessories(canvas, pose, char_id, "under");
     match char_id {
         "cat_luna" => chars_cats_dogs::draw_cat_luna(canvas, pose),
@@ -1243,7 +1351,7 @@ mod tests {
     fn render_all_17_characters_and_allowed_accessories() {
         assert_eq!(CHARACTERS.len(), 17);
         let size = (BASE + 2.0 * PAD) as u32; // 208x208
-        let states = ["idle", "walk_right", "sleep", "dance", "cool", "sad"];
+        let states = ["idle", "walk_right", "sleep", "dance", "cool", "sad", "eat", "drink", "play", "yawn"];
 
         for ch in CHARACTERS {
             for st in states {
@@ -1267,6 +1375,14 @@ mod tests {
                 draw_character(&mut canvas, &mut pose, ch.id);
                 let non_empty = pm.pixels().iter().any(|p| p.alpha() > 0);
                 assert!(non_empty, "Character {} in state {} rendered empty", ch.id, st);
+            }
+
+            for pct in [0.1, 0.95] {
+                let mut pm = new_pixmap(size, size);
+                let mut canvas = Canvas::new(&mut pm);
+                canvas.translate(PAD, PAD);
+                effects::draw_egg(&mut canvas, 3.0, ch.id, pct);
+                assert!(pm.pixels().iter().any(|p| p.alpha() > 0), "Egg of {} rendered empty", ch.id);
             }
 
             for acc in allowed_accessories(ch.id) {

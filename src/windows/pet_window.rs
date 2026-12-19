@@ -37,6 +37,10 @@ pub enum PetState {
     Dance,
     Cool,
     Push,
+    Eat,
+    Drink,
+    Play,
+    Yawn,
 }
 
 impl PetState {
@@ -54,6 +58,10 @@ impl PetState {
             Self::Dance => "dance",
             Self::Cool => "cool",
             Self::Push => "push",
+            Self::Eat => "eat",
+            Self::Drink => "drink",
+            Self::Play => "play",
+            Self::Yawn => "yawn",
         }
     }
 
@@ -94,6 +102,15 @@ pub struct PetPhysics {
     pub sleep_override: bool,
     pub working_until: Option<Instant>,
     pub bed_dock: Option<(i32, i32)>,
+    /// Length of the current timed reaction (for one-shot poses like a yawn).
+    pub reaction_len: f32,
+    /// Life-stage drawing scale (shown / target); 1.0 for adults.
+    pub stage_k: f32,
+    pub stage_target: f32,
+    /// Some(progress through the egg stage) while the pet is still an egg.
+    pub egg: Option<f32>,
+    /// Low energy in the life sim: yawns more often.
+    pub tired: bool,
 }
 
 impl PetPhysics {
@@ -123,6 +140,11 @@ impl PetPhysics {
             sleep_override: false,
             working_until: None,
             bed_dock: None,
+            reaction_len: 0.0,
+            stage_k: 1.0,
+            stage_target: 1.0,
+            egg: None,
+            tired: false,
         }
     }
 
@@ -152,10 +174,32 @@ impl PetPhysics {
     pub fn head_anchor(&self) -> (i32, i32) {
         let eff = self.effective_scale();
         let w = self.window_size();
+        // Head top (48 in base coords) scaled around the feet; exactly 48 at stage_k == 1.
+        let head = if self.stage_k == 1.0 { 48.0 } else { PAD + FLOOR - (PAD + FLOOR - 48.0) * self.stage_k };
         (
             self.x.round() as i32 + w / 2,
-            self.y.round() as i32 + (48.0 * eff).round() as i32,
+            self.y.round() as i32 + (head * eff).round() as i32,
         )
+    }
+
+    /// New life stage from the game. `snap` skips the ~2 s grow animation (first load, reduced motion).
+    pub fn set_stage(&mut self, k: f32, egg: Option<f32>, snap: bool) {
+        self.stage_target = k;
+        self.egg = egg;
+        if snap {
+            self.stage_k = k;
+        }
+    }
+
+    /// Moves the shown size towards the stage size over about 2 s; returns true while animating.
+    pub fn step_stage(&mut self, dt: f32) -> bool {
+        let d = self.stage_target - self.stage_k;
+        if d == 0.0 {
+            return false;
+        }
+        // Ease-out: ~90 % of the way after 1 s, settled after about 2 s. Snaps exactly onto the target.
+        self.stage_k = if d.abs() < 0.002 { self.stage_target } else { self.stage_k + d * (dt * 2.5).min(1.0) };
+        true
     }
 
     pub fn ground_y(mon: &MonitorRect, scale: f32) -> f32 {
@@ -293,7 +337,26 @@ impl PetPhysics {
 
         match self.state {
             PetState::Dragged | PetState::Working | PetState::Falling => return,
-            PetState::Success | PetState::Dance | PetState::Cool | PetState::Push | PetState::Sad => {
+            PetState::Eat => {
+                self.state_timer -= dt;
+                if self.state_timer <= 0.0 {
+                    // A sip of water after eating, sometimes.
+                    if rand::thread_rng().gen::<f32>() < 0.35 {
+                        self.set_reaction(PetState::Drink, 2.0);
+                    } else {
+                        self.state = PetState::Idle;
+                    }
+                }
+                return;
+            }
+            PetState::Success
+            | PetState::Dance
+            | PetState::Cool
+            | PetState::Push
+            | PetState::Sad
+            | PetState::Drink
+            | PetState::Play
+            | PetState::Yawn => {
                 self.state_timer -= dt;
                 if self.state_timer <= 0.0 {
                     self.state = PetState::Idle;
@@ -356,7 +419,8 @@ impl PetPhysics {
             }
         }
 
-        if !allow_wander {
+        // An egg does not walk around.
+        if !allow_wander || self.egg.is_some() {
             return;
         }
 
@@ -365,6 +429,10 @@ impl PetPhysics {
             let mut rng = rand::thread_rng();
             self.wander_timer = rng.gen_range(15.0..32.0);
             let night = !(7..22).contains(&hour);
+            if (night || self.tired) && rng.gen::<f32>() < 0.25 {
+                self.set_reaction(PetState::Yawn, 1.8);
+                return;
+            }
             let has_bed = self.bed_dock.is_some();
             let sleep_prob = match (night, has_bed) {
                 (false, true) => 0.40,
@@ -413,6 +481,7 @@ impl PetPhysics {
         self.wander_target = None;
         self.state = state;
         self.state_timer = secs.max(0.5);
+        self.reaction_len = self.state_timer;
     }
 
     pub fn set_sleep_override(&mut self, sleep: bool) {
@@ -478,6 +547,10 @@ pub struct PetWindow {
     pending_single_click: Option<Instant>,
     last_render: Instant,
     last_tick: Instant,
+    /// Last life-sim refresh (stage, energy, adopted pets); None until the first one.
+    pub game_refresh: Option<Instant>,
+    /// Adopted pets shown as companions next to this (main) pet: species, stage scale, egg progress.
+    pub adopted: Vec<(String, f32, Option<f32>)>,
 }
 
 impl PetWindow {
@@ -532,6 +605,8 @@ impl PetWindow {
             pending_single_click: None,
             last_render: crate::ago(Duration::from_secs(1)),
             last_tick: Instant::now(),
+            game_refresh: None,
+            adopted: Vec::new(),
         }
     }
 
@@ -821,7 +896,9 @@ impl PetWindow {
             .map(|u| now < u)
             .unwrap_or(false);
         let has_squash = self.physics.landing_squash_t > 0.001;
+        let growing = self.physics.step_stage(dt);
         let min_frame = if self.physics.state.is_active_anim()
+            || growing
             || has_hearts
             || has_wave
             || has_squash
@@ -873,10 +950,17 @@ impl PetWindow {
 
         let squash = self.physics.current_squash();
 
+        // One-shot 7.0 poses need the time since they started; the classic ones keep anim_t.
+        let age = match self.physics.state {
+            PetState::Eat | PetState::Drink | PetState::Play | PetState::Yawn => {
+                self.physics.reaction_len - self.physics.state_timer
+            }
+            _ => self.physics.anim_t,
+        };
         let ctx = PoseContext {
             key: state_str,
             t: self.physics.anim_t,
-            age: self.physics.anim_t,
+            age,
             look,
             hop: 0.0,
             squash,
@@ -901,6 +985,10 @@ impl PetWindow {
         let mut c = Canvas::new(&mut pm);
         c.scale(eff, eff);
         c.translate(PAD, PAD);
+        // The egg has its own size; everything else grows with the stage.
+        if self.physics.egg.is_none() {
+            crate::sprites::apply_stage_scale(&mut c, self.physics.stage_k);
+        }
 
         let alpha = if self.ghost_mode {
             0.55
@@ -908,7 +996,9 @@ impl PetWindow {
             self.opacity
         };
 
-        if self.sprites.usable() {
+        if let Some(pct) = self.physics.egg {
+            crate::sprites::effects::draw_egg(&mut c, self.physics.anim_t, &self.character_id, pct);
+        } else if self.sprites.usable() {
             let (anim_opt, flip, _) = self.sprites.get(state_str);
             if let Some(anim) = anim_opt {
                 let frame = anim.frame_at(self.physics.anim_t * 1000.0);
@@ -1002,4 +1092,31 @@ mod tests {
         assert_eq!(p_big.scale, 3.0);
         assert_eq!(p_big.effective_scale(), 4.0);
     }
+
+    #[test]
+    fn stage_size_eases_in_and_lands_exactly() {
+        let mut p = PetPhysics::new(0.0, 0.0, 1.0);
+        let head_adult = p.head_anchor();
+        p.set_stage(0.5, None, true);
+        assert_eq!(p.stage_k, 0.5);
+        assert!(p.head_anchor().1 > head_adult.1, "baby head sits lower");
+        p.set_stage(1.0, None, false);
+        let mut frames = 0;
+        while p.step_stage(0.033) {
+            frames += 1;
+            assert!(frames < 200, "never settles");
+        }
+        assert_eq!(p.stage_k, 1.0);
+        assert_eq!(p.head_anchor(), head_adult);
+        assert!(frames > 20, "grows gradually, not in one jump");
+    }
+
+    #[test]
+    fn eating_ends_in_idle_or_a_drink() {
+        let mut p = PetPhysics::new(0.0, 0.0, 1.0);
+        p.set_reaction(PetState::Eat, 0.5);
+        p.step_autonomous(0.6, 0.0, 1000.0, 0.0, false, 12);
+        assert!(matches!(p.state, PetState::Idle | PetState::Drink));
+    }
+
 }

@@ -10,7 +10,7 @@ impl App {
         let paused_fullscreen = self.paused_fullscreen;
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
         let bed_fullscreen_hidden = self.bed_fullscreen_hidden;
-        let App { cfg, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, photo_flash, season_world, collectible, companions_raw, companions, companion_meet, room_raw, room, win_actions, .. } = self;
+        let App { cfg, store, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, photo_flash, season_world, collectible, companions_raw, companions, companion_meet, room_raw, room, win_actions, .. } = self;
         // Tick cat, furniture, toys & floating cards (skipping any hidden on fullscreen monitor)
         if !seasons_only && season_world.mode.shows_cat() {
             if !cat_fullscreen_hidden {
@@ -39,13 +39,21 @@ impl App {
                     }
                 }
 
+                let refresh = pet.game_refresh.map_or(true, |t| t.elapsed() > Duration::from_secs(60));
+                if refresh {
+                    refresh_game_pets(&cfg, &store, &mut *pet);
+                }
                 pet.tick(allow_wander, &mut *win_actions);
-                let want = if pet.visible_enabled && !pet.fullscreen_hidden {
-                    cfg.get_str("pets.companions", "")
-                } else {
+                // Adopted pets from the life sim; 6.x companions from the config when there are none.
+                let want = if !pet.visible_enabled || pet.fullscreen_hidden {
                     String::new()
+                } else if !pet.adopted.is_empty() {
+                    pet.adopted.iter().map(|a| a.0.as_str()).collect::<Vec<_>>().join(",")
+                } else {
+                    cfg.get_str("pets.companions", "")
                 };
-                if want != *companions_raw {
+                let respawn = want != *companions_raw;
+                if respawn {
                     *companions_raw = want.clone();
                     companions.clear();
                     for (i, id) in want.split(',').map(str::trim).filter(|s| !s.is_empty()).take(2).enumerate() {
@@ -53,6 +61,14 @@ impl App {
                         let mut c = PetWindow::new(id, pet.physics.scale * 0.85, opacity, always_on_top, multi_monitor, false, Some((px - 160 * (i as i32 + 1), py)), companion_sprites.clone());
                         c.set_weather_accessories(compute_auto_accessories(&cfg, id, None));
                         companions.push(c);
+                    }
+                }
+                if refresh || respawn {
+                    let snap = cfg.get_bool("ui.reduced_motion", false);
+                    for (i, c) in companions.iter_mut().enumerate() {
+                        let (k, egg) = pet.adopted.get(i).map_or((1.0, None), |a| (a.1, a.2));
+                        c.physics.set_stage(k, egg, snap || c.game_refresh.is_none());
+                        c.game_refresh = Some(Instant::now());
                     }
                 }
                 for c in &mut *companions {
@@ -116,4 +132,30 @@ impl App {
             photo_flash.tick();
         }
     }
+}
+
+/// Pet 1's life stage and energy plus the adopted companions, read from the save (every ~60 s).
+fn refresh_game_pets(cfg: &Config, store: &MemoryStore, pet: &mut PetWindow) {
+    let speed = crate::game::Speed::from_cfg(cfg);
+    let look = |p: &crate::game::Pet| {
+        let (st, pct) = p.stage(speed);
+        (st.scale(), (st == crate::game::Stage::Egg).then_some(pct as f32))
+    };
+    let pets = crate::game::pets(store);
+    if let Some(p1) = pets.iter().find(|p| p.id == 1) {
+        let (k, egg) = look(p1);
+        let snap = pet.game_refresh.is_none() || cfg.get_bool("ui.reduced_motion", false);
+        pet.physics.set_stage(k, egg, snap);
+        pet.physics.tired = p1.energy < 30.0;
+    }
+    pet.adopted = pets
+        .iter()
+        .filter(|p| p.id != 1 && p.active)
+        .take(2)
+        .map(|p| {
+            let (k, egg) = look(p);
+            (p.species.clone(), k, egg)
+        })
+        .collect();
+    pet.game_refresh = Some(Instant::now());
 }
