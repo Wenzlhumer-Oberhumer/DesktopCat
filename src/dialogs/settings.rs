@@ -442,8 +442,14 @@ fn appearance_tab(ui: &mut egui::Ui, cfg: &Config, st: &mut SettingsState) {
         }
         egui::Grid::new("appearance_grid").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
             ui.label(bi("Fenster-Zoom:", "Window zoom:"));
-            let mut pct = (cfg.get_f64("ui.scale", 1.0) * 100.0).round() as i32;
-            if ui.add(egui::Slider::new(&mut pct, 90..=130).step_by(5.0).suffix(" %")).changed() {
+            // Applied on release: rescaling mid-drag would yank the slider from under the cursor.
+            let id = ui.id().with("ui_scale_drag");
+            let mut pct: i32 = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| (cfg.get_f64("ui.scale", 1.0) * 100.0).round() as i32);
+            let r = ui.add(egui::Slider::new(&mut pct, 90..=130).step_by(5.0).suffix(" %"));
+            if r.dragged() {
+                ui.data_mut(|d| d.insert_temp(id, pct));
+            } else if r.drag_stopped() || r.changed() {
+                ui.data_mut(|d| d.remove::<i32>(id));
                 cfg.set_f64("ui.scale", pct as f64 / 100.0);
                 cfg.save();
             }

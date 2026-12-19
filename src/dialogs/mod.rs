@@ -416,9 +416,11 @@ pub fn bi<'a>(de: &'a str, en: &'a str) -> &'a str {
 
 pub fn status_badge(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
     // Callers pass fixed badge backgrounds; keep the themed fg readable on them.
-    let fg = {
-        let c = crate::theme::ensure_contrast((fg.r(), fg.g(), fg.b()), (bg.r(), bg.g(), bg.b()), 4.5);
-        Color32::from_rgba_unmultiplied(c.0, c.1, c.2, fg.a())
+    // ponytail: fading (translucent) badges are left as passed — fixing premultiplied colours isn't worth it.
+    let fg = if fg.a() == 255 {
+        c32(crate::theme::ensure_contrast((fg.r(), fg.g(), fg.b()), (bg.r(), bg.g(), bg.b()), 4.5))
+    } else {
+        fg
     };
     egui::Frame::new()
         .fill(bg)
@@ -490,11 +492,12 @@ pub fn apply_cozy_theme(ctx: &egui::Context) {
     visuals.widgets.hovered.weak_bg_fill = c32(crate::theme::mix(p.hover, p.accent, 0.18));
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, accent.gamma_multiply(0.7));
     visuals.widgets.hovered.expansion = 1.0;
-    // Pressed/focused: accent fill with dark ink.
-    visuals.widgets.active.bg_fill = accent;
-    visuals.widgets.active.weak_bg_fill = accent;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.5, c32(crate::theme::mix(p.accent, (0, 0, 0), 0.25)));
-    visuals.widgets.active.fg_stroke = Stroke::new(1.5, COL_ON_ACCENT());
+    // Pressed/focused: deeper accent tint. Text keeps the normal ink (focused checkbox labels sit
+    // on the panel, not on this fill); the focus ring marks keyboard focus.
+    let pressed = c32(crate::theme::mix(p.hover, p.accent, 0.35));
+    visuals.widgets.active.bg_fill = pressed;
+    visuals.widgets.active.weak_bg_fill = pressed;
+    visuals.widgets.active.bg_stroke = Stroke::new(1.5, accent);
     visuals.widgets.open.bg_fill = c32(p.hover);
     visuals.widgets.open.weak_bg_fill = c32(p.hover);
     visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(p.accent.0, p.accent.1, p.accent.2, if p.dark { 100 } else { 120 });
@@ -581,6 +584,11 @@ fn install_fallback_fonts(ctx: &egui::Context) {
 fn nav_item(ui: &mut egui::Ui, id: egui::Id, selected: bool, text: &str) -> bool {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), egui::Sense::hover());
     let resp = ui.interact(rect, id, egui::Sense::click());
+    if resp.has_focus() {
+        // We handle Up/Down ourselves; stop egui's own arrow focus-walk from stepping twice.
+        let filter = egui::EventFilter { vertical_arrows: true, ..Default::default() };
+        ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
+    }
     let p = crate::theme::palette();
     let ctx = ui.ctx();
     let sel_t = motion(ctx, id.with("sel"), selected, 0.22);
@@ -671,7 +679,6 @@ struct DialogHostApp {
     store: Arc<MemoryStore>,
     seasons_only: bool,
     page: DialogPage,
-    fade_gen: u32,
     visible: bool,
     shutting_down: bool,
     cmd_rx: Receiver<DialogCmd>,
@@ -687,6 +694,10 @@ struct DialogHostApp {
     zoom: f32,
     /// Focus ring only after keyboard use (like CSS :focus-visible).
     keyboard_nav: bool,
+    /// When the current page appeared (egui time); None = set on the next frame.
+    page_since: Option<f64>,
+    /// Last frame a text field or popup had the keyboard: Esc belongs to them, not the window.
+    keys_busy: bool,
 }
 
 impl DialogHostApp {
@@ -702,7 +713,6 @@ impl DialogHostApp {
         let onboarding_state = onboarding::OnboardingState::from_cfg(&cfg);
         let tree_state = character_tree::CharacterTreeState::from_cfg(&cfg);
         Self {
-            fade_gen: 0,
             cfg,
             store,
             seasons_only,
@@ -721,6 +731,8 @@ impl DialogHostApp {
             theme_gen: u32::MAX,
             zoom: 0.0,
             keyboard_nav: false,
+            page_since: None,
+            keys_busy: false,
         }
     }
 
@@ -752,7 +764,7 @@ impl DialogHostApp {
     }
 
     fn reload_page_state(&mut self) {
-        self.fade_gen = self.fade_gen.wrapping_add(1);
+        self.page_since = None;
         self.settings_state = settings::SettingsState::from_cfg(&self.cfg);
         self.onboarding_state = onboarding::OnboardingState::from_cfg(&self.cfg);
         self.tree_state = character_tree::CharacterTreeState::from_cfg(&self.cfg);
@@ -869,8 +881,13 @@ impl eframe::App for DialogHostApp {
         }
 
         // Animations (#13): each page fades in and glides up with a soft spring when opened or switched.
-        let fade_id = egui::Id::new(("page_fade", self.page as u8, self.fade_gen));
-        let t = motion(ctx, fade_id, true, 0.32);
+        // (animate_bool returns the target on a fresh id, so time it ourselves.)
+        let now = ctx.input(|i| i.time);
+        let since = *self.page_since.get_or_insert(now);
+        let t = if crate::theme::reduced_motion() { 1.0 } else { ((now - since) / 0.32).min(1.0) as f32 };
+        if t < 1.0 {
+            ctx.request_repaint();
+        }
         let slide = (1.0 - ease_out_back(t)) * 14.0;
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(bg_fill(COL_BG())).inner_margin(Margin::same(16)))
@@ -945,12 +962,10 @@ impl eframe::App for DialogHostApp {
                 self.switch_page(ctx, pages[j].0);
             }
         }
-        if !ctx.wants_keyboard_input()
-            && !ctx.memory(|m| m.any_popup_open())
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
+        if !self.keys_busy && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             close_now = true;
         }
+        self.keys_busy = ctx.wants_keyboard_input() || ctx.memory(|m| m.any_popup_open());
         if self.keyboard_nav {
             draw_focus_ring(ctx);
         }

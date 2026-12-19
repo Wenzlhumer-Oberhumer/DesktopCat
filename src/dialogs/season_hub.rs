@@ -456,10 +456,10 @@ fn preview(ui: &mut egui::Ui, cfg: &Config, p: &SnowProfile, theme: ActiveTheme)
     painter.rect_filled(bank, 4.0, Color32::from_rgb(232, 240, 252));
     painter.line_segment(
         [egui::pos2(rect.min.x + 10.0, rect.max.y - 6.0), egui::pos2(rect.max.x - 10.0, rect.max.y - 6.0)],
-        egui::Stroke::new(2.0, COL_MUTED()),
+        egui::Stroke::new(2.0, Color32::from_rgb(168, 174, 190)), // fixed: the preview sky is dark in both themes
     );
     if count == 0 {
-        painter.text(rect.center(), egui::Align2::CENTER_CENTER, bi("Gerade ruhig ☁", "All calm ☁"), egui::FontId::proportional(13.0), COL_MUTED());
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, bi("Gerade ruhig ☁", "All calm ☁"), egui::FontId::proportional(13.0), Color32::from_rgb(168, 174, 190));
     }
     // ponytail: "Aus" with no visible bank is a static picture — no 60 FPS repaint for it.
     if !still && (count > 0 || fill > 0.0) && ui.is_rect_visible(rect) {
