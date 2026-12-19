@@ -3,6 +3,8 @@
 //!
 //! Kinds and their `hard.data`:
 //! - `order`   {items:[Text], answers:[[idx…]]}            arrange items
+//! - `seq`     {symbols:[Text], len:n, answers:[[idx…]]}    sequence with repeats (T02)
+//! - `free`    {items:[Text]}                               any arrangement of all items
 //! - `pick`    {opts:[Text], answer:[idx…]}                 any listed index is right
 //! - `numbers` {fields:[Text], answers:[["7","1","4"]]}     integer-aware compare per field
 //! - `text`    {shown:Text, answers:["SCHILD"], answers_en:["SIGN"]}   letters only, case-free
@@ -94,7 +96,13 @@ pub fn cell(name: &str) -> Option<(i32, i32)> {
 pub fn check(p: &Puzzle, a: &Answer, en: bool) -> bool {
     let d = &p.hard.data;
     match (p.hard.kind.as_str(), a) {
-        ("order", Answer::Order(seq)) => d["answers"].as_array().is_some_and(|all| all.iter().any(|ans| ints(ans) == *seq)),
+        ("free", Answer::Order(seq)) => {
+            let n = d["items"].as_array().map_or(0, Vec::len);
+            let mut s = seq.clone();
+            s.sort_unstable();
+            s == (0..n).collect::<Vec<_>>()
+        }
+        ("order" | "seq", Answer::Order(seq)) => d["answers"].as_array().is_some_and(|all| all.iter().any(|ans| ints(ans) == *seq)),
         ("pick", Answer::Pick(i)) => ints(&d["answer"]).contains(i),
         ("numbers", Answer::Numbers(f)) => d["answers"].as_array().is_some_and(|all| {
             all.iter().any(|ans| {

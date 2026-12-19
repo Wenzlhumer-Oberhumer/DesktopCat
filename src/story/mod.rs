@@ -82,6 +82,9 @@ pub enum StepKind {
         event: Option<String>,
         #[serde(default)]
         done: Option<Text>,
+        /// Pressing it reveals this secret (G11–G13 also work while replaying a finale).
+        #[serde(default)]
+        secret: Option<String>,
     },
     /// Pays a reward exactly once per profile. kind: stamp | item | album | furniture.
     Reward {
@@ -106,6 +109,10 @@ pub struct Step {
     /// Optional condition; the step is skipped when false.
     #[serde(default)]
     pub when: Option<String>,
+    /// Kylie acts as the player's companion here: if another main pet is active, the UI shows
+    /// that pet's name instead (Kylie's own memories and the egg are never flagged).
+    #[serde(default)]
+    pub companion: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -359,7 +366,7 @@ impl<'a> Story<'a> {
     // ----- conditions -----
 
     /// `a & b & !c`, atoms: `key`, `key=value`, `key>=n`, plus computed atoms
-    /// `done:<scene>`, `solved:<puzzle>`, `stamps_T>=n`, `stamps_S>=n`, `letters>=n`.
+    /// `done:<scene>`, `solved:<puzzle>`, `found:<secret>`, `stamps_T>=n`, `stamps_S>=n`, `letters>=n`.
     pub fn cond(&self, expr: &str) -> bool {
         expr.split('&').map(str::trim).filter(|t| !t.is_empty()).all(|t| {
             let (neg, atom) = match t.strip_prefix('!') {
@@ -382,6 +389,9 @@ impl<'a> Story<'a> {
         }
         if let Some(id) = a.strip_prefix("solved:") {
             return self.solved(id);
+        }
+        if let Some(id) = a.strip_prefix("found:") {
+            return self.found(id);
         }
         self.get(a).is_some_and(|v| v != "0")
     }
@@ -518,6 +528,25 @@ impl<'a> Story<'a> {
             _ => self.set(&format!("item:{id}"), kind),
         }
         true
+    }
+
+    pub fn found(&self, secret: &str) -> bool {
+        self.get(&format!("found:{secret}")).is_some()
+    }
+
+    /// Marks a secret found (once) and pays the rewards inside its reveal.
+    pub fn find_secret(&self, id: &str) {
+        if self.found(id) {
+            return;
+        }
+        self.set(&format!("found:{id}"), "1");
+        if let Some(sec) = book().secrets.iter().find(|s| s.id == id) {
+            for st in &sec.reveal {
+                if st.when.as_deref().is_none_or(|c| self.cond(c)) {
+                    self.apply(st);
+                }
+            }
+        }
     }
 
     pub fn has_stamp(&self, id: &str) -> bool {
