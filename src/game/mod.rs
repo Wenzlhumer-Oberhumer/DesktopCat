@@ -353,7 +353,7 @@ pub fn enabled(cfg: &Config, system: &str) -> bool {
 
 #[cfg(test)]
 pub(crate) fn test_store(tag: &str) -> MemoryStore {
-    let dir = std::env::temp_dir().join(format!("dc_game_{tag}_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("dc_game_{tag}_{}", format!("{}_{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos())));
     let _ = std::fs::remove_dir_all(&dir);
     MemoryStore::open(dir.join("mochi.db")).unwrap()
 }

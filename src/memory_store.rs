@@ -810,7 +810,7 @@ mod tests {
 
     #[test]
     fn migrating_a_68_db_backs_up_and_converts_once() {
-        let dir = std::env::temp_dir().join(format!("dc_mig_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("dc_mig_{}", format!("{}_{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos())));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("mochi.db");
