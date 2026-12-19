@@ -113,12 +113,14 @@ impl LifeUi {
         }
     }
 
-    fn refresh(&mut self, ctx: &egui::Context, store: &MemoryStore) {
+    fn refresh(&mut self, ctx: &egui::Context, cfg: &Config, store: &MemoryStore) {
         let stale = self.snap.at.is_none_or(|t| t.elapsed() > Duration::from_millis(500));
         // Don't swap data under a dragged slider.
         if !(self.dirty || stale && !ctx.input(|i| i.pointer.any_down())) {
             return;
         }
+        // Name/character may have changed in Settings (writes only when different).
+        game::sync_kylie(cfg, store);
         let pets = game::pets(store);
         self.snap.cash = pets.iter().map(|p| (p.id, money::balance(store, &p.cash_account()))).collect();
         self.snap.bank = money::balance(store, "bank");
@@ -182,7 +184,7 @@ impl LifeUi {
         } else {
             false
         };
-        self.refresh(&ctx, store);
+        self.refresh(&ctx, cfg, store);
 
         ui.heading(RichText::new(bi("Kylies Welt", "Kylie’s world")).color(COL_ACCENT));
         ui.add_space(4.0);

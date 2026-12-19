@@ -461,7 +461,8 @@ fn preview(ui: &mut egui::Ui, cfg: &Config, p: &SnowProfile, theme: ActiveTheme)
     if count == 0 {
         painter.text(rect.center(), egui::Align2::CENTER_CENTER, bi("Gerade ruhig ☁", "All calm ☁"), egui::FontId::proportional(13.0), COL_MUTED);
     }
-    if !still && ui.is_rect_visible(rect) {
+    // ponytail: "Aus" with no visible bank is a static picture — no 60 FPS repaint for it.
+    if !still && (count > 0 || fill > 0.0) && ui.is_rect_visible(rect) {
         ui.ctx().request_repaint();
     }
 }

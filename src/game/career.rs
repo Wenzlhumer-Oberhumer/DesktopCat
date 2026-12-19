@@ -80,7 +80,9 @@ pub fn shift_state(cfg: &Config, p: &Pet) -> Shift {
 
 pub fn start_shift(cfg: &Config, store: &MemoryStore, p: &mut Pet, id: &str) -> bool {
     let Some(j) = job(id) else { return false };
-    if shift_state(cfg, p) != Shift::Free {
+    // A shift that ran past midnight still owes its wage: pay it before it gets overwritten.
+    settle(cfg, store, p);
+    if shift_state(cfg, p) != Shift::Free || p.habits["shift"]["paid"].as_bool() == Some(false) {
         return false;
     }
     p.habits["shift"] = serde_json::json!({"job": j.id, "until": now() + j.minutes as f64 * 60.0, "day": today(), "paid": false});
@@ -90,16 +92,35 @@ pub fn start_shift(cfg: &Config, store: &MemoryStore, p: &mut Pet, id: &str) -> 
 }
 
 /// Pays finished shifts exactly once. Call from the sim tick / UI.
+/// Pays a finished shift exactly once. The paid flag is checked and set inside the same DB
+/// transaction as the booking, so the sim tick and the "Lohn abholen" button can't both pay.
+/// Always refreshes `p.habits["shift"]` from the DB so a stale copy never un-pays a shift.
 pub fn settle(cfg: &Config, store: &MemoryStore, p: &mut Pet) -> Option<String> {
-    let state = p.habits.get("shift").cloned()?;
-    let j = job(state["job"].as_str()?)?;
-    if state["paid"].as_bool() == Some(true) || state["until"].as_f64()? > now() {
-        return None;
+    let pay_for = |j: &Job| wage(cfg, p, j);
+    let (state, paid_job) = store
+        .with_db(|db| {
+            let tx = db.transaction()?;
+            let raw: String = tx.query_row("SELECT habits FROM pets WHERE id=?1", [p.id], |r| r.get(0))?;
+            let mut habits: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+            let shift = habits.get("shift").cloned().unwrap_or_default();
+            let due = shift["paid"].as_bool() == Some(false) && shift["until"].as_f64().is_some_and(|u| u <= now());
+            let Some(j) = shift["job"].as_str().and_then(job).filter(|_| due) else {
+                return Ok((shift, None));
+            };
+            habits["shift"]["paid"] = serde_json::json!(true);
+            tx.execute("UPDATE pets SET habits=?2 WHERE id=?1", params![p.id, habits.to_string()])?;
+            let pay = pay_for(j);
+            if money::book(&tx, &p.cash_account(), pay, &format!("Lohn: {}", j.de), Some(j.id)).is_err() {
+                return Ok((shift, None));
+            }
+            tx.commit()?;
+            Ok((habits["shift"].clone(), Some((j, pay))))
+        })
+        .ok()?;
+    if !state.is_null() {
+        p.habits["shift"] = state;
     }
-    p.habits["shift"]["paid"] = serde_json::json!(true);
-    save_pet(store, p);
-    let pay = wage(cfg, p, j);
-    money::earn(store, &p.cash_account(), pay, &format!("Lohn: {}", j.de));
+    let (j, pay) = paid_job?;
     let line = format!("{} {} hat {pay}🍪 verdient ({}).", j.icon, p.name, j.name());
     log_event(store, Some(p.id), "work", &line);
     Some(line)
@@ -266,9 +287,13 @@ mod tests {
         assert!(settle(&cfg, &store, &mut k).is_none(), "not finished yet");
         // Fast-forward: shift over → paid once, then done for today.
         k.habits["shift"]["until"] = serde_json::json!(1.0);
+        save_pet(&store, &k);
+        let mut stale = pet(&store, 1).unwrap(); // e.g. the sim tick's copy, loaded before the click
         let before = money::balance(&store, "cash:1");
         assert!(settle(&cfg, &store, &mut k).is_some());
         assert!(settle(&cfg, &store, &mut k).is_none(), "never paid twice");
+        assert!(settle(&cfg, &store, &mut stale).is_none(), "a stale copy can't pay again");
+        assert_eq!(stale.habits["shift"]["paid"], true, "and is refreshed so its save won't un-pay");
         assert!(money::balance(&store, "cash:1") > before);
         assert_eq!(shift_state(&cfg, &k), Shift::DoneToday);
         // Loans need consent and are capped.

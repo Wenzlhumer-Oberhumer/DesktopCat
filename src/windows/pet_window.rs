@@ -902,7 +902,8 @@ impl PetWindow {
         let growing = self.physics.step_stage(dt);
         let min_frame = if self.physics.state.is_active_anim()
             || growing
-            || (self.physics.egg.is_some() && !self.physics.reduced_motion)
+            // Fast frames only for the egg's shiver (first 0.9 s of every 7 s); the slow rock is fine at idle rate.
+            || (self.physics.egg.is_some() && !self.physics.reduced_motion && self.physics.anim_t % 7.0 < 0.9)
             || has_hearts
             || has_wave
             || has_squash

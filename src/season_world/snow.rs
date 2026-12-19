@@ -217,21 +217,35 @@ pub fn parse_chat_intent(msg: &str) -> Option<ChatIntent> {
     if words.is_empty() || words.len() > 6 {
         return None;
     }
+    // Real questions ("Kommt morgen mehr Schnee?") go to the LLM; short commands like "mehr Schnee?" don't.
+    if lower.contains('?') && words.len() > 3 {
+        return None;
+    }
     let has = |list: &[&str]| words.iter().any(|w| list.contains(w));
     // Opinions and questions: "ich mag Schnee", "was ist ein Schneesturm?"
     if has(&["mag", "magst", "liebe", "hasse", "like", "love", "hate", "was", "what", "warum", "why", "ist", "is", "war",
-        "nicht", "not", "don", "dont"]) {
+        "nicht", "not", "don", "dont",
+        // Statements about the weather, not commands.
+        "sieht", "liegt", "gibt", "geben", "kommt", "wird", "fällt", "schön", "toll", "morgen", "heute", "draußen",
+        "tag", "schule", "day", "school", "will", "does", "looks", "outside", "tomorrow", "today"]) {
         return None;
     }
-    let off = has(&["aus", "stop", "stopp", "stoppen", "off", "weg", "kein", "keinen", "no", "aufhören"]);
+    let nouns: &[&str] = &["schnee", "snow", "schneien", "schneit", "flocken", "schneeflocken", "snowflakes", "flakes",
+        "partikel", "particles", "laub", "blätter", "leaves", "blüten", "petals", "konfetti", "confetti"];
+    // "aus"/"weg" are also common verb particles: only an off-command right next to the noun
+    // ("Schnee aus", "kein Schnee", "aus mit dem Schnee", "stop the snow") counts.
+    let off_words = ["aus", "stop", "stopp", "stoppen", "off", "weg", "kein", "keinen", "no", "aufhören"];
+    let off = words.iter().enumerate().any(|(i, w)| {
+        off_words.contains(w)
+            && words.iter().enumerate().any(|(k, n)| (nouns.contains(n) || n.contains("schneesturm") || *n == "blizzard") && i.abs_diff(k) <= 3)
+    });
     if has(&["schneesturm", "blizzard", "snowstorm"]) {
         return Some(ChatIntent::Preset(if off { "normal" } else { "blizzard" }));
     }
     if has(&["tauwetter", "thaw"]) {
         return Some(ChatIntent::Preset("thaw"));
     }
-    if !has(&["schnee", "snow", "schneien", "schneit", "flocken", "schneeflocken", "snowflakes", "flakes",
-        "partikel", "particles", "laub", "blätter", "leaves", "blüten", "petals", "konfetti", "confetti"]) {
+    if !has(nouns) {
         return None;
     }
     let intent = if off {
@@ -335,6 +349,8 @@ mod tests {
             ("Schnee aus", Preset("off")),
             ("stop snow", Preset("off")),
             ("kein Schnee mehr", Preset("off")),
+            ("mehr Schnee?", More),
+            ("aus mit dem Schnee", Preset("off")),
         ] {
             assert_eq!(parse_chat_intent(msg), Some(want), "{msg}");
         }
@@ -350,6 +366,11 @@ mod tests {
             "ich habe Angst vor Sturm",
             "bitte nicht mehr Schnee",
             "don't make more snow",
+            "Der Schnee sieht schön aus",
+            "Draußen liegt kein Schnee",
+            "snow day, no school",
+            "Kommt morgen mehr Schnee?",
+            "Wird es mehr Schnee geben?",
             "",
         ] {
             assert_eq!(parse_chat_intent(msg), None, "{msg}");
