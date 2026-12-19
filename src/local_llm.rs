@@ -116,7 +116,7 @@ impl Hardware {
     }
 
     /// Fits entirely on the GPU with room for the KV cache, and RAM leaves room for Windows.
-    fn fits_gpu(&self, m: Model) -> bool {
+    pub fn fits_gpu(&self, m: Model) -> bool {
         m.download_gb() + VRAM_OVERHEAD <= Self::gib(self.vram) && m.download_gb() + RAM_RESERVE <= Self::gib(self.ram)
     }
 
@@ -143,10 +143,21 @@ impl Hardware {
 /// Manual choice (`ai.model` = id) wins; "auto" uses the benchmark winner, else the hardware guess.
 pub fn selected_model(cfg: &Config) -> Model {
     let choice = cfg.get_str("ai.model", "auto");
+    let hw = Hardware::detect();
     Model::from_id(&choice)
         .or_else(|| Model::from_id(&cfg.get_str("ai.bench_pick", "")))
-        .unwrap_or_else(|| Hardware::detect().recommended())
+        // Upgraders keep chatting with what they already downloaded.
+        .or_else(|| Model::ALL.into_iter().rev().find(|&m| hw.can_load(m) && find_model(cfg, m).is_some()))
+        .unwrap_or_else(|| hw.recommended())
 }
+
+/// Config key for a benchmark result; ids contain dots, which would nest in the dotted path.
+pub fn bench_key(m: Model) -> String {
+    format!("ai.bench.{}", m.id().replace('.', "_"))
+}
+
+/// Set while the performance test owns the llama-server, so chats don't swap its model.
+pub static BENCH_BUSY: AtomicBool = AtomicBool::new(false);
 
 /// Best quality among fluent results, else the fastest one.
 pub fn pick_from_benchmark(results: &[(Model, f64)]) -> Option<Model> {
@@ -426,6 +437,7 @@ impl LocalQwenManager {
         port: u16,
         ngl: i64,
         ctx_size: i64,
+        load_secs: u64,
     ) -> Result<RunningServer, String> {
         let mut cmd = Command::new(exe);
         cmd.arg("--model")
@@ -436,14 +448,15 @@ impl LocalQwenManager {
             .arg(port.to_string())
             .arg("-c")
             .arg(ctx_size.clamp(512, 8192).to_string())
-            .arg("-ngl")
-            .arg(ngl.max(0).to_string())
             .arg("--jinja")
             .arg("--reasoning-budget")
             .arg("0")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if ngl >= 0 {
+            cmd.arg("-ngl").arg(ngl.to_string());
+        }
 
         #[cfg(target_os = "windows")]
         {
@@ -465,7 +478,7 @@ impl LocalQwenManager {
 
         let health_url = format!("http://127.0.0.1:{port}/health");
         let agent = local_client(2.0);
-        let deadline = Instant::now() + Duration::from_secs(45);
+        let deadline = Instant::now() + Duration::from_secs(load_secs);
         while Instant::now() < deadline {
             if let Ok(Some(exit)) = child.try_wait() {
                 return Err(format!("llama-server exited early ({exit})"));
@@ -475,7 +488,7 @@ impl LocalQwenManager {
                     return Ok(RunningServer {
                         child,
                         port,
-                        using_gpu: ngl > 0,
+                        using_gpu: ngl != 0,
                         model_path: model.to_path_buf(),
                         last_used: Instant::now(),
                         #[cfg(target_os = "windows")]
@@ -502,6 +515,9 @@ impl LocalQwenManager {
     }
 
     fn ensure_started(&self, cfg: &Config) -> Result<u16, String> {
+        if BENCH_BUSY.load(Ordering::Relaxed) {
+            return Err("Leistungstest läuft – gleich bin ich wieder da 🐾".into());
+        }
         self.start_model(cfg, selected_model(cfg))
     }
 
@@ -513,8 +529,10 @@ impl LocalQwenManager {
         let exe = find_llama_server_exe().ok_or_else(|| "llama-server.exe fehlt".to_string())?;
         let model = find_model(cfg, want).ok_or_else(|| format!("{} GGUF missing", want.label()))?;
         let port = cfg.get_i64("ai.local_port", 18432).clamp(1024, 65535) as u16;
-        let ngl = cfg.get_i64("ai.local_gpu_layers", 99);
+        // ponytail: models that don't fit the GPU let llama.cpp's own auto-fit split the layers (-1 = no -ngl).
+        let ngl = if Hardware::detect().fits_gpu(want) { cfg.get_i64("ai.local_gpu_layers", 99) } else { -1 };
         let ctx_size = cfg.get_i64("ai.local_ctx_size", 2048);
+        let load_secs = 45 + (want.download_gb() * 8.0) as u64;
 
         let old_srv = {
             let mut guard = self.state.lock().unwrap();
@@ -531,11 +549,11 @@ impl LocalQwenManager {
             let _ = old.child.wait();
         }
 
-        let srv = match Self::spawn_and_wait(&exe, &model, port, ngl, ctx_size) {
+        let srv = match Self::spawn_and_wait(&exe, &model, port, ngl, ctx_size, load_secs) {
             Ok(s) => s,
-            Err(first_err) if ngl > 0 => {
+            Err(first_err) if ngl != 0 => {
                 // Retry on pure CPU (-ngl 0) if GPU/Vulkan failed
-                Self::spawn_and_wait(&exe, &model, port, 0, ctx_size)
+                Self::spawn_and_wait(&exe, &model, port, 0, ctx_size, load_secs)
                     .map_err(|e| format!("{first_err}; CPU-Fallback: {e}"))?
             }
             Err(e) => return Err(e),
@@ -662,21 +680,45 @@ pub fn benchmark_model(cfg: &Config, model: Model) -> Result<f64, String> {
 }
 
 /// The full performance test: download every model this PC can load, measure each, keep the
-/// winner (see `pick_from_benchmark`) and delete the other test downloads.
-/// Results land in `ai.bench` ({id: tok/s}) and `ai.bench_pick`.
+/// winner (see `pick_from_benchmark`). Losers are deleted right after their run so disk use peaks
+/// at two models. A cancelled run changes nothing. Results land in `ai.bench.*` and `ai.bench_pick`.
 pub fn run_full_benchmark(
     cfg: &Config,
     cancel: Arc<AtomicBool>,
     mut on_progress: impl FnMut(DownloadProgress),
 ) -> Result<Model, String> {
+    if BENCH_BUSY.swap(true, Ordering::SeqCst) {
+        return Err("Leistungstest läuft bereits".into());
+    }
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            global_qwen_manager().stop();
+            BENCH_BUSY.store(false, Ordering::SeqCst);
+        }
+    }
+    let _done = Done;
+    global_qwen_manager().stop();
+    let manual = Model::from_id(&cfg.get_str("ai.model", ""));
     let had: Vec<Model> = Model::ALL.into_iter().filter(|&m| find_model(cfg, m).is_some()).collect();
-    let mut results = Vec::new();
+    let disposable = |m: Model| Some(m) != manual && !had.contains(&m);
+    let drop_model = |m: Model| {
+        if disposable(m) {
+            delete_model(cfg, m);
+        }
+    };
     let candidates = Hardware::detect().candidates();
+    let mut best: Option<(Model, f64)> = None;
+    let mut measured = Vec::new();
     for (i, &m) in candidates.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
         let step = format!("[{}/{}] {}", i + 1, candidates.len(), m.label());
+        if find_model(cfg, m).is_none() && free_disk_gb(&models_dir()) < m.download_gb() + 2.0 {
+            crate::app::log_line(&format!("benchmark: {} skipped, not enough disk space", m.label()));
+            continue;
+        }
         if let Err(e) = download_model(cfg, m, Arc::clone(&cancel), |mut p| {
             p.stage = format!("{step} · {}", p.stage);
             on_progress(p);
@@ -685,29 +727,66 @@ pub fn run_full_benchmark(
             continue;
         }
         on_progress(DownloadProgress { stage: format!("{step} · messe Tempo…"), downloaded: 0, total: 0 });
-        match benchmark_model(cfg, m) {
+        let tps = benchmark_model(cfg, m);
+        global_qwen_manager().stop();
+        match tps {
             Ok(tps) => {
                 crate::app::log_line(&format!("benchmark: {} {tps:.1} tok/s", m.label()));
-                results.push((m, tps));
-                cfg.set_value(&format!("ai.bench.{}", m.id()), json!((tps * 10.0).round() / 10.0));
+                measured.push((m, tps));
+                let winner = pick_from_benchmark(&[best.unwrap_or((m, tps)), (m, tps)]).unwrap();
+                if let Some((old, _)) = best.filter(|b| b.0 != winner) {
+                    drop_model(old);
+                }
+                if winner != m {
+                    drop_model(m);
+                }
+                best = Some(if winner == m { (m, tps) } else { best.unwrap() });
             }
-            Err(e) => crate::app::log_line(&format!("benchmark: {} failed: {e}", m.label())),
+            Err(e) => {
+                crate::app::log_line(&format!("benchmark: {} failed: {e}", m.label()));
+                drop_model(m);
+            }
         }
-        global_qwen_manager().stop();
     }
-    let best = pick_from_benchmark(&results).ok_or("Kein Modell lief auf diesem PC")?;
-    cfg.set_str("ai.bench_pick", best.id());
+    if cancel.load(Ordering::Relaxed) {
+        if let Some((m, _)) = best {
+            drop_model(m);
+        }
+        return Err("Leistungstest abgebrochen".into());
+    }
+    let (winner, _) = best.ok_or("Kein Modell lief auf diesem PC")?;
+    for (m, tps) in measured {
+        cfg.set_value(&bench_key(m), json!((tps * 10.0).round() / 10.0));
+    }
+    cfg.set_str("ai.bench_pick", winner.id());
     cfg.save();
-    // Keep the winner, the manual choice and models the user had before the test.
-    let keep = [Some(best), Model::from_id(&cfg.get_str("ai.model", ""))];
-    for m in Model::ALL {
-        if !keep.contains(&Some(m)) && !had.contains(&m) {
-            if let Some(p) = find_model(cfg, m) {
-                let _ = std::fs::remove_file(p);
-            }
+    Ok(winner)
+}
+
+#[cfg(target_os = "windows")]
+fn free_disk_gb(dir: &Path) -> f32 {
+    use windows::core::HSTRING;
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let _ = std::fs::create_dir_all(dir);
+    let mut free = 0u64;
+    unsafe {
+        if GetDiskFreeSpaceExW(&HSTRING::from(dir.as_os_str()), Some(&mut free), None, None).is_err() {
+            return f32::MAX;
         }
     }
-    Ok(best)
+    free as f32 / GIB as f32
+}
+
+#[cfg(not(target_os = "windows"))]
+fn free_disk_gb(_: &Path) -> f32 {
+    f32::MAX
+}
+
+/// Fresh installs have no model: run the test once in the background so chat works out of the box.
+pub fn needs_first_benchmark(cfg: &Config) -> bool {
+    cfg.get_bool("ai.enabled", true)
+        && cfg.get_str("ai.bench_pick", "").is_empty()
+        && !Model::ALL.into_iter().any(|m| find_model(cfg, m).is_some())
 }
 
 /// Deletes a downloaded model file (frees disk after a manual switch).

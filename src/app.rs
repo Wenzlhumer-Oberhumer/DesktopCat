@@ -86,6 +86,8 @@ enum BgResult {
     UpdateReady(PathBuf),
     DeltaApplied(PathBuf),
     UpdateError(String),
+    /// Progress or result of the first-start AI performance test, shown in a bubble.
+    Brain(String),
 }
 
 /// All state of the running app. The main loop calls one method per system each frame;
@@ -329,6 +331,17 @@ pub fn run_app(seasons_only: bool) {
     }
 
     let (bg_tx, bg_rx): (Sender<BgResult>, Receiver<BgResult>) = mpsc::channel();
+    if !smoke_test && !seasons_only && crate::local_llm::needs_first_benchmark(&cfg) {
+        let (cfg, tx) = (cfg.clone(), bg_tx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(BgResult::Brain("Ich richte mein KI-Gehirn ein und teste, welches Modell auf deinem PC am besten läuft 🧠 Das dauert eine Weile.".into()));
+            let res = crate::local_llm::run_full_benchmark(&cfg, Default::default(), |_| {});
+            let _ = tx.send(BgResult::Brain(match res {
+                Ok(m) => format!("Fertig! Ich denke ab jetzt mit {} – ganz lokal auf deinem PC 🐾", m.label()),
+                Err(e) => format!("KI-Einrichtung hat nicht geklappt ({e}). Einstellungen → KI-Gehirn hilft weiter."),
+            }));
+        });
+    }
     let pending_update: Option<(String, String, String, String, Vec<crate::updater::DeltaPatch>)> = None;
     let current_weather: Option<WeatherInfo> = None;
 

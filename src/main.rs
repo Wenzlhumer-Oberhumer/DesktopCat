@@ -10,5 +10,12 @@ fn main() {
         std::fs::write(&args[4], patch).expect("write patch");
         return;
     }
+    // QA helper: `DesktopCat.exe --benchmark` runs the full AI performance test headless (see buddy.log).
+    if args.len() == 2 && args[1] == "--benchmark" {
+        let cfg = desktop_cat::config::Config::load(&desktop_cat::paths::data_dir().join("config.json"));
+        let res = desktop_cat::local_llm::run_full_benchmark(&cfg, Default::default(), |_| {});
+        desktop_cat::app::log_line(&format!("benchmark result: {res:?}"));
+        return;
+    }
     desktop_cat::app::run_app(false);
 }

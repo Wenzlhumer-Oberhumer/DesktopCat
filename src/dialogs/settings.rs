@@ -425,7 +425,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut new_choice, "auto".to_string(), &auto_label);
                 for m in Model::ALL {
-                    let tps = cfg.get_f64(&format!("ai.bench.{}", m.id()), 0.0);
+                    let tps = cfg.get_f64(&local_llm::bench_key(m), 0.0);
                     let mut line = format!("{} · {:.1} GB", m.label(), m.download_gb());
                     if tps > 0.0 {
                         line += &format!(" · {tps:.0} tok/s");

@@ -148,6 +148,13 @@ impl App {
                     update_prompt.hide();
                 }
                 BgResult::UpdateCheck(_) => {}
+                BgResult::Brain(msg) => {
+                    log_line(&msg);
+                    if !seasons_only {
+                        let (ax, ay) = pet.physics.head_anchor();
+                        bubble.show(&msg, ax, ay, Some(12.0));
+                    }
+                }
             }
         }
     }
