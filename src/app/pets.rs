@@ -28,7 +28,7 @@ impl App {
                     &mut *win_actions,
                 ) {
                     let want_x = target_x - pet.physics.window_size() as f32 * 0.5;
-                    if (want_x - pet.physics.x).abs() > 14.0 {
+                    if (want_x - pet.physics.x).abs() > 14.0 && pet.physics.egg.is_none() {
                         pet.physics.wander_target = Some((want_x, pet.physics.y, false));
                         pet.physics.state = if want_x >= pet.physics.x {
                             PetState::WalkRight
@@ -69,6 +69,7 @@ impl App {
                         let (k, egg) = pet.adopted.get(i).map_or((1.0, None), |a| (a.1, a.2));
                         c.physics.set_stage(k, egg, snap || c.game_refresh.is_none());
                         c.game_refresh = Some(Instant::now());
+                        c.physics.reduced_motion = snap;
                     }
                 }
                 for c in &mut *companions {
@@ -147,6 +148,7 @@ fn refresh_game_pets(cfg: &Config, store: &MemoryStore, pet: &mut PetWindow) {
         let snap = pet.game_refresh.is_none() || cfg.get_bool("ui.reduced_motion", false);
         pet.physics.set_stage(k, egg, snap);
         pet.physics.tired = p1.energy < 30.0;
+        pet.physics.reduced_motion = cfg.get_bool("ui.reduced_motion", false);
     }
     pet.adopted = pets
         .iter()

@@ -111,6 +111,8 @@ pub struct PetPhysics {
     pub egg: Option<f32>,
     /// Low energy in the life sim: yawns more often.
     pub tired: bool,
+    /// cfg ui.reduced_motion: the egg stands still.
+    pub reduced_motion: bool,
 }
 
 impl PetPhysics {
@@ -145,6 +147,7 @@ impl PetPhysics {
             stage_target: 1.0,
             egg: None,
             tired: false,
+            reduced_motion: false,
         }
     }
 
@@ -899,6 +902,7 @@ impl PetWindow {
         let growing = self.physics.step_stage(dt);
         let min_frame = if self.physics.state.is_active_anim()
             || growing
+            || (self.physics.egg.is_some() && !self.physics.reduced_motion)
             || has_hearts
             || has_wave
             || has_squash
@@ -997,7 +1001,8 @@ impl PetWindow {
         };
 
         if let Some(pct) = self.physics.egg {
-            crate::sprites::effects::draw_egg(&mut c, self.physics.anim_t, &self.character_id, pct);
+            let t = if self.physics.reduced_motion { 0.0 } else { self.physics.anim_t };
+            crate::sprites::effects::draw_egg(&mut c, t, &self.character_id, pct);
         } else if self.sprites.usable() {
             let (anim_opt, flip, _) = self.sprites.get(state_str);
             if let Some(anim) = anim_opt {
