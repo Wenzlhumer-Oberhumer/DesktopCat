@@ -24,6 +24,7 @@ pub mod season_world;
 pub mod seasonal_events;
 pub mod sound;
 pub mod sprites;
+pub mod story;
 pub mod updater;
 pub mod version;
 pub mod weather;

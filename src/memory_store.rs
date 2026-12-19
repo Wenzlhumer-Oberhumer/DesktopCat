@@ -100,6 +100,10 @@ const MIGRATIONS: &[&str] = &[
      INSERT INTO ledger(ts, account, delta, balance, memo) SELECT strftime('%s','now'), id, balance, balance, 'Start 7.0' FROM accounts;
      INSERT OR IGNORE INTO inventory SELECT 'shared', 'acc:' || substr(key, 7), 1 FROM stats WHERE key LIKE 'owned:%';
      INSERT OR IGNORE INTO inventory VALUES('shared', 'food:kibble', 6);",
+    // v2 (7.0): story progress ("Kylie und die Post für später"), one namespace per profile
+    // (main / sandbox). Rewards are claimed here with INSERT OR IGNORE, so they pay exactly once.
+    "CREATE TABLE IF NOT EXISTS story(profile TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
+        PRIMARY KEY(profile, key));",
 ];
 
 impl MemoryStore {
@@ -775,6 +779,7 @@ impl MemoryStore {
         let Ok(mut db) = self.conn() else { return };
         if let Ok(tx) = db.transaction() {
             for tbl in [
+                "story",
                 "messages",
                 "conversations",
                 "facts",

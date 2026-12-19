@@ -6,6 +6,7 @@ pub mod onboarding;
 pub mod season_hub;
 pub mod settings;
 pub mod snooze;
+pub mod story_ui;
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
