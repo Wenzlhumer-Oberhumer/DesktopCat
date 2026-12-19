@@ -89,6 +89,7 @@ impl Popup {
         let parent = match page {
             Page::Home => page,
             Page::Themes | Page::Effects => Page::World,
+            Page::Snow => Page::Effects,
             _ => self.state.root(),
         };
         self.title = if page == self.state.root() {
@@ -161,6 +162,7 @@ impl Popup {
                 Some(Target::Back) if root => return Some(Selection::Dismiss),
                 Some(Target::Back) => self.visit(match self.page {
                     Page::Themes | Page::Effects => Page::World,
+                    Page::Snow => Page::Effects,
                     _ => self.state.root(),
                 }),
                 Some(Target::Go(page)) => self.visit(page),

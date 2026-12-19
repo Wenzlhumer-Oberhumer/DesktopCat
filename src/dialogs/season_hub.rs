@@ -5,6 +5,7 @@ use crate::dialogs::{
     accent_button, bi, section_card, status_badge, DialogAction, COL_ACCENT, COL_MUTED, COL_OK,
     COL_TEXT,
 };
+use crate::season_world::snow::{SnowProfile, PRESETS};
 use crate::season_world::{ActiveTheme, SeasonTheme};
 
 pub fn active_theme_label(t: ActiveTheme) -> &'static str {
@@ -166,7 +167,8 @@ pub fn ui(
                     });
             });
 
-            let mut intensity = cfg.get_str("season_world.intensity", "normal");
+            particle_card(ui, cfg, resolved, actions);
+
             let mut particles = cfg.get_bool("season_world.particles", true);
             let mut wallpaper = cfg.get_bool("season_world.desktop_wallpaper", true);
             let mut win_colors = cfg.get_bool("season_world.windows_colors", true);
@@ -177,28 +179,10 @@ pub fn ui(
 
             section_card(ui, |ui| {
                 ui.label(
-                    RichText::new(bi("Effekte & Intensität", "Effects & Intensity"))
+                    RichText::new(bi("Effekte", "Effects"))
                         .strong()
                         .color(COL_TEXT),
                 );
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(bi("Intensität:", "Intensity:"));
-                    for &(id, de, en) in &[
-                        ("low", "Dezent", "Subtle"),
-                        ("normal", "Normal", "Normal"),
-                        ("high", "Stark", "High"),
-                    ] {
-                        if ui
-                            .selectable_value(&mut intensity, id.to_string(), bi(de, en))
-                            .clicked()
-                        {
-                            cfg.set_str("season_world.intensity", id);
-                            cfg.save();
-                            actions.push(DialogAction::SeasonChanged);
-                        }
-                    }
-                });
                 ui.add_space(4.0);
                 let mut changed = false;
                 changed |= ui
@@ -358,4 +342,118 @@ pub fn ui(
                 );
             });
         });
+}
+
+/// "Schnee & Partikel": the single place that edits the particle profile of every season.
+/// Slider drags change cfg in memory (the preview follows at once); releasing saves and
+/// hands the profile to the running overlay, which eases into it.
+fn particle_card(ui: &mut egui::Ui, cfg: &Config, theme: ActiveTheme, actions: &mut Vec<DialogAction>) {
+    let before = SnowProfile::from_cfg(cfg);
+    let mut p = before;
+    let mut commit = false;
+    section_card(ui, |ui| {
+        ui.label(RichText::new(bi("❄ Schnee & Partikel", "❄ Snow & Particles")).strong().color(COL_TEXT));
+        ui.label(
+            RichText::new(bi(
+                "Gilt für alle Jahreszeiten – Schnee, Blüten, Laub, Funken & Glühwürmchen.",
+                "Applies to every season – snow, petals, leaves, sparks & fireflies.",
+            ))
+            .color(COL_MUTED)
+            .size(12.5),
+        );
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            for (key, de, en) in PRESETS {
+                if crate::dialogs::tab_pill(ui, p.preset_key() == Some(key), bi(de, en)) {
+                    p = SnowProfile::preset(key).unwrap_or(p);
+                    commit = true;
+                }
+            }
+        });
+        ui.add_space(8.0);
+        preview(ui, cfg, &p, theme);
+        ui.add_space(8.0);
+        let mut wind = p.wind / 200.0;
+        egui::Grid::new("particle_sliders").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            let mut row = |ui: &mut egui::Ui, label: &str, slider: egui::Slider| {
+                ui.label(RichText::new(label).color(COL_TEXT));
+                let r = ui.add(slider);
+                // Clicks and keys commit at once, drags on release (no disk write per frame).
+                commit |= r.drag_stopped() || (r.changed() && !r.dragged());
+                ui.end_row();
+            };
+            row(ui, bi("Menge", "Amount"), egui::Slider::new(&mut p.density, 0.0..=300.0).suffix(" %"));
+            row(ui, bi("Fallgeschwindigkeit", "Fall speed"), egui::Slider::new(&mut p.speed, 10.0..=400.0).suffix(" %"));
+            row(ui, bi("Größe", "Size"), egui::Slider::new(&mut p.size, 30.0..=250.0).suffix(" %"));
+            row(ui, bi("Wind ← →", "Wind ← →"), egui::Slider::new(&mut wind, -1.0..=1.0).fixed_decimals(2));
+            row(ui, bi("Aufbau (pro Minute)", "Build-up (per minute)"), egui::Slider::new(&mut p.growth, 0.0..=100.0).suffix(" %"));
+            row(ui, bi("Schmelzen (pro Minute)", "Melting (per minute)"), egui::Slider::new(&mut p.melt, 0.0..=100.0).suffix(" %"));
+            row(ui, bi("Schneepflug ab Füllhöhe", "Plow at fill level"), egui::Slider::new(&mut p.plow_at, 10.0..=100.0).suffix(" %"));
+        });
+        p.wind = wind * 200.0;
+        ui.label(
+            RichText::new(bi(
+                "💬 Tipp: Schreib Kylie einfach „mehr Schnee“, „langsamer“ oder „Schneesturm“.",
+                "💬 Tip: Just tell Kylie “more snow”, “slower” or “blizzard”.",
+            ))
+            .color(COL_MUTED)
+            .size(12.0),
+        );
+    });
+    if p != before {
+        p.store(cfg);
+    }
+    if commit {
+        cfg.save();
+        actions.push(DialogAction::SeasonChanged);
+    }
+}
+
+/// Small painter-drawn sky with the same parameters. Stateless: every particle position
+/// is a function of its index and the clock, so nothing is stored between frames.
+fn preview(ui: &mut egui::Ui, cfg: &Config, p: &SnowProfile, theme: ActiveTheme) {
+    let still = cfg.get_bool("ui.reduced_motion", false);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 96.0), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 10.0, Color32::from_rgb(34, 38, 58));
+    let t = if still { 0.0 } else { ui.input(|i| i.time) as f32 };
+    // Gentle easing when a preset jumps the amount; reduced motion shows the value directly.
+    let density = if still {
+        p.density
+    } else {
+        ui.ctx().animate_value_with_time(egui::Id::new("particle_preview_density"), p.density, 0.4)
+    };
+    let hash = |i: u32, k: u32| ((i.wrapping_mul(2654435761) ^ k.wrapping_mul(40503)) % 1000) as f32 / 1000.0;
+    let count = (density / 100.0 * 26.0).round() as u32;
+    let (w, h) = (rect.width(), rect.height());
+    for i in 0..count {
+        let speed = (16.0 + 22.0 * hash(i, 1)) * p.speed / 100.0;
+        let y = (hash(i, 2) * (h + 12.0) + t * speed) % (h + 12.0) - 6.0;
+        let drift = p.wind * 0.25 * (y / h) + 4.0 * (t * 0.9 + i as f32).sin();
+        let x = (hash(i, 3) * w + drift).rem_euclid(w);
+        let r = (1.4 + 1.8 * hash(i, 4)) * p.size / 100.0;
+        let col = match theme {
+            ActiveTheme::Spring => Color32::from_rgb(255, 183, 206),
+            ActiveTheme::Autumn | ActiveTheme::Halloween => [Color32::from_rgb(232, 128, 52), Color32::from_rgb(200, 72, 40), Color32::from_rgb(240, 186, 70)][(i % 3) as usize],
+            ActiveTheme::Summer => Color32::from_rgb(250, 232, 120),
+            ActiveTheme::NewYear => [COL_ACCENT, COL_OK, Color32::from_rgb(120, 180, 255), Color32::from_rgb(255, 214, 90)][(i % 4) as usize],
+            _ => Color32::from_rgb(240, 246, 255),
+        };
+        painter.circle_filled(rect.min + egui::vec2(x, y), r, col);
+    }
+    // ponytail: the preview bank runs 20× faster than real time so the plow cadence is visible.
+    let net = (p.growth - p.melt).max(0.0) / 60.0 * 20.0;
+    let fill = if net > 0.0 { (t * net) % p.plow_at / 100.0 } else { 0.0 };
+    let bank = egui::Rect::from_min_max(egui::pos2(rect.min.x + 10.0, rect.max.y - 6.0 - 14.0 * fill), egui::pos2(rect.max.x - 10.0, rect.max.y - 6.0));
+    painter.rect_filled(bank, 4.0, Color32::from_rgb(232, 240, 252));
+    painter.line_segment(
+        [egui::pos2(rect.min.x + 10.0, rect.max.y - 6.0), egui::pos2(rect.max.x - 10.0, rect.max.y - 6.0)],
+        egui::Stroke::new(2.0, COL_MUTED),
+    );
+    if count == 0 {
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, bi("Gerade ruhig ☁", "All calm ☁"), egui::FontId::proportional(13.0), COL_MUTED);
+    }
+    if !still {
+        ui.ctx().request_repaint();
+    }
 }

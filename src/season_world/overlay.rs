@@ -8,7 +8,7 @@ use crate::gfx::layered_window::{LayeredWindow, MonitorRect, Presenter};
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use crate::gfx::{Brush, Canvas, CurvePath, Pen, RectF};
 use crate::season_world::surfaces::{SurfaceTracker, WindowLedge, BIN_PX};
-use crate::season_world::{ActiveTheme, Intensity};
+use crate::season_world::ActiveTheme;
 use crate::season_world::snow::{SnowProfile, SnowTransition};
 
 #[derive(Debug, Clone)]
@@ -413,7 +413,6 @@ impl OverlayRenderer {
     pub fn tick(
         &mut self,
         theme: ActiveTheme,
-        intensity: Intensity,
         profile: SnowProfile,
         particles_enabled: bool,
         ledges_enabled: bool,
@@ -469,12 +468,13 @@ impl OverlayRenderer {
 
         self.light_phase += dt * 1.5;
 
-        let mult = intensity.scale_factor();
+        // One profile drives the ambient particles of every season.
         let winter = theme == ActiveTheme::Winter;
         let snow = self.transition.step(profile, dt);
-        if winter && ledges_enabled {
+        let mult = snow.density / 100.0;
+        if ledges_enabled {
             for ledge in &mut surfaces.ledges {
-                snow.advance_bank(ledge, dt);
+                snow.advance_bank(ledge, dt, winter);
             }
         }
         let target_count = if particles_enabled {
@@ -484,8 +484,7 @@ impl OverlayRenderer {
                 ActiveTheme::Spring => 105.0,
                 _ => 115.0,
             };
-            let density = if winter { snow.density / 100.0 } else { mult };
-            (base * density).round() as usize
+            (base * mult).round() as usize
         } else {
             0
         };
@@ -521,8 +520,7 @@ impl OverlayRenderer {
         // Periodic patrol clearer (stays alive even when falling animations are disabled!)
         if patrol_enabled || self.patrol.is_some() {
             if let Some(mut pat) = self.patrol.take() {
-                let speed = if winter { snow.plow_speed / 100.0 } else { 1.0 };
-                pat.x += pat.dir * pat.speed * speed * dt;
+                pat.x += pat.dir * pat.speed * snow.plow_speed / 100.0 * dt;
                 let s = pat.dpi_scale;
                 if pat.hwnd != 0 {
                     if let Some(l) = surfaces.ledges.iter_mut().find(|l| l.hwnd == pat.hwnd) {
@@ -560,8 +558,7 @@ impl OverlayRenderer {
             } else {
                 // Snow piles up over time; the plow only comes once a ledge is really full.
                 self.patrol_cooldown -= dt;
-                let threshold = if winter { snow.plow_at / 100.0 } else { PLOW_FILL };
-                if ledges_enabled && self.patrol_cooldown <= 0.0 && needs_plow(&surfaces.ledges, threshold) {
+                if ledges_enabled && self.patrol_cooldown <= 0.0 && needs_plow(&surfaces.ledges, snow.plow_at / 100.0) {
                     self.spawn_patrol(surfaces, monitors, fullscreen_monitors);
                     self.patrol_cooldown = 6.0;
                 }
@@ -608,9 +605,9 @@ impl OverlayRenderer {
         });
 
         // Advance particles + segment-crossing ledge accumulation
-        let dep_amount = 0.03 * mult;
+        let dep_amount = snow.deposit_amount();
         for p in &mut self.particles {
-            let flake = winter && p.depth < 2;
+            let flake = p.depth < 2;
             let speed = if flake { snow.speed / 100.0 } else { 1.0 };
             p.life += dt * speed;
             let prev_y = p.y;
@@ -1057,7 +1054,7 @@ fn draw_scene(c: &mut Canvas, f: &Frame) {
         if px < -36.0 * s || px > mwf + 36.0 * s || py < -36.0 * s || py > mhf + 36.0 * s {
             continue;
         }
-        let scale = if theme == ActiveTheme::Winter && p.depth < 2 { s * snow.size / 100.0 } else { s };
+        let scale = if p.depth < 2 { s * snow.size / 100.0 } else { s };
         draw_particle(c, theme, p, px, py, scale, phase);
     }
 
