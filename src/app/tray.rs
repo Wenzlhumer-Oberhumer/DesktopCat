@@ -43,6 +43,8 @@ pub enum MenuCmd {
     ToggleSleep,
     ToggleGhost,
     ToggleBed,
+    /// Drinnen/Draußen (WP7): cozy room backdrop vs. outdoor weather.
+    ToggleIndoors,
     OpenTree,
     OpenFriendship,
     OpenSnooze,

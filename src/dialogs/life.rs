@@ -11,14 +11,17 @@ use std::collections::HashMap;
 mod life_shop;
 #[path = "life_work.rs"]
 mod life_work;
+#[path = "life_house.rs"]
+mod life_house;
 
-const TABS: [(&str, &str); 7] = [
+const TABS: [(&str, &str); 8] = [
     ("🐾 Tiere", "🐾 Pets"),
     ("🛒 Laden", "🛒 Shop"),
     ("🏦 Bank", "🏦 Bank"),
     ("💼 Arbeit", "💼 Work"),
     ("📈 Börse", "📈 Market"),
     ("📖 Tagebuch", "📖 Journal"),
+    ("🏠 Zuhause", "🏠 Home"),
     ("⚙ Optionen", "⚙ Options"),
 ];
 const MAX_PETS: usize = 6;
@@ -229,6 +232,7 @@ impl LifeUi {
             3 => self.tab_work(ui, cfg, store),
             4 => self.tab_market(ui, cfg, store),
             5 => self.tab_journal(ui),
+            6 => self.tab_house(ui, cfg, store),
             _ => self.tab_options(ui, cfg, store, tx),
         });
 
@@ -805,7 +809,7 @@ mod tests {
         ];
         for tab in 0..TABS.len() {
             life.tab = tab;
-            life.pending = pendings[tab].clone();
+            life.pending = pendings.get(tab).cloned().flatten();
             for _ in 0..2 {
                 let _ = ctx.run(Default::default(), |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| life.show(ui, &cfg, &store, &tx));

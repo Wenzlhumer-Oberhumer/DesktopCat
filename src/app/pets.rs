@@ -10,7 +10,7 @@ impl App {
         let paused_fullscreen = self.paused_fullscreen;
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
         let bed_fullscreen_hidden = self.bed_fullscreen_hidden;
-        let App { cfg, store, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, photo_flash, season_world, collectible, companions_raw, companions, companion_meet, room_raw, room, win_actions, .. } = self;
+        let App { cfg, store, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, photo_flash, season_world, collectible, companions_raw, companions, companion_meet, room_raw, room, win_actions, current_weather, .. } = self;
         // Tick cat, furniture, toys & floating cards (skipping any hidden on fullscreen monitor)
         if !seasons_only && season_world.mode.shows_cat() {
             if !cat_fullscreen_hidden {
@@ -98,19 +98,20 @@ impl App {
             if !bed_fullscreen_hidden {
                 bed.tick();
             }
+            // Kylie's house furniture; rebuilt when the house (rev) or the legacy treat-shop list changes.
             let want = if seasons_only || !season_world.mode.shows_cat() || bed_fullscreen_hidden {
                 String::from("-")
             } else {
-                cfg.get_str("room.items", "")
+                format!("{}|{}", cfg.get_i64("game.house_rev", 0), cfg.get_str("room.items", ""))
             };
             if want != *room_raw {
                 *room_raw = want.clone();
                 room.clear();
                 if want != "-" {
                     let top = cfg.get_bool("furniture.always_on_top", false);
-                    for (i, (kind, pos)) in crate::windows::furniture::parse_items(&want).into_iter().enumerate() {
-                        let (x, y) = pos.unwrap_or_else(|| crate::windows::furniture::Furniture::default_pos(i));
-                        room.push(crate::windows::furniture::Furniture::new(&kind, x, y, top));
+                    for (i, p) in crate::windows::house::desktop_room(&cfg, &store).into_iter().enumerate() {
+                        let (x, y) = p.pos.unwrap_or_else(|| crate::windows::furniture::Furniture::default_pos(i));
+                        room.push(crate::windows::furniture::Furniture::new(&p.kind, x, y, top));
                     }
                 }
             }
@@ -118,6 +119,12 @@ impl App {
                 f.tick();
             }
         }
+
+        // Indoors (WP7): cozy room backdrop; the season world's weather pauses while we're inside.
+        let inside = !seasons_only && season_world.mode.shows_cat() && crate::windows::house::indoors(&cfg);
+        season_world.set_indoors(inside);
+        let weather = current_weather.as_ref().map(|w| w.desc.as_str());
+        crate::windows::house::tick_scene(&cfg, &store, inside && !bed_fullscreen_hidden, season_world.active_theme, weather);
 
         let visible = season_world.collectible_visible();
         collectible.tick(season_world.active_theme, visible && cfg.get_bool("fun.minigames", true));

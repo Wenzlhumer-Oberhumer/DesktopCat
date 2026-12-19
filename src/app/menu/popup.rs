@@ -67,6 +67,7 @@ impl Popup {
             bed: cfg.get_bool("furniture.bed_visible",true),
             world: SeasonWorldConfig::from_config_value(&cfg.snapshot()),
             hidden: crate::game::hidden_until(cfg) > 0.0,
+            indoors: crate::windows::house::indoors(cfg),
         };
         let page = state.root();
         let rows = state.rows(page);

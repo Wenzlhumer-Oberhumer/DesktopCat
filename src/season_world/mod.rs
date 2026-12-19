@@ -274,6 +274,8 @@ pub struct SeasonWorldEngine {
     pub props_enabled: bool,
     pub always_on_top: bool,
     pub paused_fullscreen: bool,
+    /// Pet is indoors (WP7): weather stays outside, so particles/ledges/props pause like on fullscreen.
+    indoors: bool,
     fullscreen_monitors: Vec<usize>,
     last_fs_check: Instant,
     pub surfaces: SurfaceTracker,
@@ -303,6 +305,7 @@ impl SeasonWorldEngine {
             props_enabled: cfg.interactive_props,
             always_on_top,
             paused_fullscreen: false,
+            indoors: false,
             fullscreen_monitors: Vec::new(),
             last_fs_check: crate::ago(Duration::from_secs(1)),
             surfaces: SurfaceTracker::new(),
@@ -337,7 +340,7 @@ impl SeasonWorldEngine {
         self.always_on_top = always_on_top;
         self.overlay.set_topmost(always_on_top);
         self.props.set_topmost(always_on_top);
-        if !self.effects_visible() || self.paused_fullscreen {
+        if !self.effects_visible() || self.paused() {
             self.rolling = None;
             self.overlay.hide();
             self.props.hide_all();
@@ -368,14 +371,26 @@ impl SeasonWorldEngine {
     }
 
     pub fn collectible_visible(&self) -> bool {
-        self.effects_visible() && !self.paused_fullscreen && !self.fullscreen_monitors.iter().any(|&i| {
+        self.effects_visible() && !self.paused() && !self.fullscreen_monitors.iter().any(|&i| {
             self.overlay.is_primary(i)
         })
     }
 
+    fn paused(&self) -> bool {
+        self.paused_fullscreen || self.indoors
+    }
+
+    /// Indoors pause, kept apart from the fullscreen flag so the two never undo each other.
+    pub fn set_indoors(&mut self, on: bool) {
+        if self.indoors != on {
+            self.indoors = on;
+            self.set_fullscreen_paused(self.paused_fullscreen);
+        }
+    }
+
     pub fn set_fullscreen_paused(&mut self, paused: bool) {
         self.paused_fullscreen = paused;
-        if paused || !self.effects_visible() {
+        if self.paused() || !self.effects_visible() {
             self.overlay.hide();
             self.props.hide_all();
         } else if self.props_enabled {
@@ -396,7 +411,7 @@ impl SeasonWorldEngine {
 
     pub fn trigger_special_event(&mut self) -> SeasonWorldEvent {
         self.refresh_theme();
-        if !self.effects_visible() || self.paused_fullscreen {
+        if !self.effects_visible() || self.paused() {
             return SeasonWorldEvent::PatrolClearerSpawned(self.active_theme);
         }
         let monitors = all_monitors();
@@ -427,7 +442,7 @@ impl SeasonWorldEngine {
     }
 
     pub fn handle_event(&mut self, ev: &WinEvent, events: &mut Vec<SeasonWorldEvent>) {
-        if !self.effects_visible() || !self.props_enabled || self.paused_fullscreen {
+        if !self.effects_visible() || !self.props_enabled || self.paused() {
             return;
         }
         if let Some(ev_out) = self.props.handle_event(ev, &self.surfaces.ledges) {
@@ -528,7 +543,7 @@ impl SeasonWorldEngine {
             self.fullscreen_monitors = fullscreen_monitor_indices(&ignore);
         }
 
-        if !self.effects_visible() || self.paused_fullscreen {
+        if !self.effects_visible() || self.paused() {
             self.rolling = None;
             self.overlay.hide();
             self.props.hide_all();

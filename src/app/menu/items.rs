@@ -34,6 +34,8 @@ pub(super) struct State {
     pub world: SeasonWorldConfig,
     /// "Alles ausblenden" timer is running.
     pub hidden: bool,
+    /// Pet is indoors (cfg game.indoors).
+    pub indoors: bool,
 }
 
 impl State {
@@ -55,6 +57,11 @@ impl State {
                 v.extend([
                 I::new(bi("Kylies Welt","Kylie’s world"), '\u{E80F}', Run(OpenLife)),
                 I::new(bi("Chat öffnen","Open chat"), '\u{E8BD}', Run(OpenChat)),
+                if self.indoors {
+                    I::new(bi("Nach draußen gehen","Go outside"), '\u{E706}', Run(ToggleIndoors))
+                } else {
+                    I::new(bi("Reingehen (Drinnen)","Go inside"), '\u{E80F}', Run(ToggleIndoors))
+                },
                 I::new(bi("Pflege & Spielen","Care & play"), '\u{E7FC}', Go(Care)),
                 I::new(bi("Rätsel & Geschichten","Riddles & stories"), '\u{E82D}', Go(Ai)),
                 I::new(bi("Charaktere & Accessoires","Characters & accessories"), '\u{E77B}', Run(OpenTree)),

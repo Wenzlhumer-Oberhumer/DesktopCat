@@ -92,6 +92,16 @@ impl App {
                         }
                         continue;
                     }
+                    // "geh rein" / "go outside" … toggles the indoor room locally.
+                    if let Some(inside) = crate::windows::house::parse_chat_intent(&user_msg) {
+                        let reply = crate::windows::house::go(&cfg, inside);
+                        dialogs.push_chat_reply(reply);
+                        if !cat_fullscreen_hidden {
+                            let (ax, ay) = pet.physics.head_anchor();
+                            bubble.show(reply, ax, ay, Some(5.0));
+                        }
+                        continue;
+                    }
                     let _ = add_friendship_points(&store, "chat", None);
                     pet.physics.set_working(35.0);
                     if !cat_fullscreen_hidden {

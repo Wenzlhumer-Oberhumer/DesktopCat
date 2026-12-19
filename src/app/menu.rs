@@ -14,6 +14,7 @@ impl App {
             cfg,
             raw_events,
             pet,
+            bubble,
             bed,
             yarn,
             laser,
@@ -114,6 +115,11 @@ impl App {
                     if bed_fullscreen_hidden {
                         bed.win.hide();
                     }
+                }
+                tray::MenuCmd::ToggleIndoors => {
+                    let reply = crate::windows::house::go(&cfg, !crate::windows::house::indoors(&cfg));
+                    let (ax, ay) = pet.physics.head_anchor();
+                    bubble.show(reply, ax, ay, Some(4.0));
                 }
                 tray::MenuCmd::OpenTree => dialogs.open(DialogPage::CharacterTree),
                 tray::MenuCmd::OpenFriendship => dialogs.open(DialogPage::Friendship),
