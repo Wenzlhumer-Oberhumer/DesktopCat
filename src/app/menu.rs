@@ -118,6 +118,7 @@ impl App {
                 tray::MenuCmd::OpenTree => dialogs.open(DialogPage::CharacterTree),
                 tray::MenuCmd::OpenFriendship => dialogs.open(DialogPage::Friendship),
                 tray::MenuCmd::OpenSnooze => dialogs.open(DialogPage::Snooze),
+                tray::MenuCmd::HideFor(m) => crate::game::hide_for(&cfg, m),
                 tray::MenuCmd::OpenSettings => dialogs.open(DialogPage::Settings),
                 tray::MenuCmd::CheckUpdate => {
                     let tx = bg_tx.clone();

@@ -130,8 +130,10 @@ impl Hardware {
         Model::ALL.into_iter().rev().find(|&m| self.fits_gpu(m)).unwrap_or(Model::Qwen4)
     }
 
+    /// Never empty: weak PCs still get the smallest model, as in 6.x.
     pub fn candidates(&self) -> Vec<Model> {
-        Model::ALL.into_iter().filter(|&m| self.can_load(m)).collect()
+        let fit: Vec<Model> = Model::ALL.into_iter().filter(|&m| self.can_load(m)).collect();
+        if fit.is_empty() { vec![Model::Qwen4] } else { fit }
     }
 
     pub fn summary(&self) -> String {
@@ -145,7 +147,7 @@ pub fn selected_model(cfg: &Config) -> Model {
     let choice = cfg.get_str("ai.model", "auto");
     let hw = Hardware::detect();
     Model::from_id(&choice)
-        .or_else(|| Model::from_id(&cfg.get_str("ai.bench_pick", "")))
+        .or_else(|| Model::from_id(&cfg.get_str("ai.bench_pick", "")).filter(|&m| find_model(cfg, m).is_some()))
         // Upgraders keep chatting with what they already downloaded.
         .or_else(|| Model::ALL.into_iter().rev().find(|&m| hw.can_load(m) && find_model(cfg, m).is_some()))
         .unwrap_or_else(|| hw.recommended())
@@ -158,6 +160,24 @@ pub fn bench_key(m: Model) -> String {
 
 /// Set while the performance test owns the llama-server, so chats don't swap its model.
 pub static BENCH_BUSY: AtomicBool = AtomicBool::new(false);
+/// Cancel flag and live progress of the running test, so Settings can show and stop it.
+pub static BENCH_CANCEL: AtomicBool = AtomicBool::new(false);
+pub static BENCH_PROGRESS: Mutex<Option<DownloadProgress>> = Mutex::new(None);
+/// Requests currently talking to llama-server; the idle unload waits for them.
+static IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+struct InFlight;
+impl InFlight {
+    fn new() -> Self {
+        IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
+        InFlight
+    }
+}
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 /// Best quality among fluent results, else the fastest one.
 pub fn pick_from_benchmark(results: &[(Model, f64)]) -> Option<Model> {
@@ -413,6 +433,9 @@ impl LocalQwenManager {
 
     /// Qwen only lives while chatting: unload IDLE_UNLOAD after the last reply to free RAM/VRAM.
     pub fn check_idle_unload(&self, _cfg: &Config) {
+        if BENCH_BUSY.load(Ordering::Relaxed) || IN_FLIGHT.load(Ordering::SeqCst) > 0 {
+            return;
+        }
         let expired = {
             let mut guard = self.state.lock().unwrap();
             if let Some(ref srv) = *guard {
@@ -515,14 +538,14 @@ impl LocalQwenManager {
     }
 
     fn ensure_started(&self, cfg: &Config) -> Result<u16, String> {
-        if BENCH_BUSY.load(Ordering::Relaxed) {
-            return Err("Leistungstest läuft – gleich bin ich wieder da 🐾".into());
-        }
-        self.start_model(cfg, selected_model(cfg))
+        self.start_model(cfg, selected_model(cfg), false)
     }
 
-    fn start_model(&self, cfg: &Config, want: Model) -> Result<u16, String> {
+    fn start_model(&self, cfg: &Config, want: Model, bench: bool) -> Result<u16, String> {
         let _start_guard = self.start_lock.lock().unwrap();
+        if !bench && BENCH_BUSY.load(Ordering::SeqCst) {
+            return Err("Leistungstest läuft – gleich bin ich wieder da 🐾".into());
+        }
         if !cfg.get_bool("ai.enabled", true) {
             return Err("AI disabled".into());
         }
@@ -530,7 +553,8 @@ impl LocalQwenManager {
         let model = find_model(cfg, want).ok_or_else(|| format!("{} GGUF missing", want.label()))?;
         let port = cfg.get_i64("ai.local_port", 18432).clamp(1024, 65535) as u16;
         // ponytail: models that don't fit the GPU let llama.cpp's own auto-fit split the layers (-1 = no -ngl).
-        let ngl = if Hardware::detect().fits_gpu(want) { cfg.get_i64("ai.local_gpu_layers", 99) } else { -1 };
+        let user_ngl = cfg.get_i64("ai.local_gpu_layers", 99);
+        let ngl = if user_ngl == 0 || Hardware::detect().vram == 0 { 0 } else if Hardware::detect().fits_gpu(want) { user_ngl } else { -1 };
         let ctx_size = cfg.get_i64("ai.local_ctx_size", 2048);
         let load_secs = 45 + (want.download_gb() * 8.0) as u64;
 
@@ -590,6 +614,7 @@ impl LocalQwenManager {
         max_tokens: i64,
         mut on_partial: Option<&mut dyn FnMut(&str)>,
     ) -> Result<String, String> {
+        let _busy = InFlight::new();
         let port = self.ensure_started(cfg)?;
         let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
         let agent = local_client(timeout_s);
@@ -662,7 +687,8 @@ pub fn global_qwen_manager() -> &'static LocalQwenManager {
 
 /// Speed of one model on this PC: tokens/s for a fixed prompt independent of user data.
 pub fn benchmark_model(cfg: &Config, model: Model) -> Result<f64, String> {
-    let port = global_qwen_manager().start_model(cfg, model)?;
+    let _busy = InFlight::new();
+    let port = global_qwen_manager().start_model(cfg, model, true)?;
     let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
     let payload = json!({
         "model": model.id(),
@@ -698,10 +724,16 @@ pub fn run_full_benchmark(
         }
     }
     let _done = Done;
+    BENCH_CANCEL.store(false, Ordering::SeqCst);
+    let cancelled = || cancel.load(Ordering::Relaxed) || BENCH_CANCEL.load(Ordering::Relaxed);
+    let mut on_progress = |p: DownloadProgress| {
+        *BENCH_PROGRESS.lock().unwrap() = Some(p.clone());
+        on_progress(p);
+    };
     global_qwen_manager().stop();
-    let manual = Model::from_id(&cfg.get_str("ai.model", ""));
     let had: Vec<Model> = Model::ALL.into_iter().filter(|&m| find_model(cfg, m).is_some()).collect();
-    let disposable = |m: Model| Some(m) != manual && !had.contains(&m);
+    // Re-read the manual choice each time: the user may pick a model while the test runs.
+    let disposable = |m: Model| Model::from_id(&cfg.get_str("ai.model", "")) != Some(m) && !had.contains(&m);
     let drop_model = |m: Model| {
         if disposable(m) {
             delete_model(cfg, m);
@@ -711,7 +743,7 @@ pub fn run_full_benchmark(
     let mut best: Option<(Model, f64)> = None;
     let mut measured = Vec::new();
     for (i, &m) in candidates.iter().enumerate() {
-        if cancel.load(Ordering::Relaxed) {
+        if cancelled() {
             break;
         }
         let step = format!("[{}/{}] {}", i + 1, candidates.len(), m.label());
@@ -719,10 +751,27 @@ pub fn run_full_benchmark(
             crate::app::log_line(&format!("benchmark: {} skipped, not enough disk space", m.label()));
             continue;
         }
-        if let Err(e) = download_model(cfg, m, Arc::clone(&cancel), |mut p| {
+        let dl_cancel = Arc::new(AtomicBool::new(false));
+        let watch = (Arc::clone(&cancel), Arc::clone(&dl_cancel));
+        let watcher = std::thread::spawn(move || {
+            while !watch.1.load(Ordering::Relaxed) {
+                if watch.0.load(Ordering::Relaxed) || BENCH_CANCEL.load(Ordering::Relaxed) {
+                    watch.1.store(true, Ordering::Relaxed);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        });
+        let res = download_model(cfg, m, Arc::clone(&dl_cancel), |mut p| {
             p.stage = format!("{step} · {}", p.stage);
             on_progress(p);
-        }) {
+        });
+        let stopped = dl_cancel.swap(true, Ordering::Relaxed);
+        let _ = watcher.join();
+        if stopped && cancelled() {
+            break;
+        }
+        if let Err(e) = res {
             crate::app::log_line(&format!("benchmark: {} download failed: {e}", m.label()));
             continue;
         }
@@ -748,7 +797,8 @@ pub fn run_full_benchmark(
             }
         }
     }
-    if cancel.load(Ordering::Relaxed) {
+    *BENCH_PROGRESS.lock().unwrap() = None;
+    if cancelled() {
         if let Some((m, _)) = best {
             drop_model(m);
         }
@@ -1043,7 +1093,9 @@ mod tests {
         }
         cfg.set_str("ai.model", "auto");
         cfg.set_str("ai.bench_pick", Model::Gemma26.id());
-        assert_eq!(selected_model(&cfg), Model::Gemma26);
+        // A pick whose file is gone is not trusted (falls back to hardware/on-disk choice).
+        assert_ne!(selected_model(&cfg), Model::Gemma26);
+        assert_eq!(hw(1, 4).candidates(), vec![Model::Qwen4]);
         assert!(Model::GemmaE4.matches(Path::new("gemma-4-E4B-it-Q4_K_M.gguf")));
         assert!(Model::Gemma26.matches(Path::new("gemma-4-26B-A4B-it-UD-Q4_K_M.gguf")));
         assert!(!Model::GemmaE4.matches(Path::new("mmproj-gemma-4-E4B-it-Q4_K_M.gguf")));

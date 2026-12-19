@@ -47,10 +47,16 @@ impl App {
                     *cfg_dirty = true; // flushed ≤1s later / on exit
                 }
                 WindowAction::ClickedBed => {
-                    let (stats, _) = feed_pet(&cfg, Some(&store));
-                    bed.set_hunger(stats.hunger as f32);
-                    pet.physics.set_reaction(PetState::Success, 2.2);
-                    play_sound("chomp", Some(&cfg));
+                    let (stats, text) = feed_pet(&cfg, Some(&store));
+                    if let Some(stats) = stats {
+                        bed.set_hunger(stats.hunger as f32);
+                        pet.physics.set_reaction(PetState::Success, 2.2);
+                        play_sound("chomp", Some(&cfg));
+                    }
+                    if !text.is_empty() {
+                        let (ax, ay) = pet.physics.head_anchor();
+                        bubble.show(&text, ax, ay, Some(5.0));
+                    }
                 }
                 WindowAction::YarnKicked => {
                     pet.physics.set_reaction(PetState::Success, 1.4);

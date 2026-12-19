@@ -25,7 +25,7 @@ impl App {
                     let english = i18n::lang() == "en";
                     let mut msg = format!("{} · {n}", if english { en } else { de });
                     if with_pet {
-                        store.increment_stat("treats", 3);
+                        crate::quests::reward(&store, 3, "Sammelstück");
                         let _ = crate::quests::record(&store, "collect");
                         msg.push_str(" · +3 🍪");
                     }

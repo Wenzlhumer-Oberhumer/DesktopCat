@@ -51,14 +51,14 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                         ui.label(RichText::new(format!("{p}/{} · +{}🍪", q.goal, q.reward)).color(COL_MUTED));
                     });
                 }
-                let col: Vec<String> = [("egg", "🥚"), ("firefly", "✨"), ("leaf", "🍂"), ("snowball", "❄"), ("star", "🌠")]
+                let col: Vec<String> = [("egg", "🥚"), ("firefly", "✨"), ("leaf", "🍂"), ("pumpkin", "🎃"), ("snowball", "❄"), ("star", "🌠"), ("spark", "🎆")]
                     .iter()
                     .map(|(id, e)| format!("{e} {}", store.get_stat(&format!("collect:{id}")).unwrap_or_else(|| "0".into())))
                     .collect();
                 ui.label(RichText::new(format!("{} {}", bi("Sammlung:", "Collection:"), col.join("  "))).color(COL_TEXT));
                 ui.label(RichText::new(bi(
-                    "🍪 Leckerlis kaufen Premium-Accessoires in der Garderobe.",
-                    "🍪 Treats buy premium accessories in the wardrobe.",
+                    "🍪 Kylies Geld: Aufgaben bringen welches; ausgeben im Laden, der Garderobe und hier.",
+                    "🍪 Kylie’s money: quests earn it; spend it in the shop, the wardrobe and here.",
                 )).color(COL_MUTED).size(11.5));
             });
             album_ui(ui);
@@ -313,13 +313,13 @@ fn shop_ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
         ui.horizontal_wrapped(|ui| {
             for (id, de, en, price) in CATALOG {
                 if owned.iter().any(|k| k == id) {
-                    if ui.button(format!("{} ✖", bi(de, en))).on_hover_text(bi("Wegräumen (Leckerlis zurück)", "Remove (refund)")).clicked() {
+                    if ui.button(format!("{} ✖", bi(de, en))).on_hover_text(bi("Verkaufen (halber Preis zurück)", "Sell (half price back)")).clicked() {
                         let keep: Vec<&str> = raw.split(',').filter(|e| !e.trim().starts_with(&format!("{id}:")) && e.trim() != *id).collect();
                         cfg.set_str("room.items", &keep.join(","));
                         cfg.save();
-                        store.increment_stat("treats", *price);
+                        crate::quests::reward(store, (*price / 2).max(1), &format!("Verkauf {de}"));
                     }
-                } else if ui.button(format!("{} · {price}🍪", bi(de, en))).clicked() && crate::quests::spend(store, *price) {
+                } else if ui.button(format!("{} · {price}🍪", bi(de, en))).clicked() && crate::quests::spend(store, *price, de) {
                     let next = if raw.is_empty() { id.to_string() } else { format!("{raw},{id}") };
                     cfg.set_str("room.items", &next);
                     cfg.save();

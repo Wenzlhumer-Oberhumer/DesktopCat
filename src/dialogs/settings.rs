@@ -410,7 +410,13 @@ fn spawn_download(st: &SettingsState, cfg: &Config, bench: bool, model: Model) {
 fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut SettingsState) {
     let hw = Hardware::detect();
     let active = local_llm::selected_model(cfg);
-    let dl = st.dl_shared.lock().unwrap().clone();
+    let mut dl = st.dl_shared.lock().unwrap().clone();
+    let bench_busy = local_llm::BENCH_BUSY.load(Ordering::Relaxed);
+    if bench_busy {
+        // The test may have been started at first launch, outside this dialog.
+        dl.active = true;
+        dl.progress = local_llm::BENCH_PROGRESS.lock().unwrap().clone();
+    }
 
     section_card(ui, |ui| {
         ui.label(RichText::new(bi("🧠 KI-Modell (100 % lokal)", "🧠 AI model (100% local)")).strong().color(COL_TEXT));
@@ -442,7 +448,9 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
         if new_choice != choice {
             cfg.set_str("ai.model", &new_choice);
             cfg.save();
-            global_qwen_manager().stop();
+            if !bench_busy {
+                global_qwen_manager().stop();
+            }
         }
 
         ui.add_space(6.0);
@@ -470,6 +478,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                 if let Some(ref c) = dl.cancel {
                     c.store(true, Ordering::Relaxed);
                 }
+                local_llm::BENCH_CANCEL.store(bench_busy, Ordering::Relaxed);
             }
         } else {
             ui.horizontal_wrapped(|ui| {
@@ -540,7 +549,8 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                 let secs = test.started_at.map_or(0.0, |t| t.elapsed().as_secs_f64());
                 ui.label(RichText::new(format!("⏳ {} ({secs:.1}s)", bi("Denke nach…", "Thinking…"))).color(COL_ACCENT));
             }
-            if matches!(status, LocalStatus::RunningGpu | LocalStatus::RunningCpu)
+            if !local_llm::BENCH_BUSY.load(Ordering::Relaxed)
+                && matches!(status, LocalStatus::RunningGpu | LocalStatus::RunningCpu)
                 && ui.button(bi("⏹ Speicher freigeben", "⏹ Free memory")).clicked()
             {
                 global_qwen_manager().stop();

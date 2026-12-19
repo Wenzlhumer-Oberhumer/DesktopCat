@@ -46,6 +46,8 @@ pub enum MenuCmd {
     OpenTree,
     OpenFriendship,
     OpenSnooze,
+    /// Hide pet, snow and world for N minutes (0 = show again); the life sim keeps running.
+    HideFor(u64),
     OpenSettings,
     CheckUpdate,
     Quit,

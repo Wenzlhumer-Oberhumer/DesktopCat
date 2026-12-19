@@ -51,8 +51,14 @@ pub fn progress(store: &MemoryStore, q: &Quest) -> i64 {
         .unwrap_or(0)
 }
 
+/// 7.0: 🍪 are Kylie's cash (pet 1). The 6.x `treats` stat is kept untouched for downgrades.
 pub fn treats(store: &MemoryStore) -> i64 {
-    store.get_stat("treats").and_then(|v| v.parse().ok()).unwrap_or(0)
+    crate::game::money::balance(store, "cash:1")
+}
+
+/// Rewards from quests, petting etc. go to Kylie's cash.
+pub fn reward(store: &MemoryStore, amount: i64, memo: &str) {
+    crate::game::money::earn(store, "cash:1", amount, memo);
 }
 
 /// Counts an activity; returns the quest just completed (if any) after paying its reward.
@@ -62,7 +68,7 @@ pub fn record(store: &MemoryStore, kind: &str) -> Option<String> {
     if n != q.goal {
         return None;
     }
-    store.increment_stat("treats", q.reward);
+    reward(store, q.reward, "Tagesaufgabe");
     store.increment_stat("quests_done", 1);
     Some(q.title())
 }
@@ -80,21 +86,17 @@ pub fn buy(store: &MemoryStore, acc: &str) -> bool {
     if owns(store, acc) {
         return true;
     }
-    if !spend(store, PREMIUM_COST) {
-        return false;
+    let ok = crate::game::money::transfer(store, Some("cash:1"), None, PREMIUM_COST, &format!("Accessoire {acc}"),
+        crate::game::money::Consent::confirmed()).is_ok();
+    if ok {
+        store.set_stat(&format!("owned:{acc}"), "1");
     }
-    store.set_stat(&format!("owned:{acc}"), "1");
-    true
+    ok
 }
 
-/// Spends treats; false if not enough.
-pub fn spend(store: &MemoryStore, cost: i64) -> bool {
-    let have = treats(store);
-    if have < cost {
-        return false;
-    }
-    store.set_stat("treats", &(have - cost).to_string());
-    true
+/// Spends Kylie's cash after a player click; atomic, false if not enough.
+pub fn spend(store: &MemoryStore, cost: i64, memo: &str) -> bool {
+    crate::game::money::transfer(store, Some("cash:1"), None, cost, memo, crate::game::money::Consent::confirmed()).is_ok()
 }
 
 #[cfg(test)]

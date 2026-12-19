@@ -10,6 +10,13 @@ impl App {
         // Care tick (60s), Friendship autosave (5s), Curious (60s), Bedtime (5m), Weather (1h), Idle VRAM unload (60s)
         if last_care_t.elapsed() >= Duration::from_secs(60) {
             *last_care_t = Instant::now();
+            // Life sim: runs while the pet, snow and world are hidden too.
+            if !seasons_only {
+                let rep = crate::game::sim::tick(&store, &cfg, chrono::Local::now().timestamp() as f64);
+                if !rep.lines.is_empty() {
+                    reminders.push((Instant::now(), rep.lines.into_iter().take(4).collect::<Vec<_>>().join("\n")));
+                }
+            }
             let stats = get_care_stats(&cfg);
             bed.set_hunger(stats.hunger as f32);
             pet.physics.care_avg = ((stats.hunger + stats.happiness) as f32) * 0.5;
@@ -132,7 +139,7 @@ impl App {
             });
         }
 
-        if cfg.get_bool("learning.apps", false) || cfg.get_bool("learning.screen", false) {
+        {
             ctx_tracker.poll(&season_world.own_hwnds(), cfg);
             if !cat_fullscreen_hidden && !bubble.is_visible() {
                 if let Some(msg) = ctx_tracker.nudge(i18n::lang() == "en") {

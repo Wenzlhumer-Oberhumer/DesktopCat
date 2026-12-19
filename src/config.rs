@@ -114,12 +114,34 @@ fn clean_migrated_ai(data: &mut Value) {
     if let Some(daily) = data.get_mut("daily").and_then(Value::as_object_mut) {
         daily.retain(|key, _| !key.starts_with("gemini_"));
     }
-    // Older, blanket permissions cannot opt the user into individual sources.
+    // 6.x had one blanket consent. Chat memory maps onto its own source; apps, screen and
+    // routine were never asked for individually, so they stay off until the user opts in.
     if let Some(obj) = data.as_object_mut() {
+        if let Some(old) = obj.remove("privacy") {
+            let chat = old["consent_given"].as_bool() == Some(true) && old["remember"].as_bool() != Some(false);
+            if chat {
+                obj.entry("learning").or_insert_with(|| json!({}))["chat"] = json!(true);
+            }
+            delete_cloud_credentials();
+        }
         obj.remove("context");
-        obj.remove("privacy");
     }
 }
+
+/// 6.x stored a Gemini key / Google token in the Credential Manager. Cloud AI is gone: remove them.
+#[cfg(target_os = "windows")]
+fn delete_cloud_credentials() {
+    use windows::core::HSTRING;
+    use windows::Win32::Security::Credentials::{CredDeleteW, CRED_TYPE_GENERIC};
+    for target in ["Mochi/GeminiApiKey", "DesktopCat/GoogleOAuth"] {
+        unsafe {
+            let _ = CredDeleteW(&HSTRING::from(target), CRED_TYPE_GENERIC, 0);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn delete_cloud_credentials() {}
 
 pub fn merge_values(base: &Value, over: &Value) -> Value {
     match (base, over) {
@@ -355,6 +377,13 @@ mod tests {
         assert_eq!(cfg2.get_str("pet.user_name", ""), "Florian");
         assert!((cfg2.get_f64("pet.scale", 1.0) - 1.25).abs() < 1e-6);
         assert!(!cfg2.get_bool("season_world.particles", true));
+
+        // 6.x chat-memory consent carries over to the chat source only.
+        std::fs::write(&path, r#"{"privacy":{"consent_given":true,"remember":true},"context":{"enabled":true}}"#).unwrap();
+        let old = Config::load(&path);
+        assert!(old.get_bool("learning.chat", false));
+        assert!(!old.get_bool("learning.apps", true) && !old.get_bool("learning.screen", true));
+        assert!(old.get_value("privacy").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

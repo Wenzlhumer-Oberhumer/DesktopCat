@@ -41,6 +41,8 @@ pub enum DialogAction {
     SpawnSeasonProp,
     ClearSeasonLedges,
     SnoozeMinutes(u64),
+    /// Hide pet, snow and world for N minutes (0 = show again); the life sim keeps running.
+    HideFor(u64),
     WipeAllMemory,
     FeedPet,
     PlayWithPet,
@@ -730,6 +732,7 @@ mod tests {
 /// asks whether to keep or erase what it already stored.
 pub fn learning_toggles(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) -> bool {
     let pending_id = egui::Id::new("learning_revoke_pending");
+    let mut pending: Vec<&'static str> = ui.ctx().data(|d| d.get_temp(pending_id)).unwrap_or_default();
     let mut changed = false;
     for (key, de, en) in crate::context::SOURCES {
         let mut on = cfg.get_bool(key, false);
@@ -737,24 +740,30 @@ pub fn learning_toggles(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) ->
             cfg.set_bool(key, on);
             cfg.save();
             changed = true;
-            ui.ctx().data_mut(|d| if on { d.remove::<&'static str>(pending_id) } else { d.insert_temp(pending_id, key) });
+            pending.retain(|k| *k != key);
+            if !on {
+                pending.push(key);
+            }
+        }
+        if pending.contains(&key) {
+            ui.indent(key, |ui| {
+                ui.label(RichText::new(bi(
+                    "Freigabe entfernt. Was soll mit dem bereits Gelernten passieren?",
+                    "Permission removed. What should happen to what was already learned?",
+                )).color(COL_ACCENT).size(12.0));
+                ui.horizontal_wrapped(|ui| {
+                    let keep = ui.small_button(bi("Behalten (wird nicht mehr benutzt)", "Keep (no longer used)")).clicked();
+                    let erase = ui.small_button(bi("🗑 Löschen", "🗑 Delete")).clicked();
+                    if erase {
+                        let _ = store.erase_learning(Some(key));
+                    }
+                    if keep || erase {
+                        pending.retain(|k| *k != key);
+                    }
+                });
+            });
         }
     }
-    if let Some(key) = ui.ctx().data(|d| d.get_temp::<&'static str>(pending_id)) {
-        ui.label(RichText::new(bi(
-            "Freigabe entfernt. Was soll mit dem bereits Gelernten passieren?",
-            "Permission removed. What should happen to what was already learned?",
-        )).color(COL_ACCENT));
-        ui.horizontal_wrapped(|ui| {
-            let keep = ui.button(bi("Behalten (wird nicht mehr benutzt)", "Keep (no longer used)")).clicked();
-            let erase = ui.button(bi("🗑 Löschen", "🗑 Delete")).clicked();
-            if erase {
-                let _ = store.erase_learning(Some(key));
-            }
-            if keep || erase {
-                ui.ctx().data_mut(|d| d.remove::<&'static str>(pending_id));
-            }
-        });
-    }
+    ui.ctx().data_mut(|d| d.insert_temp(pending_id, pending));
     changed
 }

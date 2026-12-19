@@ -23,9 +23,22 @@ pub(in crate::app) struct Popup {
     transition: Option<Instant>,
 }
 
+/// The monitor's real Windows scaling (125 %, 150 % …), like the native menu used.
+fn system_dpi(point: (i32, i32)) -> f32 {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    let (mut x, mut y) = (96u32, 96u32);
+    unsafe {
+        let mon = MonitorFromPoint(POINT { x: point.0, y: point.1 }, MONITOR_DEFAULTTONEAREST);
+        let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut x, &mut y);
+    }
+    x as f32 / 96.0
+}
+
 fn position(point: (i32,i32), monitor: MonitorRect, height: f32) -> ((i32,i32), f32) {
     let (left, top, width, available) = monitor.work;
-    let scale = monitor.dpi_scale().min(width as f32 / paint::WIDTH).min(available as f32 / height);
+    let scale = monitor.dpi_scale().max(system_dpi(point)).min(width as f32 / paint::WIDTH).min(available as f32 / height);
     let w = (paint::WIDTH * scale).ceil() as i32;
     let h = (height * scale).ceil() as i32;
     let x = if point.0 + w <= left + width {point.0} else {point.0 - w};
@@ -53,6 +66,7 @@ impl Popup {
             ghost: pet.ghost_mode,
             bed: cfg.get_bool("furniture.bed_visible",true),
             world: SeasonWorldConfig::from_config_value(&cfg.snapshot()),
+            hidden: crate::game::hidden_until(cfg) > 0.0,
         };
         let page = state.root();
         let rows = state.rows(page);

@@ -38,7 +38,13 @@ impl App {
                     if remember {
                         store.add_message("assistant", &reply, &pet.character_id);
                     }
-                    if remember && crate::llm::is_ready(cfg) && store.get_stat(&diary_key).is_none() {
+                    // One attempt per day and run: a failed or in-flight diary is not retried on every reply.
+                    static DIARY_TRIED: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+                    let first_try = {
+                        let mut tried = DIARY_TRIED.lock().unwrap();
+                        std::mem::replace(&mut *tried, diary_key.clone()) != diary_key
+                    };
+                    if remember && first_try && crate::llm::is_ready(cfg) && store.get_stat(&diary_key).is_none() {
                         let epoch = store.memory_epoch();
                         let tx = self.bg_tx.clone();
                         let (cfg_bg, store_bg) = (cfg.clone(), Arc::clone(&store));

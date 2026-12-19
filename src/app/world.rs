@@ -93,8 +93,11 @@ impl App {
 
             // Only pause Season World globally if ALL monitors are fullscreen;
             // on multi-monitor, non-fullscreen displays continue running seamlessly.
-            let all_fs = !monitors.is_empty()
-                && (0..monitors.len()).all(|idx| fs_mons.contains(&idx));
+            // "Alles ausblenden für X Minuten" reuses the fullscreen hiding: every window goes away,
+            // while the life sim (tick_game) keeps running.
+            let hide_all = crate::game::hidden_until(cfg) > 0.0;
+            let all_fs = hide_all
+                || (!monitors.is_empty() && (0..monitors.len()).all(|idx| fs_mons.contains(&idx)));
             if *paused_fullscreen != all_fs {
                 *paused_fullscreen = all_fs;
                 season_world.set_fullscreen_paused(all_fs);
@@ -103,11 +106,11 @@ impl App {
             let pet_sz = pet.physics.window_size();
             let pet_cx = pet.physics.x.round() as i32 + pet_sz / 2;
             let pet_cy = pet.physics.y.round() as i32 + pet_sz / 2;
-            let cat_fs = monitor_index_for_point(&monitors, pet_cx, pet_cy)
+            let cat_fs = hide_all || monitor_index_for_point(&monitors, pet_cx, pet_cy)
                 .map(|idx| fs_mons.contains(&idx))
                 .unwrap_or(false);
 
-            let bed_fs = monitor_index_for_point(&monitors, bed.x + BED_W / 2, bed.y + BED_H / 2)
+            let bed_fs = hide_all || monitor_index_for_point(&monitors, bed.x + BED_W / 2, bed.y + BED_H / 2)
                 .map(|idx| fs_mons.contains(&idx))
                 .unwrap_or(false);
 

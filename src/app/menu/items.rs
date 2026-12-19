@@ -3,7 +3,7 @@ use crate::dialogs::bi;
 use crate::season_world::SeasonWorldConfig;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Page { Home, Care, Ai, Behavior, World, Themes, Effects }
+pub(super) enum Page { Home, Care, Ai, Behavior, World, Themes, Effects, Hide }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Target { Run(MenuCmd), Go(Page), Back, Close }
@@ -32,6 +32,8 @@ pub(super) struct State {
     pub ghost: bool,
     pub bed: bool,
     pub world: SeasonWorldConfig,
+    /// "Alles ausblenden" timer is running.
+    pub hidden: bool,
 }
 
 impl State {
@@ -45,7 +47,12 @@ impl State {
         use Target::*;
         let sw = &self.world;
         match page {
-            Home => vec![
+            Home => {
+                let mut v = Vec::new();
+                if self.hidden {
+                    v.push(I::new(bi("Wieder einblenden","Show again"), '\u{E7B3}', Run(HideFor(0))));
+                }
+                v.extend([
                 I::new(bi("Kylies Welt","Kylie’s world"), '\u{E80F}', Run(OpenLife)),
                 I::new(bi("Chat öffnen","Open chat"), '\u{E8BD}', Run(OpenChat)),
                 I::new(bi("Pflege & Spielen","Care & play"), '\u{E7FC}', Go(Care)),
@@ -57,7 +64,10 @@ impl State {
                 I::new(bi("Einstellungen","Settings"), '\u{E713}', Run(OpenSettings)),
                 I::new(bi("Nach Updates suchen","Check for updates"), '\u{E895}', Run(CheckUpdate)),
                 I::new(bi("Beenden","Quit"), '\u{E7E8}', Run(Quit)),
-            ],
+                I::new(bi("Alles ausblenden …","Hide everything …"), '\u{ED1A}', Go(Hide)),
+                ]);
+                v
+            }
             Care => vec![
                 I::new(bi("Füttern","Feed"), '\u{E7EE}', Run(Feed)),
                 I::new(bi("Streicheln & Spielen","Pet & play"), '\u{E76E}', Run(MenuCmd::Play)),
@@ -98,6 +108,10 @@ impl State {
                     I::new(bi("Desktop wiederherstellen","Restore desktop"), '\u{E7A7}', Run(RestoreDesktopTheme)),
                 ]);
                 if self.seasons_only {
+                    if self.hidden {
+                        items.insert(0, I::new(bi("Wieder einblenden","Show again"), '\u{E7B3}', Run(HideFor(0))));
+                    }
+                    items.push(I::new(bi("Alles ausblenden …","Hide everything …"), '\u{ED1A}', Go(Hide)));
                     items.push(I::new(bi("Nach Updates suchen","Check for updates"), '\u{E895}', Run(CheckUpdate)));
                     items.push(I::new(bi("Beenden","Quit"), '\u{E7E8}', Run(Quit)));
                 }
@@ -113,6 +127,13 @@ impl State {
                 (bi("Silvester","New Year’s Eve"), "new_year", '\u{E735}'),
                 (bi("Sternennacht","Starry night"), "starry_night", '\u{E734}'),
             ].into_iter().map(|(label,key,glyph)| I::new(label, glyph, Run(SetTheme(key))).checked(sw.theme == key)).collect(),
+            Hide => [
+                (bi("15 Minuten","15 minutes"), 15),
+                (bi("30 Minuten","30 minutes"), 30),
+                (bi("1 Stunde","1 hour"), 60),
+                (bi("2 Stunden","2 hours"), 120),
+                (bi("4 Stunden","4 hours"), 240),
+            ].into_iter().map(|(label,m)| I::new(label, '\u{E916}', Run(HideFor(m)))).collect(),
             Effects => vec![
                 I::new(bi("Schnee & Laub","Snow & leaves"), '\u{E9C8}', Run(ToggleParticles)).checked(sw.particles),
                 I::new(bi("Lichterketten","String lights"), '\u{E793}', Run(ToggleLights)).checked(sw.string_lights),

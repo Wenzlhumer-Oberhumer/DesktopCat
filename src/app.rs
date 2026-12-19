@@ -250,6 +250,13 @@ pub fn run_app(seasons_only: bool) {
 
     let store = Arc::new(MemoryStore::open_default().expect("open mochi.db"));
     begin_session(&cfg, None);
+    // 7.0 life sim: Kylie is pet 1; catch up the absence (≤ 24 h) and greet with a summary.
+    let mut welcome: Vec<String> = Vec::new();
+    if !seasons_only {
+        crate::game::ensure_kylie(&cfg, &store);
+        crate::game::sync_kylie(&cfg, &store);
+        welcome = crate::game::sim::tick(&store, &cfg, chrono::Local::now().timestamp() as f64).lines;
+    }
 
     crate::sprites::custom::load_from_cfg(&cfg);
     crate::gfx::GPU_ENABLED.store(cfg.get_bool("gfx.gpu", true), Ordering::Relaxed);
@@ -385,7 +392,12 @@ pub fn run_app(seasons_only: bool) {
     register_chat_hotkey(); // Ctrl+Alt+C opens the chat (#15)
     crate::season_world::surfaces::win_events::install();
     // ponytail: AI reminders live in memory only (lost on restart); persist if users rely on long timers.
-    let reminders: Vec<(Instant, String)> = Vec::new();
+    let mut reminders: Vec<(Instant, String)> = Vec::new();
+    if !welcome.is_empty() {
+        welcome.truncate(5);
+        let head = crate::dialogs::bi("Während du weg warst:", "While you were away:");
+        reminders.push((Instant::now() + Duration::from_secs(6), format!("{head}\n{}", welcome.join("\n"))));
+    }
 
     let last_cfg_flush = Instant::now();
     let next_frame = Instant::now();

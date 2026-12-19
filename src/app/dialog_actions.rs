@@ -117,17 +117,24 @@ impl App {
                     }
                     cfg.save();
                 }
+                DialogAction::HideFor(m) => crate::game::hide_for(&cfg, m),
                 DialogAction::WipeAllMemory => {
                     if let Err(e) = store.erase_learning(None) {
                         log_line(&format!("Could not clear local memories: {e}"));
                     }
                 }
                 DialogAction::FeedPet => {
-                    let (stats, _) = feed_pet(&cfg, Some(&store));
-                    bed.set_hunger(stats.hunger as f32);
-                    pet.physics.care_avg = ((stats.hunger + stats.happiness) as f32) * 0.5;
-                    pet.physics.set_reaction(PetState::Success, 2.5);
-                    play_sound("chomp", Some(&cfg));
+                    let (stats, text) = feed_pet(&cfg, Some(&store));
+                    if let Some(stats) = stats {
+                        bed.set_hunger(stats.hunger as f32);
+                        pet.physics.care_avg = ((stats.hunger + stats.happiness) as f32) * 0.5;
+                        pet.physics.set_reaction(PetState::Success, 2.5);
+                        play_sound("chomp", Some(&cfg));
+                    }
+                    if !text.is_empty() {
+                        let (ax, ay) = pet.physics.head_anchor();
+                        bubble.show(&text, ax, ay, Some(5.0));
+                    }
                 }
                 DialogAction::PlayWithPet => {
                     pet.physics.set_reaction(PetState::Dance, 2.8);

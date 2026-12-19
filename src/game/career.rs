@@ -1,0 +1,286 @@
+//! Jobs (adults only, one shift per active day, 2–10 min), loans, real estate and small companies.
+
+use super::money::{self, Consent, MoneyError};
+use super::{log_event, save_pet, Difficulty, Pet, Speed};
+use crate::config::Config;
+use crate::memory_store::MemoryStore;
+use chrono::Local;
+use rusqlite::params;
+
+pub struct Job {
+    pub id: &'static str,
+    pub de: &'static str,
+    pub en: &'static str,
+    pub icon: &'static str,
+    pub minutes: u32,
+    pub pay: i64,
+    /// Trait that makes the pet better at it (+25 % pay at 100).
+    pub talent: &'static str,
+}
+
+impl Job {
+    pub fn name(&self) -> &'static str {
+        crate::dialogs::bi(self.de, self.en)
+    }
+}
+
+pub const JOBS: &[Job] = &[
+    Job { id: "cafe", de: "Katzencafé-Aushilfe", en: "Cat café helper", icon: "☕", minutes: 2, pay: 6, talent: "cuddly" },
+    Job { id: "mail", de: "Pfotenpost-Bote", en: "Paw post courier", icon: "📮", minutes: 3, pay: 9, talent: "curious" },
+    Job { id: "garden", de: "Gärtner", en: "Gardener", icon: "🌱", minutes: 4, pay: 12, talent: "lazy" },
+    Job { id: "shop", de: "Ladenhilfe bei MiauMart", en: "MiauMart clerk", icon: "🛒", minutes: 5, pay: 15, talent: "thrifty" },
+    Job { id: "guard", de: "Nachtwache", en: "Night guard", icon: "🔦", minutes: 6, pay: 19, talent: "brave" },
+    Job { id: "trainer", de: "Spiel-Trainer", en: "Play coach", icon: "🎾", minutes: 8, pay: 25, talent: "playful" },
+    Job { id: "engineer", de: "SchnurrTech-Ingenieur", en: "SchnurrTech engineer", icon: "🛠", minutes: 10, pay: 32, talent: "curious" },
+];
+
+pub fn job(id: &str) -> Option<&'static Job> {
+    JOBS.iter().find(|j| j.id == id)
+}
+
+fn today() -> String {
+    Local::now().format("%Y-%m-%d").to_string()
+}
+
+fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+pub fn wage(cfg: &Config, p: &Pet, j: &Job) -> i64 {
+    let talent = 1.0 + p.trait_value(j.talent) as f64 / 400.0;
+    ((j.pay as f64) * talent / Difficulty::from_cfg(cfg).cost()).round() as i64
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Shift {
+    NotAdult,
+    DoneToday,
+    Working { job: &'static str, left_secs: u64 },
+    Free,
+}
+
+pub fn shift_state(cfg: &Config, p: &Pet) -> Shift {
+    if !p.stage(Speed::from_cfg(cfg)).0.is_adult() {
+        return Shift::NotAdult;
+    }
+    let state = p.habits.get("shift").cloned().unwrap_or_default();
+    if let (Some(id), Some(until)) = (state["job"].as_str(), state["until"].as_f64()) {
+        if let Some(j) = job(id) {
+            if until > now() {
+                return Shift::Working { job: j.id, left_secs: (until - now()) as u64 };
+            }
+        }
+    }
+    if state["day"].as_str() == Some(today().as_str()) {
+        Shift::DoneToday
+    } else {
+        Shift::Free
+    }
+}
+
+pub fn start_shift(cfg: &Config, store: &MemoryStore, p: &mut Pet, id: &str) -> bool {
+    let Some(j) = job(id) else { return false };
+    if shift_state(cfg, p) != Shift::Free {
+        return false;
+    }
+    p.habits["shift"] = serde_json::json!({"job": j.id, "until": now() + j.minutes as f64 * 60.0, "day": today(), "paid": false});
+    p.job = Some(j.id.to_owned());
+    save_pet(store, p);
+    true
+}
+
+/// Pays finished shifts exactly once. Call from the sim tick / UI.
+pub fn settle(cfg: &Config, store: &MemoryStore, p: &mut Pet) -> Option<String> {
+    let state = p.habits.get("shift").cloned()?;
+    let j = job(state["job"].as_str()?)?;
+    if state["paid"].as_bool() == Some(true) || state["until"].as_f64()? > now() {
+        return None;
+    }
+    p.habits["shift"]["paid"] = serde_json::json!(true);
+    save_pet(store, p);
+    let pay = wage(cfg, p, j);
+    money::earn(store, &p.cash_account(), pay, &format!("Lohn: {}", j.de));
+    let line = format!("{} {} hat {pay}🍪 verdient ({}).", j.icon, p.name, j.name());
+    log_event(store, Some(p.id), "work", &line);
+    Some(line)
+}
+
+// ---------- loans ----------
+
+pub const LOAN_RATE_DAY: f64 = 0.01;
+
+pub fn take_loan(store: &MemoryStore, p: &Pet, amount: i64, consent: Consent) -> Result<(), MoneyError> {
+    if !consent.by_player() {
+        return Err(MoneyError::NoConsent);
+    }
+    if !(10..=500).contains(&amount) || debt(store, p.id) + amount > 500 {
+        return Err(MoneyError::Invalid);
+    }
+    store
+        .with_db(|db| {
+            let tx = db.transaction()?;
+            tx.execute(
+                "INSERT INTO loans(pet_id, principal, rate, remaining, taken) VALUES (?1, ?2, ?3, ?2, strftime('%s','now'))",
+                params![p.id, amount, LOAN_RATE_DAY],
+            )?;
+            if let Err(e) = money::book(&tx, &p.cash_account(), amount, "Kredit", Some("bank-loan")) {
+                return Ok(Err(e));
+            }
+            tx.commit()?;
+            Ok(Ok(()))
+        })
+        .map_err(MoneyError::from)?
+}
+
+pub fn debt(store: &MemoryStore, pet: i64) -> i64 {
+    store
+        .with_db(|db| db.query_row("SELECT COALESCE(SUM(remaining), 0) FROM loans WHERE pet_id=?1", [pet], |r| r.get(0)))
+        .unwrap_or(0)
+}
+
+pub fn repay(store: &MemoryStore, p: &Pet, amount: i64, consent: Consent) -> Result<i64, MoneyError> {
+    if !consent.by_player() {
+        return Err(MoneyError::NoConsent);
+    }
+    let pay = amount.min(debt(store, p.id));
+    if pay <= 0 {
+        return Err(MoneyError::Invalid);
+    }
+    store
+        .with_db(|db| {
+            let tx = db.transaction()?;
+            if let Err(e) = money::book(&tx, &p.cash_account(), -pay, "Kredit-Tilgung", Some("bank-loan")) {
+                return Ok(Err(e));
+            }
+            let mut left = pay;
+            let ids: Vec<(i64, i64)> = {
+                let mut st = tx.prepare("SELECT id, remaining FROM loans WHERE pet_id=?1 ORDER BY id")?;
+                let rows = st.query_map([p.id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                rows
+            };
+            for (id, rem) in ids {
+                let part = left.min(rem);
+                left -= part;
+                tx.execute("UPDATE loans SET remaining = remaining - ?2 WHERE id=?1", params![id, part])?;
+            }
+            tx.execute("DELETE FROM loans WHERE remaining <= 0", [])?;
+            tx.commit()?;
+            Ok(Ok(pay))
+        })
+        .map_err(MoneyError::from)?
+}
+
+// ---------- real estate & companies (owned items with daily income) ----------
+
+pub struct Asset {
+    pub id: &'static str,
+    pub de: &'static str,
+    pub en: &'static str,
+    pub icon: &'static str,
+    pub price: i64,
+    /// Daily income range (companies vary, flats are steady).
+    pub income: (i64, i64),
+}
+
+impl Asset {
+    pub fn name(&self) -> &'static str {
+        crate::dialogs::bi(self.de, self.en)
+    }
+}
+
+pub const ASSETS: &[Asset] = &[
+    Asset { id: "estate:flat", de: "Kleine Wohnung (vermietet)", en: "Small flat (rented out)", icon: "🏢", price: 400, income: (8, 8) },
+    Asset { id: "estate:house", de: "Ferienhaus", en: "Holiday cottage", icon: "🏡", price: 900, income: (14, 22) },
+    Asset { id: "biz:stand", de: "Fischbrötchen-Stand", en: "Fish sandwich stand", icon: "🥪", price: 250, income: (0, 14) },
+    Asset { id: "biz:bakery", de: "Pfoten-Bäckerei", en: "Paw bakery", icon: "🥐", price: 700, income: (4, 30) },
+];
+
+/// Daily things on a new active day: wages reset, loan interest, rent and company income.
+pub fn new_day(store: &MemoryStore, cfg: &Config, p: &Pet) -> Vec<String> {
+    let mut out = Vec::new();
+    if !super::enabled(cfg, "economy") {
+        return out;
+    }
+    let owner = p.id.to_string();
+    let day = Local::now().format("%j").to_string().parse::<i64>().unwrap_or(1);
+    let mut income = 0;
+    for a in ASSETS {
+        let n = money::qty(store, &owner, a.id);
+        if n > 0 {
+            let spread = (a.income.1 - a.income.0).max(0);
+            let roll = if spread == 0 { 0 } else { (day * 7 + p.id * 13 + a.price) % (spread + 1) };
+            income += n * (a.income.0 + roll);
+        }
+    }
+    if income > 0 {
+        money::earn(store, &p.cash_account(), income, "Miete & Geschäfte");
+        out.push(format!("🏢 {} hat heute {income}🍪 Einnahmen.", p.name));
+    }
+    let d = debt(store, p.id);
+    if d > 0 {
+        let interest = ((d as f64) * LOAN_RATE_DAY).ceil() as i64;
+        let _ = store.with_db(|db| db.execute("UPDATE loans SET remaining = remaining + ?2 WHERE id = (SELECT MIN(id) FROM loans WHERE pet_id=?1)", params![p.id, interest]));
+        out.push(format!("💳 {}: {interest}🍪 Kreditzinsen (Schulden {}🍪).", p.name, d + interest));
+    }
+    out.extend(super::market::new_day(store, cfg, p));
+    out
+}
+
+pub fn buy_asset(store: &MemoryStore, cfg: &Config, p: &Pet, id: &str, consent: Consent) -> Result<(), MoneyError> {
+    let a = ASSETS.iter().find(|a| a.id == id).ok_or(MoneyError::Invalid)?;
+    if !consent.by_player() {
+        return Err(MoneyError::NoConsent);
+    }
+    if !p.stage(Speed::from_cfg(cfg)).0.is_adult() {
+        return Err(MoneyError::Invalid);
+    }
+    let price = ((a.price as f64) * Difficulty::from_cfg(cfg).cost() * super::shop::inflation(cfg)).round() as i64;
+    store
+        .with_db(|db| {
+            let tx = db.transaction()?;
+            let r = money::book(&tx, &p.cash_account(), -price, a.de, Some(a.id)).and_then(|_| money::add_item(&tx, &p.id.to_string(), a.id, 1));
+            match r {
+                Ok(()) => tx.commit().map(|_| Ok(())),
+                Err(e) => Ok(Err(e)),
+            }
+        })
+        .map_err(MoneyError::from)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{adopt, ensure_kylie, pet, Stage};
+
+    #[test]
+    fn jobs_loans_assets() {
+        let store = crate::game::test_store("career");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        ensure_kylie(&cfg, &store);
+        let kid = adopt(&store, "Mini", "cat_luna", Stage::Kitten, Speed::Normal, serde_json::json!({})).unwrap();
+        assert_eq!(shift_state(&cfg, &pet(&store, kid).unwrap()), Shift::NotAdult);
+        let mut k = pet(&store, 1).unwrap();
+        assert_eq!(shift_state(&cfg, &k), Shift::Free);
+        assert!(start_shift(&cfg, &store, &mut k, "cafe"));
+        assert!(!start_shift(&cfg, &store, &mut k, "mail"), "one shift at a time");
+        assert!(settle(&cfg, &store, &mut k).is_none(), "not finished yet");
+        // Fast-forward: shift over → paid once, then done for today.
+        k.habits["shift"]["until"] = serde_json::json!(1.0);
+        let before = money::balance(&store, "cash:1");
+        assert!(settle(&cfg, &store, &mut k).is_some());
+        assert!(settle(&cfg, &store, &mut k).is_none(), "never paid twice");
+        assert!(money::balance(&store, "cash:1") > before);
+        assert_eq!(shift_state(&cfg, &k), Shift::DoneToday);
+        // Loans need consent and are capped.
+        assert_eq!(take_loan(&store, &k, 100, Consent::automatic()), Err(MoneyError::NoConsent));
+        take_loan(&store, &k, 100, Consent::confirmed()).unwrap();
+        assert_eq!(take_loan(&store, &k, 450, Consent::confirmed()), Err(MoneyError::Invalid));
+        assert_eq!(debt(&store, 1), 100);
+        assert_eq!(repay(&store, &k, 40, Consent::confirmed()), Ok(40));
+        assert_eq!(debt(&store, 1), 60);
+        // Kitten cannot buy property.
+        let kitten = pet(&store, kid).unwrap();
+        assert_eq!(buy_asset(&store, &cfg, &kitten, "biz:stand", Consent::confirmed()), Err(MoneyError::Invalid));
+        assert_eq!(buy_asset(&store, &cfg, &k, "biz:stand", Consent::confirmed()), Err(MoneyError::Insufficient));
+    }
+}

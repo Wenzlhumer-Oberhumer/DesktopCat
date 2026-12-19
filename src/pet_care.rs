@@ -7,7 +7,7 @@ use crate::fun::{add_friendship_points, level_for, LEVEL_THRESHOLDS};
 use crate::memory_store::MemoryStore;
 
 pub const MIN_STAT: i32 = 30;
-pub const OFFLINE_CAP_H: f64 = 8.0;
+pub const OFFLINE_CAP_H: f64 = 24.0;
 pub const LOW_STAT: i32 = 40;
 
 pub const UNLOCK_TIERS: &[(usize, &[&str])] = &[
@@ -125,17 +125,30 @@ fn store_care(cfg: &Config, stats: CareStats, last_fed: Option<f64>) {
     cfg.set_str("care.last_hint", &prev_hint);
 }
 
-pub fn feed_pet(cfg: &Config, store: Option<&MemoryStore>) -> (CareStats, i64) {
-    let mut stats = get_care_stats(cfg);
-    stats.hunger = 100;
-    stats.happiness = (stats.happiness + 15).min(100);
+/// Feeds Kylie (pet 1) from the food stock. 7.0: food must be bought; without stock nothing
+/// happens and the returned text says where to get some.
+pub fn feed_pet(cfg: &Config, store: Option<&MemoryStore>) -> (Option<CareStats>, String) {
+    let Some(store) = store else { return (None, String::new()) };
+    let Some(mut kylie) = crate::game::pet(store, 1) else { return (None, String::new()) };
+    let Some(food) = crate::game::shop::best_food_in_stock(store, &kylie) else {
+        return (None, crate::dialogs::bi("Kein Futter mehr da 🥺 – im Shop (Leben ▸ Laden) gibt’s Nachschub.",
+            "No food left 🥺 – restock in the shop (Life ▸ Shop).").to_string());
+    };
+    let before = get_care_stats(cfg);
+    kylie.hunger = before.hunger as f64;
+    kylie.happiness = before.happiness as f64;
+    let text = crate::game::shop::feed(store, &mut kylie, food).unwrap_or_default();
+    let stats = CareStats { hunger: kylie.hunger.round() as i32, happiness: kylie.happiness.round() as i32 };
     store_care(cfg, stats, Some(now_ts()));
     cfg.save();
+    let _ = add_friendship_points(store, "treat", None);
+    (Some(stats), text)
+}
 
-    let pts = store
-        .map(|s| add_friendship_points(s, "treat", None).0)
-        .unwrap_or(0);
-    (stats, pts)
+/// Lets the life sim write Kylie's needs (absence feeding) into the classic care fields.
+pub fn set_care(cfg: &Config, hunger: f64, happiness: f64) {
+    let stats = CareStats { hunger: hunger.round() as i32, happiness: happiness.round() as i32 };
+    store_care(cfg, stats, None);
 }
 
 pub fn pet_pet(cfg: &Config) -> CareStats {
@@ -182,9 +195,10 @@ mod tests {
 
         begin_session(&cfg, Some(now));
         let stats = get_care_stats_at(&cfg, now);
-        // Capped at 8h => 100 - 8*5 = 60 hunger, 100 - 8*4 = 68 happiness
-        assert_eq!(stats.hunger, 60);
-        assert_eq!(stats.happiness, 68);
+        // Capped at 24h => 100 - 24*5 hits the floor; the game sim feeds during absence.
+        assert_eq!(stats.hunger, MIN_STAT);
+        assert_eq!(stats.happiness, MIN_STAT);
+        assert_eq!(cfg.get_f64("care.last_updated", 0.0), now - 24.0 * 3600.0);
 
         // Extreme elapsed never drops below MIN_STAT = 30
         let stats_far = get_care_stats_at(&cfg, now + 1000.0 * 3600.0);

@@ -81,7 +81,7 @@ const MIGRATIONS: &[&str] = &[
         stage INTEGER NOT NULL DEFAULT 5, progress REAL NOT NULL DEFAULT 0, active_days INTEGER NOT NULL DEFAULT 0,
         last_active_day TEXT, born REAL, traits TEXT NOT NULL DEFAULT '{}', habits TEXT NOT NULL DEFAULT '{}',
         prefs TEXT NOT NULL DEFAULT '{}', house TEXT NOT NULL DEFAULT '{}',
-        hunger REAL NOT NULL DEFAULT 80, happiness REAL NOT NULL DEFAULT 80, energy REAL NOT NULL DEFAULT 80,
+        hunger REAL NOT NULL DEFAULT 80, happiness REAL NOT NULL DEFAULT 80, energy REAL NOT NULL DEFAULT 80, care_ts REAL NOT NULL DEFAULT 0,
         job TEXT, active INTEGER NOT NULL DEFAULT 1);
      CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, balance INTEGER NOT NULL CHECK(balance >= 0));
      CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY, ts REAL NOT NULL, account TEXT NOT NULL,
@@ -289,7 +289,10 @@ impl MemoryStore {
         }
         let id = db.last_insert_rowid();
         let _ = db.execute(
-            "DELETE FROM facts WHERE id NOT IN (SELECT id FROM facts ORDER BY ts DESC, id DESC LIMIT ?1)",
+            // Observations (learning.*) have their own per-source cap in observe(); they must not
+            // push the user's chat facts out of the global cap.
+            "DELETE FROM facts WHERE (kind IS NULL OR kind NOT LIKE 'learning.%') AND id NOT IN
+             (SELECT id FROM facts WHERE kind IS NULL OR kind NOT LIKE 'learning.%' ORDER BY ts DESC, id DESC LIMIT ?1)",
             params![MAX_FACTS as i64],
         );
         id
@@ -645,7 +648,9 @@ impl MemoryStore {
             tx.execute("DELETE FROM play_preferences", [])?;
         }
         tx.execute("DELETE FROM facts WHERE ?1 IS NULL OR kind = ?1", [source])?;
-        tx.commit()
+        tx.commit()?;
+        // Deleted chat text must not survive in free pages of the file.
+        db.execute_batch("VACUUM;")
     }
 
     pub fn delete_fact(&self, id: i64) {

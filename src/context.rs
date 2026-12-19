@@ -61,12 +61,16 @@ impl ContextTracker {
         let screen = cfg.get_bool("learning.screen", false);
         if !apps { self.current.app.clear(); }
         if !screen { self.current.activity.clear(); }
-        if !apps && !screen { return; }
         if self.last_poll.elapsed() < Duration::from_secs(3) {
             return;
         }
         self.last_poll = Instant::now();
-        let Some(mut snap) = foreground_snapshot(own, apps, screen) else { return };
+        // Battery needs no consent (it is not about the user's activity); app/screen do.
+        let mut snap = if apps || screen {
+            foreground_snapshot(own, apps, screen).unwrap_or_default()
+        } else {
+            DesktopSnapshot::default()
+        };
         let (b, on_batt) = battery();
         snap.battery = b;
         snap.on_battery = on_batt;

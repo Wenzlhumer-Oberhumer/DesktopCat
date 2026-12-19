@@ -44,4 +44,24 @@ pub fn ui(ui: &mut egui::Ui, actions: &mut Vec<DialogAction>, close_now: &mut bo
             *close_now = true;
         }
     });
+    ui.add_space(12.0);
+    section_card(ui, |ui| {
+        ui.label(RichText::new(bi("🙈 Alles ausblenden", "🙈 Hide everything")).strong().size(15.0));
+        ui.label(RichText::new(bi(
+            "Katze, Schnee und Saison-Welt verschwinden für eine Weile – das Leben deiner Tiere läuft im Hintergrund weiter. Über das Tray-Symbol jederzeit wieder einblenden.",
+            "Pet, snow and season world disappear for a while – your pets’ lives keep running in the background. Show them again any time from the tray icon.",
+        )).color(COL_MUTED));
+        ui.horizontal_wrapped(|ui| {
+            for (mins, de, en) in [(15_u64, "15 Min.", "15 min"), (30, "30 Min.", "30 min"), (60, "1 Std.", "1 h"), (120, "2 Std.", "2 h"), (240, "4 Std.", "4 h")] {
+                if ui.button(bi(de, en)).clicked() {
+                    actions.push(DialogAction::HideFor(mins));
+                    *close_now = true;
+                }
+            }
+            if accent_button(ui, bi("Wieder einblenden", "Show again")).clicked() {
+                actions.push(DialogAction::HideFor(0));
+                *close_now = true;
+            }
+        });
+    });
 }

@@ -10,6 +10,7 @@ pub mod voice;
 pub mod daily;
 pub mod dialogs;
 pub mod fun;
+pub mod game;
 pub mod gfx;
 pub mod i18n;
 pub mod llm;
