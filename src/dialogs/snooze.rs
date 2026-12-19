@@ -5,7 +5,7 @@ use crate::dialogs::{accent_button, bi, section_card, DialogAction, COL_ACCENT, 
 pub fn ui(ui: &mut egui::Ui, actions: &mut Vec<DialogAction>, close_now: &mut bool) {
     ui.heading(
         RichText::new(bi("😴 Schlummer-Timer", "😴 Snooze Timer"))
-            .color(COL_ACCENT)
+            .color(COL_ACCENT())
             .size(20.0),
     );
     ui.label(
@@ -13,7 +13,7 @@ pub fn ui(ui: &mut egui::Ui, actions: &mut Vec<DialogAction>, close_now: &mut bo
             "Pausiere Interaktionen und Nickerchen vorübergehend:",
             "Temporarily pause interactions and let your companion nap:",
         ))
-        .color(COL_MUTED),
+        .color(COL_MUTED()),
     );
     ui.add_space(12.0);
 
@@ -50,7 +50,7 @@ pub fn ui(ui: &mut egui::Ui, actions: &mut Vec<DialogAction>, close_now: &mut bo
         ui.label(RichText::new(bi(
             "Katze, Schnee und Saison-Welt verschwinden für eine Weile – das Leben deiner Tiere läuft im Hintergrund weiter. Über das Tray-Symbol jederzeit wieder einblenden.",
             "Pet, snow and season world disappear for a while – your pets’ lives keep running in the background. Show them again any time from the tray icon.",
-        )).color(COL_MUTED));
+        )).color(COL_MUTED()));
         ui.horizontal_wrapped(|ui| {
             for (mins, de, en) in [(15_u64, "15 Min.", "15 min"), (30, "30 Min.", "30 min"), (60, "1 Std.", "1 h"), (120, "2 Std.", "2 h"), (240, "4 Std.", "4 h")] {
                 if ui.button(bi(de, en)).clicked() {

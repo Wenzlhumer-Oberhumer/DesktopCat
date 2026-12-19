@@ -186,13 +186,13 @@ impl LifeUi {
         };
         self.refresh(&ctx, cfg, store);
 
-        ui.heading(RichText::new(bi("Kylies Welt", "Kylie’s world")).color(COL_ACCENT));
+        ui.heading(RichText::new(bi("Kylies Welt", "Kylie’s world")).color(COL_ACCENT()));
         ui.add_space(4.0);
         let mut rects = Vec::new();
         ui.horizontal_wrapped(|ui| {
             for (i, (de, en)) in TABS.iter().enumerate() {
                 let sel = i == self.tab;
-                let (fill, fg) = if sel { (COL_ACCENT, Color32::from_rgb(24, 24, 30)) } else { (COL_PANEL, COL_TEXT) };
+                let (fill, fg) = if sel { (COL_ACCENT(), Color32::from_rgb(24, 24, 30)) } else { (COL_PANEL(), COL_TEXT()) };
                 let r = ui.add(egui::Button::new(RichText::new(bi(de, en)).color(fg).strong()).fill(fill).corner_radius(CornerRadius::same(255)));
                 if r.clicked() {
                     self.tab = i;
@@ -205,7 +205,7 @@ impl LifeUi {
             let x = smooth(&ctx, cfg, "life_tab_x", r.center().x, 0.22);
             let w = smooth(&ctx, cfg, "life_tab_w", r.width() * 0.5, 0.22);
             let y = r.bottom() + 4.0;
-            ui.painter().rect_filled(egui::Rect::from_center_size(egui::pos2(x, y), Vec2::new(w, 3.0)), 2.0, COL_ACCENT);
+            ui.painter().rect_filled(egui::Rect::from_center_size(egui::pos2(x, y), Vec2::new(w, 3.0)), 2.0, COL_ACCENT());
         }
         ui.add_space(10.0);
         let t = smooth(&ctx, cfg, "life_tab_fade", self.tab as f32, 0.25);
@@ -215,8 +215,8 @@ impl LifeUi {
             let age = at.elapsed().as_secs_f32();
             if age < 5.0 {
                 let a = if reduced(cfg) { 1.0 } else { (5.0 - age).min(1.0) };
-                let col = if *ok { COL_OK } else { COL_WARN };
-                status_badge(ui, text, col.gamma_multiply(a), COL_PANEL);
+                let col = if *ok { COL_OK() } else { COL_WARN() };
+                status_badge(ui, text, col.gamma_multiply(a), COL_PANEL());
                 ui.add_space(6.0);
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
@@ -317,11 +317,11 @@ impl LifeUi {
         let (mut confirm, mut cancel) = (false, false);
         let resp = egui::Modal::new(egui::Id::new("life_confirm")).show(ctx, |ui| {
             ui.set_width(360.0);
-            ui.heading(RichText::new(bi("Bitte bestätigen", "Please confirm")).color(COL_ACCENT));
+            ui.heading(RichText::new(bi("Bitte bestätigen", "Please confirm")).color(COL_ACCENT()));
             ui.add_space(6.0);
-            ui.label(RichText::new(text).color(COL_TEXT).size(15.0));
+            ui.label(RichText::new(text).color(COL_TEXT()).size(15.0));
             ui.add_space(4.0);
-            ui.label(RichText::new(bi("Nur Spielgeld – kein echtes Geld.", "Play money only – no real money.")).color(COL_MUTED).size(12.0));
+            ui.label(RichText::new(bi("Nur Spielgeld – kein echtes Geld.", "Play money only – no real money.")).color(COL_MUTED()).size(12.0));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 confirm = accent_button(ui, bi("✔ Bestätigen", "✔ Confirm")).clicked();
@@ -393,17 +393,17 @@ impl LifeUi {
 
     fn stage_choice(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, kylie: &Pet, speed: Speed) {
         egui::Frame::new()
-            .fill(COL_PANEL)
+            .fill(COL_PANEL())
             .corner_radius(CornerRadius::same(14))
-            .stroke(Stroke::new(1.5, COL_ACCENT))
+            .stroke(Stroke::new(1.5, COL_ACCENT()))
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
                 let q = if is_en() { format!("🎂 How old should {} be?", kylie.name) } else { format!("🎂 Wie alt soll {} sein?", kylie.name) };
-                ui.label(RichText::new(q).strong().size(18.0).color(COL_ACCENT));
+                ui.label(RichText::new(q).strong().size(18.0).color(COL_ACCENT()));
                 ui.label(RichText::new(bi(
                     "Neu: Tiere werden jetzt älter. Du darfst einmal aussuchen, wo sie startet – „Erwachsen“ lässt alles genau wie bisher.",
                     "New: pets grow up now. You may pick once where she starts – “Adult” keeps everything exactly as before.",
-                )).color(COL_MUTED));
+                )).color(COL_MUTED()));
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
                     for st in Stage::ALL {
@@ -440,22 +440,22 @@ impl LifeUi {
                     let tex = self.portraits.entry(p.id).or_insert_with(PreviewTexture::new);
                     tex.show(ui, &ctx, &p.species, &worn, base * stage.scale());
                     if !p.active {
-                        ui.label(RichText::new(bi("💤 im Ruhestand", "💤 retired")).color(COL_MUTED));
+                        ui.label(RichText::new(bi("💤 im Ruhestand", "💤 retired")).color(COL_MUTED()));
                     }
                 });
                 ui.vertical(|ui| {
                     self.name_row(ui, cfg, store, tx, p);
                     if kylie {
                         let level = crate::fun::level_for(store.get_friendship_points()).0;
-                        ui.label(RichText::new(format!("{} {level}", bi("Freundschaftsstufe", "Friendship level"))).color(COL_ACCENT));
+                        ui.label(RichText::new(format!("{} {level}", bi("Freundschaftsstufe", "Friendship level"))).color(COL_ACCENT()));
                     }
                     // Stage + progress to the next one.
                     let next = if stage == Stage::Experienced { String::new() } else { format!(" → {}", Stage::from_i(stage as i64 + 1).label()) };
-                    ui.label(RichText::new(format!("{}{next}", stage.label())).strong().color(COL_TEXT));
+                    ui.label(RichText::new(format!("{}{next}", stage.label())).strong().color(COL_TEXT()));
                     let v = smooth(&ctx, cfg, ("stage", p.id), pct as f32, 0.6);
-                    ui.add(egui::ProgressBar::new(v).fill(COL_ACCENT).text(format!("{:.0} %", pct * 100.0)));
+                    ui.add(egui::ProgressBar::new(v).fill(COL_ACCENT()).text(format!("{:.0} %", pct * 100.0)));
                     if cfg.get_bool("game.growth_paused", false) {
-                        ui.label(RichText::new(bi("⏸ Wachstum pausiert", "⏸ Growth paused")).color(COL_MUTED).size(12.0));
+                        ui.label(RichText::new(bi("⏸ Wachstum pausiert", "⏸ Growth paused")).color(COL_MUTED()).size(12.0));
                     }
                     let (hunger, happy) = if kylie {
                         let c = get_care_stats(cfg);
@@ -464,8 +464,8 @@ impl LifeUi {
                         (p.hunger, p.happiness)
                     };
                     for (key, label, value, col) in [
-                        ("h", bi("Sättigung", "Fullness"), hunger, COL_WARN),
-                        ("m", bi("Stimmung", "Mood"), happy, COL_OK),
+                        ("h", bi("Sättigung", "Fullness"), hunger, COL_WARN()),
+                        ("m", bi("Stimmung", "Mood"), happy, COL_OK()),
                         ("e", bi("Energie", "Energy"), p.energy, Color32::from_rgb(130, 170, 255)),
                     ] {
                         let v = smooth(&ctx, cfg, (key, p.id), value as f32 / 100.0, 0.6);
@@ -473,7 +473,7 @@ impl LifeUi {
                     }
                     let cash = self.snap.cash.get(&p.id).copied().unwrap_or(0);
                     let fav = shop::favorite_food(p).map_or_else(String::new, |f| format!("   ·   {} {} {}", bi("Liebt", "Loves"), f.icon, f.name()));
-                    ui.label(RichText::new(format!("👛 {cash}🍪{fav}")).color(COL_TEXT));
+                    ui.label(RichText::new(format!("👛 {cash}🍪{fav}")).color(COL_TEXT()));
                 });
             });
             ui.add_space(4.0);
@@ -513,7 +513,7 @@ impl LifeUi {
         ui.horizontal(|ui| {
             let editing = self.renaming.as_ref().is_some_and(|(id, _)| *id == p.id);
             if !editing {
-                ui.label(RichText::new(&p.name).heading().color(COL_TEXT));
+                ui.label(RichText::new(&p.name).heading().color(COL_TEXT()));
                 if ui.small_button("✏").on_hover_text(bi("Umbenennen", "Rename")).clicked() {
                     self.renaming = Some((p.id, p.name.clone()));
                     ui.memory_mut(|m| m.request_focus(egui::Id::new(("rename", p.id))));
@@ -579,7 +579,7 @@ impl LifeUi {
                 }
             }
             if foods.is_empty() {
-                ui.label(RichText::new(bi("Kein Futter im Vorrat 🥺", "No food in stock 🥺")).color(COL_WARN));
+                ui.label(RichText::new(bi("Kein Futter im Vorrat 🥺", "No food in stock 🥺")).color(COL_WARN()));
                 if ui.button(bi("🛒 Zum Laden", "🛒 To the shop")).clicked() {
                     self.tab = SHOP_TAB;
                 }
@@ -589,9 +589,9 @@ impl LifeUi {
 
     fn adoption(&mut self, ui: &mut egui::Ui, store: &MemoryStore, speed: Speed) {
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🏠 Tierheim – ein neues Familienmitglied", "🏠 Adoption centre – a new family member")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("🏠 Tierheim – ein neues Familienmitglied", "🏠 Adoption centre – a new family member")).strong().size(16.0).color(COL_ACCENT()));
             if self.snap.pets.len() >= MAX_PETS {
-                ui.label(RichText::new(bi("Euer Zuhause ist voll – höchstens 6 Tiere.", "Your home is full – 6 pets at most.")).color(COL_MUTED));
+                ui.label(RichText::new(bi("Euer Zuhause ist voll – höchstens 6 Tiere.", "Your home is full – 6 pets at most.")).color(COL_MUTED()));
                 return;
             }
             egui::Grid::new("adopt_grid").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
@@ -624,7 +624,7 @@ impl LifeUi {
                 }
             });
             let name = self.adopt_name.trim().to_string();
-            if ui.add_enabled(!name.is_empty(), egui::Button::new(RichText::new(bi("💕 Adoptieren", "💕 Adopt")).strong().color(Color32::from_rgb(24, 24, 30))).fill(COL_ACCENT)).clicked() {
+            if ui.add_enabled(!name.is_empty(), egui::Button::new(RichText::new(bi("💕 Adoptieren", "💕 Adopt")).strong().color(Color32::from_rgb(24, 24, 30))).fill(COL_ACCENT())).clicked() {
                 let traits: serde_json::Map<String, serde_json::Value> =
                     TRAITS.iter().zip(self.adopt_traits).map(|((k, _, _), v)| (k.to_string(), serde_json::json!(v))).collect();
                 match game::adopt(store, &name, &self.adopt_species, self.adopt_stage, speed, serde_json::Value::Object(traits)) {
@@ -644,15 +644,15 @@ impl LifeUi {
 
     fn tab_journal(&mut self, ui: &mut egui::Ui) {
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("📖 Was zuletzt passiert ist", "📖 What happened lately")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("📖 Was zuletzt passiert ist", "📖 What happened lately")).strong().size(16.0).color(COL_ACCENT()));
             if self.snap.events.is_empty() {
-                ui.label(RichText::new(bi("Noch ist alles ruhig. ✨", "All quiet so far. ✨")).color(COL_MUTED));
+                ui.label(RichText::new(bi("Noch ist alles ruhig. ✨", "All quiet so far. ✨")).color(COL_MUTED()));
             }
             let now = chrono::Local::now().timestamp() as f64;
             for (ts, text) in &self.snap.events {
                 ui.horizontal_wrapped(|ui| {
-                    ui.add_sized([110.0, 18.0], egui::Label::new(RichText::new(rel_time(now - ts)).color(COL_MUTED).size(12.5)));
-                    ui.label(RichText::new(text).color(COL_TEXT));
+                    ui.add_sized([110.0, 18.0], egui::Label::new(RichText::new(rel_time(now - ts)).color(COL_MUTED()).size(12.5)));
+                    ui.label(RichText::new(text).color(COL_TEXT()));
                 });
             }
         });
@@ -662,7 +662,7 @@ impl LifeUi {
 
     fn tab_options(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, tx: &Sender<DialogAction>) {
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🌱 Wachstum", "🌱 Growth")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("🌱 Wachstum", "🌱 Growth")).strong().size(16.0).color(COL_ACCENT()));
             let cur = Speed::from_cfg(cfg);
             ui.horizontal_wrapped(|ui| {
                 for s in Speed::ALL {
@@ -678,10 +678,10 @@ impl LifeUi {
             } else {
                 format!("Erwachsen nach {} aktiven Tagen, erfahren nach {}. Beim Wechsel behält jedes Tier seinen Fortschritt.", t[5], t[6])
             };
-            ui.label(RichText::new(line).color(COL_MUTED).size(12.5));
+            ui.label(RichText::new(line).color(COL_MUTED()).size(12.5));
         });
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🎚 Schwierigkeit", "🎚 Difficulty")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("🎚 Schwierigkeit", "🎚 Difficulty")).strong().size(16.0).color(COL_ACCENT()));
             let cur = cfg.get_str("game.difficulty", "balanced");
             ui.horizontal_wrapped(|ui| {
                 for (id, de, en) in [("cozy", "Gemütlich", "Cozy"), ("balanced", "Ausgewogen", "Balanced"), ("demanding", "Fordernd", "Demanding")] {
@@ -692,10 +692,10 @@ impl LifeUi {
                     }
                 }
             });
-            ui.label(RichText::new(bi("Beeinflusst Preise und Löhne.", "Affects prices and wages.")).color(COL_MUTED).size(12.5));
+            ui.label(RichText::new(bi("Beeinflusst Preise und Löhne.", "Affects prices and wages.")).color(COL_MUTED()).size(12.5));
         });
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🧩 Spielsysteme", "🧩 Game systems")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("🧩 Spielsysteme", "🧩 Game systems")).strong().size(16.0).color(COL_ACCENT()));
             for (key, def, de, en) in [
                 ("game.economy", true, "Wirtschaft (Einnahmen, Zinsen, Miete)", "Economy (income, interest, rent)"),
                 ("game.market", true, "Börse (nur Spielgeld)", "Market (play money only)"),
@@ -712,15 +712,15 @@ impl LifeUi {
             }
         });
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🙈 Alles ausblenden", "🙈 Hide everything")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("🙈 Alles ausblenden", "🙈 Hide everything")).strong().size(16.0).color(COL_ACCENT()));
             ui.label(RichText::new(bi(
                 "Blendet Kylie, Schnee und die Welt eine Weile aus – ihr Leben läuft währenddessen weiter.",
                 "Hides Kylie, snow and the world for a while – her life keeps going meanwhile.",
-            )).color(COL_MUTED));
+            )).color(COL_MUTED()));
             let until = game::hidden_until(cfg);
             if until > 0.0 {
                 let t = chrono::DateTime::from_timestamp(until as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
-                ui.label(RichText::new(format!("{} {t}", bi("Ausgeblendet bis", "Hidden until"))).color(COL_ACCENT));
+                ui.label(RichText::new(format!("{} {t}", bi("Ausgeblendet bis", "Hidden until"))).color(COL_ACCENT()));
             }
             ui.horizontal_wrapped(|ui| {
                 for m in [15u64, 30, 60, 120, 240] {

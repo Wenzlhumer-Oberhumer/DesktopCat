@@ -252,6 +252,7 @@ pub fn run_app(seasons_only: bool) {
         run_migrations(&cfg);
     }
     i18n::set_language(&cfg.get_str("language", "de"));
+    crate::theme::sync(&cfg); // popup menu + dialogs share the light/dark palette
 
     let store = Arc::new(MemoryStore::open_default().expect("open mochi.db"));
     begin_session(&cfg, None);

@@ -31,7 +31,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
     } else {
         format!("💖 Freundschaft mit {pet_name}")
     };
-    ui.heading(RichText::new(hdr).color(COL_ACCENT).size(20.0));
+    ui.heading(RichText::new(hdr).color(COL_ACCENT()).size(20.0));
     ui.add_space(8.0);
 
     egui::ScrollArea::vertical()
@@ -39,27 +39,27 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
         .show(ui, |ui| {
             section_card(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(bi("🎯 Tages-Quests", "🎯 Daily quests")).strong().color(COL_TEXT).size(15.0));
-                    ui.label(RichText::new(format!("🍪 {}", crate::quests::treats(store))).color(COL_ACCENT).strong());
+                    ui.label(RichText::new(bi("🎯 Tages-Quests", "🎯 Daily quests")).strong().color(COL_TEXT()).size(15.0));
+                    ui.label(RichText::new(format!("🍪 {}", crate::quests::treats(store))).color(COL_ACCENT()).strong());
                 });
                 for q in crate::quests::todays_quests() {
                     let p = crate::quests::progress(store, q).min(q.goal);
                     let done = p >= q.goal;
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(if done { "✅" } else { "⬜" }));
-                        ui.label(RichText::new(q.title()).color(if done { COL_OK } else { COL_TEXT }));
-                        ui.label(RichText::new(format!("{p}/{} · +{}🍪", q.goal, q.reward)).color(COL_MUTED));
+                        ui.label(RichText::new(q.title()).color(if done { COL_OK() } else { COL_TEXT() }));
+                        ui.label(RichText::new(format!("{p}/{} · +{}🍪", q.goal, q.reward)).color(COL_MUTED()));
                     });
                 }
                 let col: Vec<String> = [("egg", "🥚"), ("firefly", "✨"), ("leaf", "🍂"), ("pumpkin", "🎃"), ("snowball", "❄"), ("star", "🌠"), ("spark", "🎆")]
                     .iter()
                     .map(|(id, e)| format!("{e} {}", store.get_stat(&format!("collect:{id}")).unwrap_or_else(|| "0".into())))
                     .collect();
-                ui.label(RichText::new(format!("{} {}", bi("Sammlung:", "Collection:"), col.join("  "))).color(COL_TEXT));
+                ui.label(RichText::new(format!("{} {}", bi("Sammlung:", "Collection:"), col.join("  "))).color(COL_TEXT()));
                 ui.label(RichText::new(bi(
                     "🍪 Kylies Geld: Aufgaben bringen welches; ausgeben im Laden, der Garderobe und hier.",
                     "🍪 Kylie’s money: quests earn it; spend it in the shop, the wardrobe and here.",
-                )).color(COL_MUTED).size(11.5));
+                )).color(COL_MUTED()).size(11.5));
             });
             album_ui(ui);
             shop_ui(ui, cfg, store);
@@ -75,13 +75,13 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 ui.label(
                     RichText::new(lvl_line)
                         .strong()
-                        .color(COL_TEXT)
+                        .color(COL_TEXT())
                         .size(15.0),
                 );
                 ui.add_space(6.0);
                 ui.add(
                     ProgressBar::new(prog as f32)
-                        .fill(COL_ACCENT)
+                        .fill(COL_ACCENT())
                         .show_percentage(),
                 );
                 ui.add_space(8.0);
@@ -108,14 +108,14 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                         "🔒 Privacy & Local Memory",
                     ))
                     .strong()
-                    .color(COL_TEXT),
+                    .color(COL_TEXT()),
                 );
                 ui.add_space(4.0);
 
                 ui.label(RichText::new(bi(
                     "Alles bleibt lokal auf deinem PC. Jede Quelle wird einzeln freigegeben.",
                     "Everything stays on your PC. Each source is allowed separately.",
-                )).color(COL_MUTED).size(12.0));
+                )).color(COL_MUTED()).size(12.0));
                 crate::dialogs::learning_toggles(ui, cfg, store);
                 ui.add_space(6.0);
                 let export_msg_id = egui::Id::new("friendship_export_status");
@@ -139,7 +139,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 });
                 if let Some(msg) = ui.ctx().data(|d| d.get_temp::<String>(export_msg_id)) {
                     ui.add_space(2.0);
-                    ui.label(RichText::new(msg).color(COL_OK).size(11.5));
+                    ui.label(RichText::new(msg).color(COL_OK()).size(11.5));
                 }
             });
 
@@ -151,13 +151,13 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 } else {
                     format!("🧠 Was {pet_name} über dich weiß ({})", facts.len())
                 };
-                ui.label(RichText::new(mem_hdr).strong().color(COL_TEXT));
+                ui.label(RichText::new(mem_hdr).strong().color(COL_TEXT()));
                 ui.add_space(6.0);
                 if facts.is_empty() {
                     ui.label(RichText::new(bi(
                         "Noch nichts gespeichert. Gib oben eine Quelle frei und plaudere mit deinem Begleiter!",
                         "Nothing saved yet. Allow a source above and chat with your companion!",
-                    )).color(COL_MUTED));
+                    )).color(COL_MUTED()));
                 }
                 let edit_id = egui::Id::new("fact_edit");
                 for (key, de, en) in crate::context::SOURCES {
@@ -170,7 +170,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                     }
                     ui.horizontal(|ui| {
                         let off = if cfg.get_bool(key, false) { "" } else { bi(" · pausiert", " · paused") };
-                        ui.label(RichText::new(format!("{}{off}", bi(de, en))).color(COL_ACCENT).size(12.5));
+                        ui.label(RichText::new(format!("{}{off}", bi(de, en))).color(COL_ACCENT()).size(12.5));
                         if ui.small_button(bi("Alle löschen", "Delete all")).clicked() {
                             let _ = store.erase_learning(Some(key));
                         }
@@ -218,7 +218,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 } else {
                     format!("💬 Gespeicherter Chat-Verlauf ({})", log.len())
                 };
-                egui::CollapsingHeader::new(RichText::new(chat_hdr).strong().color(COL_TEXT))
+                egui::CollapsingHeader::new(RichText::new(chat_hdr).strong().color(COL_TEXT()))
                     .id_salt("saved_chat_history_collapse")
                     .default_open(false)
                     .show(ui, |ui| {
@@ -228,7 +228,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                                     "Noch keine gespeicherten Chat-Nachrichten vorhanden.",
                                     "No saved chat messages yet.",
                                 ))
-                                .color(COL_MUTED),
+                                .color(COL_MUTED()),
                             );
                         } else {
                             for (ts, role, text) in log {
@@ -237,10 +237,10 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label(
                                         RichText::new(format!("[{stamp}] {icon}"))
-                                            .color(COL_MUTED)
+                                            .color(COL_MUTED())
                                             .size(11.5),
                                     );
-                                    ui.label(RichText::new(text).color(COL_TEXT).size(12.5));
+                                    ui.label(RichText::new(text).color(COL_TEXT()).size(12.5));
                                 });
                                 ui.add_space(3.0);
                             }
@@ -273,7 +273,7 @@ fn album_ui(ui: &mut egui::Ui) {
     photos.sort();
     photos.reverse();
     section_card(ui, |ui| {
-        ui.label(RichText::new(format!("📸 {} ({})", bi("Fotoalbum", "Photo album"), photos.len())).strong().color(COL_TEXT).size(15.0));
+        ui.label(RichText::new(format!("📸 {} ({})", bi("Fotoalbum", "Photo album"), photos.len())).strong().color(COL_TEXT()).size(15.0));
         ui.horizontal_wrapped(|ui| {
             // ponytail: newest 12 only; paging when someone has hundreds.
             for p in photos.iter().take(12) {
@@ -303,11 +303,11 @@ fn album_ui(ui: &mut egui::Ui) {
 fn shop_ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
     use crate::windows::furniture::{parse_items, CATALOG};
     section_card(ui, |ui| {
-        ui.label(RichText::new(bi("🏠 Zimmer einrichten", "🏠 Furnish the room")).strong().color(COL_TEXT).size(15.0));
+        ui.label(RichText::new(bi("🏠 Zimmer einrichten", "🏠 Furnish the room")).strong().color(COL_TEXT()).size(15.0));
         ui.label(RichText::new(bi(
             "Möbel stehen auf der Taskleiste und lassen sich frei verschieben.",
             "Furniture stands on the taskbar and can be dragged anywhere.",
-        )).color(COL_MUTED).size(11.5));
+        )).color(COL_MUTED()).size(11.5));
         let raw = cfg.get_str("room.items", "");
         let owned: Vec<String> = parse_items(&raw).into_iter().map(|(k, _)| k).collect();
         ui.horizontal_wrapped(|ui| {

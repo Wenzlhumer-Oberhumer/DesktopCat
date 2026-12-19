@@ -18,7 +18,7 @@ fn not_adult_note(ui: &mut egui::Ui, p: &Pet, stage: Stage, what_de: &str, what_
         } else {
             format!("🧸 {} ({}) ist noch zu jung – {what_de} geht ab „Erwachsen“. Bis dahin: spielen, schlafen, wachsen!", p.name, stage.label())
         };
-        ui.label(RichText::new(line).color(COL_TEXT));
+        ui.label(RichText::new(line).color(COL_TEXT()));
     });
 }
 
@@ -36,7 +36,7 @@ impl LifeUi {
         let unpaid = shift["paid"].as_bool() == Some(false) && shift["until"].as_f64().is_some_and(|u| u <= now);
         let state = career::shift_state(cfg, &p);
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("⏱ Schicht", "⏱ Shift")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("⏱ Schicht", "⏱ Shift")).strong().size(16.0).color(COL_ACCENT()));
             match &state {
                 career::Shift::Working { job, left_secs } => {
                     let j = career::job(job);
@@ -46,15 +46,15 @@ impl LifeUi {
                     } else {
                         format!("{} {} arbeitet als {} – noch {}:{:02}", j.map_or("", |j| j.icon), p.name, j.map_or("", |j| j.name()), left_secs / 60, left_secs % 60)
                     };
-                    ui.label(RichText::new(line).color(COL_TEXT));
-                    ui.add(egui::ProgressBar::new(1.0 - *left_secs as f32 / total as f32).fill(COL_ACCENT));
+                    ui.label(RichText::new(line).color(COL_TEXT()));
+                    ui.add(egui::ProgressBar::new(1.0 - *left_secs as f32 / total as f32).fill(COL_ACCENT()));
                     ui.ctx().request_repaint_after(Duration::from_secs(1));
                 }
                 career::Shift::DoneToday => {
-                    ui.label(RichText::new(bi("✅ Für heute ist Feierabend – morgen geht’s weiter.", "✅ Done for today – back to work tomorrow.")).color(COL_OK));
+                    ui.label(RichText::new(bi("✅ Für heute ist Feierabend – morgen geht’s weiter.", "✅ Done for today – back to work tomorrow.")).color(COL_OK()));
                 }
                 _ => {
-                    ui.label(RichText::new(bi("Such dir eine Schicht aus (eine pro Tag).", "Pick a shift (one per day).")).color(COL_TEXT));
+                    ui.label(RichText::new(bi("Such dir eine Schicht aus (eine pro Tag).", "Pick a shift (one per day).")).color(COL_TEXT()));
                 }
             }
             if unpaid && accent_button(ui, bi("💰 Lohn abholen", "💰 Collect wage")).clicked() {
@@ -69,14 +69,14 @@ impl LifeUi {
         });
 
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("💼 Jobs", "💼 Jobs")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("💼 Jobs", "💼 Jobs")).strong().size(16.0).color(COL_ACCENT()));
             let free = state == career::Shift::Free;
             egui::Grid::new("jobs").num_columns(5).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
                 for j in career::JOBS {
                     ui.label(format!("{} {}", j.icon, j.name()));
-                    ui.label(RichText::new(format!("{} {}", j.minutes, bi("Min.", "min"))).color(COL_MUTED));
+                    ui.label(RichText::new(format!("{} {}", j.minutes, bi("Min.", "min"))).color(COL_MUTED()));
                     ui.label(RichText::new(format!("{}🍪", career::wage(cfg, &p, j))).strong());
-                    ui.label(RichText::new(format!("{} {}", bi("Talent:", "Talent:"), trait_label(j.talent))).color(COL_MUTED).size(12.5));
+                    ui.label(RichText::new(format!("{} {}", bi("Talent:", "Talent:"), trait_label(j.talent))).color(COL_MUTED()).size(12.5));
                     if ui.add_enabled(free, egui::Button::new(bi("Starten", "Start"))).clicked() {
                         if let Some(mut fresh) = game::pet(store, p.id) {
                             if career::start_shift(cfg, store, &mut fresh, j.id) {
@@ -90,8 +90,8 @@ impl LifeUi {
         });
 
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🏡 Immobilien & Geschäfte", "🏡 Property & businesses")).strong().size(16.0).color(COL_ACCENT));
-            ui.label(RichText::new(bi("Bringen jeden Tag etwas ein – Geschäfte schwanken.", "Earn something every day – businesses vary.")).color(COL_MUTED).size(12.5));
+            ui.label(RichText::new(bi("🏡 Immobilien & Geschäfte", "🏡 Property & businesses")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("Bringen jeden Tag etwas ein – Geschäfte schwanken.", "Earn something every day – businesses vary.")).color(COL_MUTED()).size(12.5));
             let owner = p.id.to_string();
             egui::Grid::new("assets").num_columns(4).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
                 for a in career::ASSETS {
@@ -100,9 +100,9 @@ impl LifeUi {
                     if owned > 0 {
                         name += &format!("  ×{owned} ✔");
                     }
-                    ui.label(RichText::new(name).color(if owned > 0 { COL_OK } else { COL_TEXT }));
+                    ui.label(RichText::new(name).color(if owned > 0 { COL_OK() } else { COL_TEXT() }));
                     let income = if a.income.0 == a.income.1 { format!("{}🍪", a.income.0) } else { format!("{}–{}🍪", a.income.0, a.income.1) };
-                    ui.label(RichText::new(format!("{income} / {}", bi("Tag", "day"))).color(COL_MUTED));
+                    ui.label(RichText::new(format!("{income} / {}", bi("Tag", "day"))).color(COL_MUTED()));
                     ui.label(RichText::new(format!("{}🍪", asset_price(cfg, a))).strong());
                     if ui.button(bi("Kaufen", "Buy")).clicked() {
                         self.pending = Some(Pending::Asset { pet: p.id, id: a.id });
@@ -114,10 +114,10 @@ impl LifeUi {
     }
 
     pub(super) fn tab_market(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
-        status_badge(ui, bi("🎲 Nur Spielgeld – kein echtes Geld", "🎲 Play money only – no real money"), COL_ACCENT, COL_PANEL);
+        status_badge(ui, bi("🎲 Nur Spielgeld – kein echtes Geld", "🎲 Play money only – no real money"), COL_ACCENT(), COL_PANEL());
         ui.add_space(8.0);
         if !game::enabled(cfg, "market") {
-            ui.label(RichText::new(bi("Die Börse ist in den Optionen ausgeschaltet.", "The market is switched off in the options.")).color(COL_MUTED));
+            ui.label(RichText::new(bi("Die Börse ist in den Optionen ausgeschaltet.", "The market is switched off in the options.")).color(COL_MUTED()));
             return;
         }
         self.pet_chips(ui);
@@ -146,13 +146,13 @@ impl LifeUi {
             let hist = self.charts.entry(t.symbol).or_insert_with(|| market::history(t, 30)).clone();
             let (Some(&first), Some(&last)) = (hist.first(), hist.last()) else { continue };
             let change = if first > 0.0 { (last / first - 1.0) * 100.0 } else { 0.0 };
-            let col = if change >= 0.0 { COL_OK } else { COL_ERR };
+            let col = if change >= 0.0 { COL_OK() } else { COL_ERR() };
             let (q, cost) = market::holding(store, p.id, t.symbol);
             ui.push_id(t.symbol, |ui| {
                 section_card(ui, |ui| {
                     ui.horizontal(|ui| {
                         let starred = watch.iter().any(|w| w == t.symbol);
-                        let star = RichText::new(if starred { "★" } else { "☆" }).color(if starred { COL_ACCENT } else { COL_MUTED });
+                        let star = RichText::new(if starred { "★" } else { "☆" }).color(if starred { COL_ACCENT() } else { COL_MUTED() });
                         if ui.add(egui::Button::new(star).frame(false)).on_hover_text(bi("Beobachten", "Watch")).clicked() {
                             let mut w = watch.clone();
                             if starred {
@@ -164,7 +164,7 @@ impl LifeUi {
                             cfg.save();
                         }
                         ui.vertical(|ui| {
-                            ui.label(RichText::new(format!("{}  {}", t.symbol, t.name)).strong().color(COL_TEXT));
+                            ui.label(RichText::new(format!("{}  {}", t.symbol, t.name)).strong().color(COL_TEXT()));
                             let kind = if t.coin { bi("Münze", "Coin") } else { bi("Aktie", "Stock") };
                             ui.label(RichText::new(format!("{kind} · {last:.2}🍪 · {change:+.1} % (30 {})", bi("Tage", "days"))).color(col).size(12.5));
                         });
@@ -174,7 +174,7 @@ impl LifeUi {
                         if q > 0.0 {
                             let value = q * last;
                             let pl = value - cost as f64;
-                            let pl_col = if pl >= 0.0 { COL_OK } else { COL_ERR };
+                            let pl_col = if pl >= 0.0 { COL_OK() } else { COL_ERR() };
                             ui.label(format!("{} {q:.3} · {} {value:.0}🍪", bi("Im Depot:", "Holding:"), bi("Wert", "worth")));
                             ui.label(RichText::new(format!("{pl:+.0}🍪")).color(pl_col).strong());
                         }
@@ -203,6 +203,6 @@ fn sparkline(ui: &mut egui::Ui, hist: &[f64], col: Color32) {
         .enumerate()
         .map(|(i, v)| egui::pos2(rect.left() + rect.width() * i as f32 / n, rect.bottom() - rect.height() * ((v - lo) / span) as f32))
         .collect();
-    ui.painter().rect_filled(rect, 6.0, COL_BG);
+    ui.painter().rect_filled(rect, 6.0, COL_BG());
     ui.painter().add(egui::Shape::line(pts, Stroke::new(1.8, col)));
 }

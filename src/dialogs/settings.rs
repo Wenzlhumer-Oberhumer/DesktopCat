@@ -16,6 +16,7 @@ use crate::pet_care::get_care_stats;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
+    Appearance,
     General,
     AiBrain,
     SeasonWorld,
@@ -140,7 +141,7 @@ pub fn ui(
     ui.horizontal_wrapped(|ui| {
         ui.heading(
             RichText::new(bi("⚙ Einstellungen", "⚙ Settings"))
-                .color(COL_ACCENT)
+                .color(COL_ACCENT())
                 .size(20.0),
         );
         ui.add_space(12.0);
@@ -148,10 +149,11 @@ pub fn ui(
         if !seasons_only {
             tabs.push((SettingsTab::General, bi("🐾 Allgemein & Pflege", "🐾 General & Care")));
             tabs.push((SettingsTab::AiBrain, bi("🧠 KI-Gehirn", "🧠 AI Brain")));
-        } else {
+        } else if st.tab != SettingsTab::Appearance {
             st.tab = SettingsTab::SeasonWorld;
         }
         tabs.push((SettingsTab::SeasonWorld, bi("❄ Saison-Welt", "❄ Season World")));
+        tabs.push((SettingsTab::Appearance, bi("🎨 Aussehen", "🎨 Appearance")));
         for (tab, label) in tabs {
             if crate::dialogs::tab_pill(ui, st.tab == tab, label) {
                 st.tab = tab;
@@ -164,6 +166,7 @@ pub fn ui(
         .id_salt("settings_body_scroll")
         .max_height((ui.available_height() - 48.0).max(160.0))
         .show(ui, |ui| match st.tab {
+            SettingsTab::Appearance => appearance_tab(ui, cfg, st),
             SettingsTab::General => general_tab(ui, cfg, st, actions, store),
             SettingsTab::AiBrain => ai_tab(ui, ctx, cfg, st),
             SettingsTab::SeasonWorld => {
@@ -203,7 +206,7 @@ fn general_tab(
         ui.label(
             RichText::new(bi("Identität & Darstellung", "Identity & Appearance"))
                 .strong()
-                .color(COL_TEXT),
+                .color(COL_TEXT()),
         );
         ui.add_space(4.0);
         egui::Grid::new("gen_grid")
@@ -215,22 +218,6 @@ fn general_tab(
                 ui.end_row();
                 ui.label(bi("Dein Name:", "Your Name:"));
                 ui.text_edit_singleline(&mut st.user_name);
-                ui.end_row();
-                ui.label(bi("Sprache:", "Language:"));
-                ui.horizontal(|ui| {
-                    if ui
-                        .selectable_value(&mut st.lang, "de".to_string(), "Deutsch")
-                        .clicked()
-                    {
-                        i18n::set_language("de");
-                    }
-                    if ui
-                        .selectable_value(&mut st.lang, "en".to_string(), "English")
-                        .clicked()
-                    {
-                        i18n::set_language("en");
-                    }
-                });
                 ui.end_row();
                 ui.label(bi("Größe:", "Scale:"));
                 ui.add(egui::Slider::new(&mut st.scale, 0.5..=3.0).step_by(0.05));
@@ -251,7 +238,7 @@ fn general_tab(
         ui.label(
             RichText::new(bi("Verhalten & System", "Behavior & System"))
                 .strong()
-                .color(COL_TEXT),
+                .color(COL_TEXT()),
         );
         ui.checkbox(
             &mut st.always_on_top,
@@ -315,13 +302,13 @@ fn general_tab(
     });
 
     section_card(ui, |ui| {
-        ui.label(RichText::new(bi("🔒 Was darf Kylie lernen?", "🔒 What may Kylie learn?")).strong().color(COL_TEXT));
+        ui.label(RichText::new(bi("🔒 Was darf Kylie lernen?", "🔒 What may Kylie learn?")).strong().color(COL_TEXT()));
         ui.label(
             RichText::new(bi(
                 "Alles bleibt lokal auf deinem PC. Jede Quelle wird einzeln freigegeben – standardmäßig ist alles aus.",
                 "Everything stays on your PC. Each source is allowed separately – everything is off by default.",
             ))
-            .color(COL_MUTED)
+            .color(COL_MUTED())
             .size(12.0),
         );
         ui.add_space(4.0);
@@ -334,7 +321,7 @@ fn general_tab(
         ui.label(
             RichText::new(bi("Tamagotchi-Status & Pflege", "Tamagotchi Status & Care"))
                 .strong()
-                .color(COL_TEXT),
+                .color(COL_TEXT()),
         );
         ui.label(format!(
             "🍲 {}: {}%   •   🧶 {}: {}%",
@@ -375,6 +362,142 @@ fn general_tab(
             }
         });
     });
+}
+
+/// "Aussehen": theme, accent, motion, UI scale and language. Everything applies live
+/// (written straight to cfg; the dialog shell re-styles on the next frame).
+fn appearance_tab(ui: &mut egui::Ui, cfg: &Config, st: &mut SettingsState) {
+    use crate::theme::{self, Palette};
+    let set = |key: &str, v: &str| {
+        cfg.set_str(key, v);
+        cfg.save();
+    };
+    let accent_pref = cfg.get_str("ui.accent", "Rose");
+    let accent_now = theme::palette().accent;
+
+    section_card(ui, |ui| {
+        ui.label(RichText::new(bi("Farbschema", "Colour scheme")).strong().color(COL_TEXT()));
+        ui.label(RichText::new(bi("„System“ folgt dem hellen/dunklen Modus von Windows.", "“System” follows Windows’ light/dark mode.")).color(COL_MUTED()).size(12.5));
+        ui.add_space(6.0);
+        let cur = cfg.get_str("ui.theme", "system");
+        ui.horizontal_wrapped(|ui| {
+            let light = Palette::resolve(false, accent_now);
+            let dark = Palette::resolve(true, accent_now);
+            for (key, de, en, pals) in [
+                ("system", "System", "System", vec![light, dark]),
+                ("light", "Hell", "Light", vec![light]),
+                ("dark", "Dunkel", "Dark", vec![dark]),
+            ] {
+                if theme_swatch(ui, cur == key, bi(de, en), &pals) {
+                    set("ui.theme", key);
+                }
+            }
+        });
+    });
+
+    section_card(ui, |ui| {
+        ui.label(RichText::new(bi("Akzentfarbe", "Accent colour")).strong().color(COL_TEXT()));
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            let win = theme::windows_accent().unwrap_or(theme::ACCENT);
+            if accent_chip(ui, accent_pref == "windows", win, bi("Windows-Akzent", "Windows accent")) {
+                set("ui.accent", "windows");
+            }
+            for (de, en, c) in theme::PRESETS {
+                if accent_chip(ui, accent_pref.eq_ignore_ascii_case(de), *c, bi(de, en)) {
+                    set("ui.accent", de);
+                }
+            }
+            ui.add_space(6.0);
+            let custom = accent_pref.starts_with('#');
+            let mut rgb = theme::parse_accent(&accent_pref).map(|c| [c.0, c.1, c.2]).unwrap_or([accent_now.0, accent_now.1, accent_now.2]);
+            ui.label(RichText::new(bi("Eigene:", "Custom:")).color(if custom { COL_ACCENT() } else { COL_MUTED() }));
+            if egui::color_picker::color_edit_button_srgb(ui, &mut rgb).changed() {
+                set("ui.accent", &theme::to_hex((rgb[0], rgb[1], rgb[2])));
+            }
+        });
+        ui.label(
+            RichText::new(bi(
+                "Zu dunkle oder zu helle Farben werden sanft angepasst, damit alles lesbar bleibt.",
+                "Very dark or very light colours are gently adjusted so everything stays readable.",
+            ))
+            .color(COL_MUTED())
+            .size(12.5),
+        );
+    });
+
+    section_card(ui, |ui| {
+        ui.label(RichText::new(bi("Bewegung, Größe & Sprache", "Motion, size & language")).strong().color(COL_TEXT()));
+        ui.add_space(4.0);
+        let mut reduced = cfg.get_bool("ui.reduced_motion", false);
+        if ui
+            .checkbox(&mut reduced, bi("Bewegung reduzieren (keine Animationen)", "Reduce motion (no animations)"))
+            .changed()
+        {
+            cfg.set_bool("ui.reduced_motion", reduced);
+            cfg.save();
+        }
+        if !reduced && theme::reduced_motion() {
+            ui.label(RichText::new(bi("Windows hat Animationen ausgeschaltet – wir halten uns daran.", "Windows has animations turned off – we follow that.")).color(COL_MUTED()).size(12.5));
+        }
+        egui::Grid::new("appearance_grid").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+            ui.label(bi("Fenster-Zoom:", "Window zoom:"));
+            let mut pct = (cfg.get_f64("ui.scale", 1.0) * 100.0).round() as i32;
+            if ui.add(egui::Slider::new(&mut pct, 90..=130).step_by(5.0).suffix(" %")).changed() {
+                cfg.set_f64("ui.scale", pct as f64 / 100.0);
+                cfg.save();
+            }
+            ui.end_row();
+            ui.label(bi("Sprache:", "Language:"));
+            ui.horizontal(|ui| {
+                for (code, name) in [("de", "Deutsch"), ("en", "English")] {
+                    if ui.selectable_value(&mut st.lang, code.to_string(), name).clicked() {
+                        i18n::set_language(code);
+                        set("language", code);
+                    }
+                }
+            });
+            ui.end_row();
+        });
+    });
+}
+
+/// Mini window preview of one or two palettes (two = split diagonally for "System").
+fn theme_swatch(ui: &mut egui::Ui, selected: bool, label: &str, pals: &[crate::theme::Palette]) -> bool {
+    let c = |rgb: crate::theme::Rgb| egui::Color32::from_rgb(rgb.0, rgb.1, rgb.2);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(128.0, 96.0), egui::Sense::click());
+    let painter = ui.painter_at(rect.expand(3.0));
+    let n = pals.len() as f32;
+    for (i, p) in pals.iter().enumerate() {
+        let x0 = rect.left() + rect.width() * i as f32 / n;
+        let part = egui::Rect::from_min_max(egui::pos2(x0, rect.top()), egui::pos2(x0 + rect.width() / n, rect.bottom()));
+        let clip = painter.with_clip_rect(part);
+        clip.rect_filled(rect, 12.0, c(p.bg));
+        let card = egui::Rect::from_min_size(rect.min + egui::vec2(10.0, 12.0), egui::vec2(108.0, 48.0));
+        clip.rect_filled(card, 8.0, c(p.panel));
+        clip.rect_filled(egui::Rect::from_min_size(card.min + egui::vec2(10.0, 10.0), egui::vec2(60.0, 6.0)), 3.0, c(p.text));
+        clip.rect_filled(egui::Rect::from_min_size(card.min + egui::vec2(10.0, 22.0), egui::vec2(80.0, 5.0)), 3.0, c(p.muted));
+        clip.rect_filled(egui::Rect::from_min_size(card.min + egui::vec2(10.0, 33.0), egui::vec2(34.0, 9.0)), 5.0, c(p.accent));
+    }
+    painter.text(rect.center_bottom() - egui::vec2(0.0, 16.0), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(13.5), c(pals[0].text));
+    let t = crate::dialogs::motion(ui.ctx(), resp.id.with("sel"), selected || resp.hovered(), 0.18);
+    let ring = if selected { COL_ACCENT() } else { COL_ACCENT().gamma_multiply(0.5) };
+    if t > 0.01 {
+        painter.rect_stroke(rect.expand(1.0 + t), 13.0, egui::Stroke::new(1.0 + 1.5 * t, ring), egui::StrokeKind::Outside);
+    }
+    resp.on_hover_text(label).clicked()
+}
+
+/// Round colour chip; the selected one gets an accent ring.
+fn accent_chip(ui: &mut egui::Ui, selected: bool, rgb: crate::theme::Rgb, name: &str) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+    let t = crate::dialogs::motion(ui.ctx(), resp.id.with("hov"), resp.hovered(), 0.14);
+    let p = ui.painter();
+    p.circle_filled(rect.center(), 11.0 + 1.5 * t, egui::Color32::from_rgb(rgb.0, rgb.1, rgb.2));
+    if selected {
+        p.circle_stroke(rect.center(), 14.5, egui::Stroke::new(2.0, COL_TEXT()));
+    }
+    resp.on_hover_text(name).clicked()
 }
 
 fn spawn_download(st: &SettingsState, cfg: &Config, bench: bool, model: Model) {
@@ -419,8 +542,8 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
     }
 
     section_card(ui, |ui| {
-        ui.label(RichText::new(bi("🧠 KI-Modell (100 % lokal)", "🧠 AI model (100% local)")).strong().color(COL_TEXT));
-        ui.label(RichText::new(hw.summary()).color(COL_MUTED).size(12.0));
+        ui.label(RichText::new(bi("🧠 KI-Modell (100 % lokal)", "🧠 AI model (100% local)")).strong().color(COL_TEXT()));
+        ui.label(RichText::new(hw.summary()).color(COL_MUTED()).size(12.0));
         ui.add_space(4.0);
         let choice = cfg.get_str("ai.model", "auto");
         let auto_label = format!("✨ {} → {}", bi("Automatisch", "Automatic"), active.label());
@@ -460,7 +583,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
             format!("Performance test: downloads and measures all {} models that fit this PC (≈{total:.0} GB), keeps the best fluent one (≥ {} tok/s) and deletes the rest.", candidates.len(), local_llm::FLUENT_TPS)
         } else {
             format!("Leistungstest: lädt und misst alle {} Modelle, die auf diesen PC passen (≈{total:.0} GB), behält das beste flüssige (≥ {} Tok/s) und löscht den Rest.", candidates.len(), local_llm::FLUENT_TPS)
-        }).color(COL_MUTED).size(12.0));
+        }).color(COL_MUTED()).size(12.0));
 
         if dl.active {
             ctx.request_repaint_after(Duration::from_millis(120));
@@ -468,7 +591,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                 Some(p) => {
                     let frac = if p.total > 0 { (p.downloaded as f32 / p.total as f32).clamp(0.0, 1.0) } else { 0.0 };
                     ui.label(format!("{} ({:.0} / {:.0} MB)", p.stage, p.downloaded as f64 / 1_048_576.0, p.total as f64 / 1_048_576.0));
-                    ui.add(ProgressBar::new(frac).fill(COL_ACCENT).show_percentage().animate(p.total == 0));
+                    ui.add(ProgressBar::new(frac).fill(COL_ACCENT()).show_percentage().animate(p.total == 0));
                 }
                 None => {
                     ui.label(bi("Bereite vor…", "Preparing…"));
@@ -498,7 +621,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                 }
             });
             if !dl.last_message.is_empty() {
-                ui.label(RichText::new(&dl.last_message).color(COL_MUTED));
+                ui.label(RichText::new(&dl.last_message).color(COL_MUTED()));
             }
         }
     });
@@ -511,7 +634,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
             LocalStatus::ReadyStopped => bi("🔵 Bereit (schläft bis zum nächsten Chat)", "🔵 Ready (sleeping until the next chat)"),
             LocalStatus::MissingRuntimeOrModel => bi("🔴 Noch nicht heruntergeladen", "🔴 Not downloaded yet"),
         };
-        ui.label(RichText::new(format!("{} · {badge}", active.label())).strong().color(COL_TEXT));
+        ui.label(RichText::new(format!("{} · {badge}", active.label())).strong().color(COL_TEXT()));
         let test = st.ai_test_shared.lock().unwrap().clone();
         ui.horizontal_wrapped(|ui| {
             if ui.add_enabled(!test.active, egui::Button::new(bi("🧪 KI jetzt testen", "🧪 Test AI now"))).clicked() {
@@ -547,7 +670,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
             if test.active {
                 ctx.request_repaint_after(Duration::from_millis(120));
                 let secs = test.started_at.map_or(0.0, |t| t.elapsed().as_secs_f64());
-                ui.label(RichText::new(format!("⏳ {} ({secs:.1}s)", bi("Denke nach…", "Thinking…"))).color(COL_ACCENT));
+                ui.label(RichText::new(format!("⏳ {} ({secs:.1}s)", bi("Denke nach…", "Thinking…"))).color(COL_ACCENT()));
             }
             if !local_llm::BENCH_BUSY.load(Ordering::Relaxed)
                 && matches!(status, LocalStatus::RunningGpu | LocalStatus::RunningCpu)
@@ -558,8 +681,8 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
         });
         if let (false, Some(res)) = (test.active, &test.result) {
             match res {
-                Ok((reply, secs)) => ui.label(RichText::new(format!("✅ {secs:.1}s: {reply}")).color(COL_OK)),
-                Err(err) => ui.label(RichText::new(format!("❌ {err}")).color(COL_ERR)),
+                Ok((reply, secs)) => ui.label(RichText::new(format!("✅ {secs:.1}s: {reply}")).color(COL_OK())),
+                Err(err) => ui.label(RichText::new(format!("❌ {err}")).color(COL_ERR())),
             };
         }
         ui.add_space(6.0);
@@ -570,7 +693,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
         ui.label(RichText::new(bi(
             "💤 Die KI läuft nur beim Chatten und wird 1 Minute nach der letzten Antwort beendet. Es gibt keine Cloud-Verbindung.",
             "💤 The AI only runs while chatting and stops 1 minute after the last reply. There is no cloud connection.",
-        )).color(COL_MUTED).size(12.0));
+        )).color(COL_MUTED()).size(12.0));
         ui.add_space(6.0);
         for (key, de, en) in [
             ("gfx.gpu", "🎮 Saison-Effekte auf der Grafikkarte zeichnen (Neustart nötig)", "🎮 Render season effects on the GPU (restart required)"),

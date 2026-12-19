@@ -29,7 +29,7 @@ pub fn ui(
 ) {
     ui.heading(
         RichText::new(bi("❄ Saison-Welt Zentrale", "❄ Season World Hub"))
-            .color(COL_ACCENT)
+            .color(COL_ACCENT())
             .size(20.0),
     );
     ui.label(
@@ -37,7 +37,7 @@ pub fn ui(
             "Gestalte deinen Desktop je nach Jahreszeit & Event — mit Schneepflug, Lichterketten, Fenstersims-Effekten & interaktiven Props.",
             "Customize your desktop by season & event — with snowplows, string lights, window-ledge accumulation & interactive props.",
         ))
-        .color(COL_MUTED),
+        .color(COL_MUTED()),
     );
     ui.add_space(8.0);
 
@@ -58,7 +58,7 @@ pub fn ui(
         status_badge(
             ui,
             &active_badge,
-            COL_ACCENT,
+            COL_ACCENT(),
             Color32::from_rgb(62, 42, 54),
         );
         status_badge(
@@ -67,7 +67,7 @@ pub fn ui(
                 "🛡 Vollbild-Schutz: Aktiv (kein Schnee über Vollbild-Apps)",
                 "🛡 Fullscreen Guard: Active (no snow over fullscreen apps)",
             ),
-            COL_OK,
+            COL_OK(),
             Color32::from_rgb(30, 54, 42),
         );
     });
@@ -82,7 +82,7 @@ pub fn ui(
                     ui.label(
                         RichText::new(bi("Anzeigemodus", "Display Mode"))
                             .strong()
-                            .color(COL_TEXT),
+                            .color(COL_TEXT()),
                     );
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
@@ -108,7 +108,7 @@ pub fn ui(
                 ui.label(
                     RichText::new(bi("Thema & Jahreszeit", "Theme & Season"))
                         .strong()
-                        .color(COL_TEXT),
+                        .color(COL_TEXT()),
                 );
                 ui.add_space(6.0);
                 egui::Grid::new("season_themes_grid")
@@ -181,7 +181,7 @@ pub fn ui(
                 ui.label(
                     RichText::new(bi("Effekte", "Effects"))
                         .strong()
-                        .color(COL_TEXT),
+                        .color(COL_TEXT()),
                 );
                 ui.add_space(4.0);
                 let mut changed = false;
@@ -245,7 +245,7 @@ pub fn ui(
                 ui.label(
                     RichText::new(bi("Desktop-Theme (Windows)", "Desktop Theme (Windows)"))
                         .strong()
-                        .color(COL_TEXT),
+                        .color(COL_TEXT()),
                 );
                 ui.add_space(4.0);
                 ui.label(
@@ -253,7 +253,7 @@ pub fn ui(
                         "Wähle für jeden Bereich: saisonal oder dein Original. Alles ist einzeln umschaltbar.",
                         "Pick per area: seasonal or your original. Each one is independent.",
                     ))
-                    .color(COL_MUTED),
+                    .color(COL_MUTED()),
                 );
                 ui.add_space(6.0);
                 let mut effects = cfg.get_bool("season_world.effects", true);
@@ -267,7 +267,7 @@ pub fn ui(
                             (&mut win_colors, "🎨 Windows-Farben", "🎨 Windows colors"),
                             (&mut effects, "❄ Effekte (Schnee, Lichter, Props)", "❄ Effects (snow, lights, props)"),
                         ] {
-                            ui.label(RichText::new(bi(de, en)).color(COL_TEXT));
+                            ui.label(RichText::new(bi(de, en)).color(COL_TEXT()));
                             if crate::dialogs::tab_pill(ui, *val, bi("Saisonal", "Seasonal")) && !*val {
                                 *val = true;
                                 tchanged = true;
@@ -309,7 +309,7 @@ pub fn ui(
                 ui.label(
                     RichText::new(bi("Sofort-Aktionen", "Quick Actions"))
                         .strong()
-                        .color(COL_TEXT),
+                        .color(COL_TEXT()),
                 );
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
@@ -337,7 +337,7 @@ pub fn ui(
                         "💡 Tipp: Ziehe Props per Drag & Drop direkt auf offene Fenster-Oberkanten und stapele 3 gleiche Teile übereinander (z. B. Schneekugeln → Schneemann, Bonsai, Sandburg oder Kürbis-Totem)!",
                         "💡 Tip: Drag & drop props directly onto open window tops and stack 3 matching pieces on top of each other (e.g. snowballs → Snowman, Sakura Bonsai, Sandcastle, or Pumpkin Totem)!",
                     ))
-                    .color(COL_MUTED)
+                    .color(COL_MUTED())
                     .size(12.5),
                 );
             });
@@ -352,13 +352,13 @@ fn particle_card(ui: &mut egui::Ui, cfg: &Config, theme: ActiveTheme, actions: &
     let mut p = before;
     let mut commit = false;
     section_card(ui, |ui| {
-        ui.label(RichText::new(bi("❄ Schnee & Partikel", "❄ Snow & Particles")).strong().color(COL_TEXT));
+        ui.label(RichText::new(bi("❄ Schnee & Partikel", "❄ Snow & Particles")).strong().color(COL_TEXT()));
         ui.label(
             RichText::new(bi(
                 "Gilt für alle Jahreszeiten – Schnee, Blüten, Laub, Funken & Glühwürmchen.",
                 "Applies to every season – snow, petals, leaves, sparks & fireflies.",
             ))
-            .color(COL_MUTED)
+            .color(COL_MUTED())
             .size(12.5),
         );
         ui.add_space(6.0);
@@ -376,7 +376,7 @@ fn particle_card(ui: &mut egui::Ui, cfg: &Config, theme: ActiveTheme, actions: &
         let mut wind = p.wind / 200.0;
         egui::Grid::new("particle_sliders").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             let mut row = |ui: &mut egui::Ui, label: &str, slider: egui::Slider| {
-                ui.label(RichText::new(label).color(COL_TEXT));
+                ui.label(RichText::new(label).color(COL_TEXT()));
                 let r = ui.add(slider);
                 // Clicks and keys commit at once, drags on release (no disk write per frame).
                 commit |= r.drag_stopped() || (r.changed() && !r.dragged());
@@ -396,7 +396,7 @@ fn particle_card(ui: &mut egui::Ui, cfg: &Config, theme: ActiveTheme, actions: &
                 "💬 Tipp: Schreib Kylie einfach „mehr Schnee“, „Schnee langsamer“ oder „Schneesturm“.",
                 "💬 Tip: Just tell Kylie “more snow”, “slower snow” or “blizzard”.",
             ))
-            .color(COL_MUTED)
+            .color(COL_MUTED())
             .size(12.0),
         );
     });
@@ -446,7 +446,7 @@ fn preview(ui: &mut egui::Ui, cfg: &Config, p: &SnowProfile, theme: ActiveTheme)
             ActiveTheme::Spring => Color32::from_rgb(255, 183, 206),
             ActiveTheme::Autumn | ActiveTheme::Halloween => [Color32::from_rgb(232, 128, 52), Color32::from_rgb(200, 72, 40), Color32::from_rgb(240, 186, 70)][(i % 3) as usize],
             ActiveTheme::Summer => Color32::from_rgb(250, 232, 120),
-            ActiveTheme::NewYear => [COL_ACCENT, COL_OK, Color32::from_rgb(120, 180, 255), Color32::from_rgb(255, 214, 90)][(i % 4) as usize],
+            ActiveTheme::NewYear => [COL_ACCENT(), COL_OK(), Color32::from_rgb(120, 180, 255), Color32::from_rgb(255, 214, 90)][(i % 4) as usize],
             _ => Color32::from_rgb(240, 246, 255),
         };
         painter.circle_filled(rect.min + egui::vec2(x, y), r, col);
@@ -456,10 +456,10 @@ fn preview(ui: &mut egui::Ui, cfg: &Config, p: &SnowProfile, theme: ActiveTheme)
     painter.rect_filled(bank, 4.0, Color32::from_rgb(232, 240, 252));
     painter.line_segment(
         [egui::pos2(rect.min.x + 10.0, rect.max.y - 6.0), egui::pos2(rect.max.x - 10.0, rect.max.y - 6.0)],
-        egui::Stroke::new(2.0, COL_MUTED),
+        egui::Stroke::new(2.0, COL_MUTED()),
     );
     if count == 0 {
-        painter.text(rect.center(), egui::Align2::CENTER_CENTER, bi("Gerade ruhig ☁", "All calm ☁"), egui::FontId::proportional(13.0), COL_MUTED);
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, bi("Gerade ruhig ☁", "All calm ☁"), egui::FontId::proportional(13.0), COL_MUTED());
     }
     // ponytail: "Aus" with no visible bank is a static picture — no 60 FPS repaint for it.
     if !still && (count > 0 || fill > 0.0) && ui.is_rect_visible(rect) {
