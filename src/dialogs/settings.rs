@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, ProgressBar, RichText};
 
 use crate::config::Config;
-use crate::dialogs::{
+use crate::dialogs::{COL_ACCENT_TEXT, 
     accent_button, bi, is_en, section_card, DialogAction, COL_ACCENT, COL_ERR, COL_MUTED, COL_OK,
     COL_TEXT,
 };
@@ -412,8 +412,16 @@ fn appearance_tab(ui: &mut egui::Ui, cfg: &Config, st: &mut SettingsState) {
             let custom = accent_pref.starts_with('#');
             let mut rgb = theme::parse_accent(&accent_pref).map(|c| [c.0, c.1, c.2]).unwrap_or([accent_now.0, accent_now.1, accent_now.2]);
             ui.label(RichText::new(bi("Eigene:", "Custom:")).color(if custom { COL_ACCENT() } else { COL_MUTED() }));
+            // Live preview while dragging; write config.json once when the picker closes.
+            let dirty_id = egui::Id::new("accent_picker_dirty");
             if egui::color_picker::color_edit_button_srgb(ui, &mut rgb).changed() {
-                set("ui.accent", &theme::to_hex((rgb[0], rgb[1], rgb[2])));
+                cfg.set_str("ui.accent", &theme::to_hex((rgb[0], rgb[1], rgb[2])));
+                ui.data_mut(|d| d.insert_temp(dirty_id, true));
+            }
+            if ui.data(|d| d.get_temp::<bool>(dirty_id)).unwrap_or(false) && !ui.memory(|m| m.any_popup_open()) {
+                ui.data_mut(|d| d.remove::<bool>(dirty_id));
+                let v = cfg.get_str("ui.accent", "");
+                set("ui.accent", &v);
             }
         });
         ui.label(
@@ -676,7 +684,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
             if test.active {
                 ctx.request_repaint_after(Duration::from_millis(120));
                 let secs = test.started_at.map_or(0.0, |t| t.elapsed().as_secs_f64());
-                ui.label(RichText::new(format!("⏳ {} ({secs:.1}s)", bi("Denke nach…", "Thinking…"))).color(COL_ACCENT()));
+                ui.label(RichText::new(format!("⏳ {} ({secs:.1}s)", bi("Denke nach…", "Thinking…"))).color(COL_ACCENT_TEXT()));
             }
             if !local_llm::BENCH_BUSY.load(Ordering::Relaxed)
                 && matches!(status, LocalStatus::RunningGpu | LocalStatus::RunningCpu)

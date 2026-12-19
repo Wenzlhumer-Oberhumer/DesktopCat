@@ -2,7 +2,7 @@ use chrono::{DateTime, Local};
 use eframe::egui::{self, ProgressBar, RichText};
 
 use crate::config::Config;
-use crate::dialogs::{
+use crate::dialogs::{COL_ACCENT_TEXT, 
     bi, is_en, section_card, COL_ACCENT, COL_MUTED, COL_OK, COL_TEXT,
 };
 use crate::fun::{get_level_name, level_for, LEVEL_THRESHOLDS};
@@ -31,7 +31,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
     } else {
         format!("💖 Freundschaft mit {pet_name}")
     };
-    ui.heading(RichText::new(hdr).color(COL_ACCENT()).size(20.0));
+    ui.heading(RichText::new(hdr).color(COL_ACCENT_TEXT()).size(20.0));
     ui.add_space(8.0);
 
     egui::ScrollArea::vertical()
@@ -40,7 +40,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
             section_card(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(bi("🎯 Tages-Quests", "🎯 Daily quests")).strong().color(COL_TEXT()).size(15.0));
-                    ui.label(RichText::new(format!("🍪 {}", crate::quests::treats(store))).color(COL_ACCENT()).strong());
+                    ui.label(RichText::new(format!("🍪 {}", crate::quests::treats(store))).color(COL_ACCENT_TEXT()).strong());
                 });
                 for q in crate::quests::todays_quests() {
                     let p = crate::quests::progress(store, q).min(q.goal);
@@ -170,7 +170,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                     }
                     ui.horizontal(|ui| {
                         let off = if cfg.get_bool(key, false) { "" } else { bi(" · pausiert", " · paused") };
-                        ui.label(RichText::new(format!("{}{off}", bi(de, en))).color(COL_ACCENT()).size(12.5));
+                        ui.label(RichText::new(format!("{}{off}", bi(de, en))).color(COL_ACCENT_TEXT()).size(12.5));
                         if ui.small_button(bi("Alle löschen", "Delete all")).clicked() {
                             let _ = store.erase_learning(Some(key));
                         }

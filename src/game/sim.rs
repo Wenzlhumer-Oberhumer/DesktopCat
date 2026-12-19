@@ -74,6 +74,9 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Report {
             p.last_active_day = Some(today.clone());
             let after = p.stage(speed).0;
             if after != before {
+                if p.id != 1 && after == super::Stage::Adult {
+                    store.set_stat("life_grew_up", "1");
+                }
                 let line = format!("🎉 {} ist jetzt {}!", p.name, after.label());
                 log_event(store, Some(p.id), "stage", &line);
                 rep.lines.push(line);

@@ -133,6 +133,12 @@ fn check(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, consent: Cons
 /// Buys for a whole-coin budget (fractional shares allowed). Returns quantity bought.
 pub fn buy(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, spend: i64, consent: Consent) -> Result<f64, MoneyError> {
     let t = check(cfg, store, p, symbol, consent)?;
+    // Held-but-locked tickers (left over from sandbox) are listed for selling only.
+    let sandbox = store.get_stat("game_sandbox").as_deref() == Some("1");
+    let days = super::pets(store).iter().map(|p| p.days).fold(0.0, f64::max) as usize;
+    if !sandbox && !TICKERS[..(5 + days / 5).min(TICKERS.len())].iter().any(|x| x.symbol == symbol) {
+        return Err(MoneyError::Invalid);
+    }
     if spend <= 0 {
         return Err(MoneyError::Invalid);
     }

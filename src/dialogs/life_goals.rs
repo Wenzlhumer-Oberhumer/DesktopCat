@@ -35,7 +35,7 @@ fn now_ts() -> f64 {
 }
 
 fn title(ui: &mut egui::Ui, de: &str, en: &str) {
-    ui.label(RichText::new(bi(de, en)).strong().size(16.0).color(COL_ACCENT));
+    ui.label(RichText::new(bi(de, en)).strong().size(16.0).color(COL_ACCENT_TEXT()));
 }
 
 fn mins(secs: f64) -> String {
@@ -59,7 +59,7 @@ fn quest_rows(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, weekly: bool
         let p = if weekly { crate::quests::weekly_progress(store, q) } else { crate::quests::progress(store, q) }.min(q.goal);
         let done = p >= q.goal;
         let text = format!("{}{}  {p}/{} · +{}🍪", if done { "✔ " } else { "" }, q.title(), q.goal, q.reward);
-        bar(ui, cfg, (weekly, q.kind), p as f64 / q.goal as f64, text, if done { COL_OK } else { COL_ACCENT });
+        bar(ui, cfg, (weekly, q.kind), p as f64 / q.goal as f64, text, if done { COL_OK() } else { COL_ACCENT() });
     }
 }
 
@@ -84,14 +84,14 @@ impl GoalsUi {
             self.stats = store.all_stats();
             self.stats_at = Some(Instant::now());
         }
-        self.modes(ui, cfg, &mut jump, pets);
+        self.modes(ui, cfg, store, &mut jump, pets);
         section_card(ui, |ui| {
             title(ui, "🎯 Heute", "🎯 Today");
             quest_rows(ui, cfg, store, false);
             let streak = store.get_stat("streak_days").and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
             if streak > 1 {
                 let s = if is_en() { format!("🔥 {streak} days in a row") } else { format!("🔥 {streak} Tage in Folge") };
-                ui.label(RichText::new(s).color(COL_WARN));
+                ui.label(RichText::new(s).color(COL_WARN()));
             }
             ui.add_space(6.0);
             title(ui, "📅 Diese Woche", "📅 This week");
@@ -108,7 +108,7 @@ impl GoalsUi {
         jump
     }
 
-    fn modes(&mut self, ui: &mut egui::Ui, cfg: &Config, jump: &mut Option<usize>, pets: &[Pet]) {
+    fn modes(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, jump: &mut Option<usize>, pets: &[Pet]) {
         let cur = goals::mode(cfg);
         section_card(ui, |ui| {
             title(ui, "🎮 Spielmodus", "🎮 Game mode");
@@ -116,12 +116,14 @@ impl GoalsUi {
                 for (id, de, en, _, _) in goals::MODES {
                     if tab_pill(ui, cur == id, bi(de, en)) && cur != id {
                         goals::set_mode(cfg, id);
+                        // Apply the market unlock now instead of at the next 60 s tick.
+                        store.set_stat("game_sandbox", if id == "sandbox" { "1" } else { "0" });
                         self.changed = true;
                     }
                 }
             });
             if let Some((_, _, _, de, en)) = goals::MODES.iter().find(|m| m.0 == cur) {
-                ui.label(RichText::new(bi(de, en)).color(COL_MUTED).size(12.5));
+                ui.label(RichText::new(bi(de, en)).color(COL_MUTED()).size(12.5));
             }
         });
         let step = goals::story_step(cfg);
@@ -130,16 +132,16 @@ impl GoalsUi {
         }
         let name = pets.iter().find(|p| p.id == 1).map_or_else(|| "Kylie".to_string(), |p| p.name.clone());
         egui::Frame::new()
-            .fill(COL_PANEL)
+            .fill(COL_PANEL())
             .corner_radius(CornerRadius::same(14))
-            .stroke(Stroke::new(1.5, COL_ACCENT))
+            .stroke(Stroke::new(1.5, COL_ACCENT()))
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
                 let (de, en, tab) = STORY[step];
                 let head = if is_en() { format!("📖 Getting started · {}/{}", step + 1, goals::STORY_STEPS) } else { format!("📖 Erste Schritte · {}/{}", step + 1, goals::STORY_STEPS) };
-                ui.label(RichText::new(head).strong().size(16.0).color(COL_ACCENT));
-                bar(ui, cfg, "story", step as f64 / goals::STORY_STEPS as f64, String::new(), COL_ACCENT);
-                ui.label(RichText::new(bi(de, en).replace("{name}", &name)).color(COL_TEXT).size(15.0));
+                ui.label(RichText::new(head).strong().size(16.0).color(COL_ACCENT_TEXT()));
+                bar(ui, cfg, "story", step as f64 / goals::STORY_STEPS as f64, String::new(), COL_ACCENT());
+                ui.label(RichText::new(bi(de, en).replace("{name}", &name)).color(COL_TEXT()).size(15.0));
                 ui.horizontal_wrapped(|ui| {
                     if let Some(t) = tab {
                         if ui.button(bi("👉 Zeig mir", "👉 Show me")).clicked() {
@@ -172,10 +174,10 @@ impl GoalsUi {
                     } else {
                         format!("💻 {} arbeitet mit{}", name(pid), ".".repeat(dots))
                     };
-                    ui.label(RichText::new(line).color(COL_TEXT));
+                    ui.label(RichText::new(line).color(COL_TEXT()));
                     let total = goals::FOCUS_MIN * 60.0;
                     let text = if left > 0.0 { format!("{} {}", bi("noch", "left:"), mins(left)) } else { bi("Geschafft – die Belohnung kommt gleich ✨", "Done – your reward is on its way ✨").into() };
-                    bar(ui, cfg, "focus", 1.0 - left / total, text, COL_OK);
+                    bar(ui, cfg, "focus", 1.0 - left / total, text, COL_OK());
                     if left > 0.0 && ui.button(bi("Abbrechen", "Cancel")).clicked() {
                         goals::cancel_focus(store);
                         self.changed = true;
@@ -186,7 +188,7 @@ impl GoalsUi {
                     ui.label(RichText::new(bi(
                         "25 Minuten konzentriert arbeiten – dein Tier arbeitet mit. Danach gibt’s 15🍪.",
                         "Work for 25 focused minutes – your pet works along. You get 15🍪 afterwards.",
-                    )).color(COL_MUTED));
+                    )).color(COL_MUTED()));
                     let home: Vec<&Pet> = pets.iter().filter(|p| p.active && !goals::is_away(p, now)).collect();
                     ui.horizontal(|ui| {
                         pet_combo(ui, "focus_pet", &home, &mut self.focus_pet);
@@ -208,12 +210,12 @@ impl GoalsUi {
                 ui.label(RichText::new(bi(
                     "Adoptiere ein Tier im Tab „Tiere“ – Erwachsene können auf Entdeckungsreise gehen.",
                     "Adopt a pet in the “Pets” tab – adults can go exploring.",
-                )).color(COL_MUTED));
+                )).color(COL_MUTED()));
                 return;
             }
             for p in adopted {
                 ui.push_id(("exp", p.id), |ui| {
-                    ui.label(RichText::new(&p.name).strong().color(COL_TEXT));
+                    ui.label(RichText::new(&p.name).strong().color(COL_TEXT()));
                     if let Some(until) = goals::away_until(p) {
                         let trip = goals::TRIPS[(p.habits["expedition_trip"].as_u64().unwrap_or(0) as usize).min(2)];
                         let total = trip.0 as f64 * 60.0;
@@ -236,7 +238,7 @@ impl GoalsUi {
                         });
                     } else {
                         let why = if p.stage(Speed::from_cfg(cfg)).0.is_adult() { bi("Arbeitet gerade.", "Working right now.") } else { bi("Noch zu jung – Expeditionen ab „Erwachsen“.", "Too young – expeditions start at “Adult”.") };
-                        ui.label(RichText::new(why).color(COL_MUTED).size(12.5));
+                        ui.label(RichText::new(why).color(COL_MUTED()).size(12.5));
                     }
                 });
             }
@@ -249,13 +251,13 @@ impl GoalsUi {
             title(ui, "💞 Freundschaften", "💞 Friendships");
             let active: Vec<&Pet> = pets.iter().filter(|p| p.active).collect();
             if active.len() < 2 {
-                ui.label(RichText::new(bi("Mit einem zweiten Tier kann eine Freundschaft entstehen.", "With a second pet, a friendship can grow.")).color(COL_MUTED));
+                ui.label(RichText::new(bi("Mit einem zweiten Tier kann eine Freundschaft entstehen.", "With a second pet, a friendship can grow.")).color(COL_MUTED()));
                 return;
             }
             for (i, a) in active.iter().enumerate() {
                 for b in &active[i + 1..] {
                     let h = goals::hearts(goals::affinity(store, a.id, b.id));
-                    ui.label(RichText::new(format!("{} & {}  {}{}", a.name, b.name, "❤".repeat(h), "🤍".repeat(5 - h))).color(COL_TEXT));
+                    ui.label(RichText::new(format!("{} & {}  {}{}", a.name, b.name, "❤".repeat(h), "🤍".repeat(5 - h))).color(COL_TEXT()));
                 }
             }
             ui.add_space(6.0);
@@ -281,7 +283,7 @@ impl GoalsUi {
                 Some((id, until)) => {
                     let n = pets.iter().find(|p| p.id == id).map_or("", |p| p.name.as_str());
                     let s = if is_en() { format!("🏡 {n} is visiting – {} left", mins(until - now)) } else { format!("🏡 {n} ist zu Besuch – noch {}", mins(until - now)) };
-                    ui.label(RichText::new(s).color(COL_OK));
+                    ui.label(RichText::new(s).color(COL_OK()));
                 }
                 None if !guests.is_empty() => {
                     ui.horizontal(|ui| {
@@ -306,7 +308,7 @@ impl GoalsUi {
             self.play_fx = None;
             return;
         }
-        ui.label(RichText::new(format!("{label} +{gain:.0}")).color(COL_ACCENT));
+        ui.label(RichText::new(format!("{label} +{gain:.0}")).color(COL_ACCENT_TEXT()));
         if !reduced(cfg) {
             let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("play_fx")));
             for k in 0..5 {
@@ -326,13 +328,13 @@ impl GoalsUi {
         let (mut ok, mut cancel) = (false, false);
         let resp = egui::Modal::new(egui::Id::new("visit_confirm")).show(ctx, |ui| {
             ui.set_width(340.0);
-            ui.heading(RichText::new(bi("Besuch einladen?", "Invite for a visit?")).color(COL_ACCENT));
+            ui.heading(RichText::new(bi("Besuch einladen?", "Invite for a visit?")).color(COL_ACCENT_TEXT()));
             let text = if is_en() {
                 format!("{} visits {} on your desktop for 10 minutes.", name(id), name(1))
             } else {
                 format!("{} besucht {} 10 Minuten lang auf deinem Desktop.", name(id), name(1))
             };
-            ui.label(RichText::new(text).color(COL_TEXT));
+            ui.label(RichText::new(text).color(COL_TEXT()));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ok = accent_button(ui, bi("✔ Einladen", "✔ Invite")).clicked();
@@ -354,18 +356,18 @@ impl GoalsUi {
             ui.label(RichText::new(bi(
                 "Jedes Fundstück in einer Saison-Welt öffnet ein neues Kapitel.",
                 "Every find in a season world opens a new chapter.",
-            )).color(COL_MUTED).size(12.5));
+            )).color(COL_MUTED()).size(12.5));
             for theme in stories::THEMES {
                 let pages = stories::story(theme, is_en());
                 let (_, item_de, item_en) = crate::windows::collectible::item_for(theme);
                 ui.horizontal_wrapped(|ui| {
                     let done = (1..=stories::CHAPTERS).all(|n| self.stats.get(&stories::key(theme, n)).map(String::as_str) == Some("2"));
-                    ui.add_sized([170.0, 22.0], egui::Label::new(RichText::new(format!("{} {}", if done { "✅" } else { "📖" }, pages[0])).strong().color(COL_TEXT)));
+                    ui.add_sized([170.0, 22.0], egui::Label::new(RichText::new(format!("{} {}", if done { "✅" } else { "📖" }, pages[0])).strong().color(COL_TEXT())));
                     for n in 1..=stories::CHAPTERS {
                         let state = self.stats.get(&stories::key(theme, n)).and_then(|v| v.parse::<u8>().ok()).unwrap_or(0);
                         match state {
                             0 => {
-                                ui.label(RichText::new("🔒").color(COL_MUTED)).on_hover_text(if is_en() { format!("Catch a {item_en} in this world") } else { format!("Fang ein {item_de} in dieser Welt") });
+                                ui.label(RichText::new("🔒").color(COL_MUTED())).on_hover_text(if is_en() { format!("This world's find: {item_en}") } else { format!("Fundstück dieser Welt: {item_de}") });
                             }
                             s => {
                                 let label = if s == 1 { format!("✉ {n} · {}", bi("neu", "new")) } else { format!("📄 {n}") };
@@ -379,8 +381,8 @@ impl GoalsUi {
                     }
                 });
                 if let Some((t, n)) = self.open_story.filter(|(t, _)| *t == theme) {
-                    egui::Frame::new().fill(COL_BG).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(10)).show(ui, |ui| {
-                        ui.label(RichText::new(stories::story(t, is_en())[n as usize]).italics().color(COL_TEXT).size(15.0));
+                    egui::Frame::new().fill(COL_BG()).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(10)).show(ui, |ui| {
+                        ui.label(RichText::new(stories::story(t, is_en())[n as usize]).italics().color(COL_TEXT()).size(15.0));
                     });
                 }
             }
@@ -399,14 +401,14 @@ fn achievements(ui: &mut egui::Ui, stats: &HashMap<String, String>) {
     section_card(ui, |ui| {
         let done = ACHIEVEMENTS.iter().filter(|a| status(a).2).count();
         let head = if is_en() { format!("🏆 Achievements · {done}/{}", ACHIEVEMENTS.len()) } else { format!("🏆 Erfolge · {done}/{}", ACHIEVEMENTS.len()) };
-        ui.label(RichText::new(head).strong().size(16.0).color(COL_ACCENT));
+        ui.label(RichText::new(head).strong().size(16.0).color(COL_ACCENT_TEXT()));
         egui::Grid::new("goal_achievements").num_columns(2).spacing([10.0, 4.0]).striped(true).show(ui, |ui| {
             for a in ACHIEVEMENTS {
                 let (cur, target, unlocked) = status(a);
                 let icon = if unlocked { a.icon } else { "🔒" };
-                ui.label(RichText::new(format!("{icon} {}", a.name())).strong().color(if unlocked { COL_ACCENT } else { COL_MUTED }));
+                ui.label(RichText::new(format!("{icon} {}", a.name())).strong().color(if unlocked { COL_ACCENT() } else { COL_MUTED() }));
                 let progress = if unlocked || target <= 1 { String::new() } else { format!("  ({cur}/{target})") };
-                ui.label(RichText::new(format!("{}{progress}", a.text())).color(if unlocked { COL_TEXT } else { COL_MUTED }).size(12.5));
+                ui.label(RichText::new(format!("{}{progress}", a.text())).color(if unlocked { COL_TEXT() } else { COL_MUTED() }).size(12.5));
                 ui.end_row();
             }
         });

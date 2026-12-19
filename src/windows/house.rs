@@ -284,11 +284,11 @@ pub fn parse_chat_intent(msg: &str) -> Option<bool> {
     let inside = has(&["rein", "hinein", "herein", "inside", "indoors", "drinnen", "reingehen"])
         || pair(&["ins"], &["haus", "warme"])
         || pair(&["in", "into"], &["house"]);
-    let outside = has(&["raus", "hinaus", "heraus", "outside", "outdoors", "draußen", "rausgehen"]) || (has(&["out"]) && go);
+    let outside = has(&["raus", "hinaus", "heraus", "outside", "outdoors", "draußen", "draussen", "rausgehen"]) || (has(&["out"]) && go);
     let house_word = has(&["haus", "house", "warme"]);
     match (inside, outside) {
         (true, false) if go || (house_word && words.len() <= 3) => Some(true),
-        (false, true) if go || words == ["raus"] || words == ["nach", "draußen"] => Some(false),
+        (false, true) if go || words == ["raus"] || words == ["nach", "draußen"] || words == ["nach", "draussen"] => Some(false),
         _ => None,
     }
 }

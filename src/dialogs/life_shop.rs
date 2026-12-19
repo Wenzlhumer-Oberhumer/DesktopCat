@@ -60,7 +60,7 @@ impl LifeUi {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("🐈").size(34.0));
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(bi("Frau Schnurr vom MiauMart", "Mrs Purr from MiauMart")).strong().color(COL_ACCENT()));
+                    ui.label(RichText::new(bi("Frau Schnurr vom MiauMart", "Mrs Purr from MiauMart")).strong().color(COL_ACCENT_TEXT()));
                     ui.label(RichText::new(format!("„{}“", bi(de, en))).italics().color(COL_TEXT()));
                 });
             });
@@ -77,7 +77,7 @@ impl LifeUi {
             .stroke(Stroke::new(1.5, COL_ACCENT()))
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
-                ui.label(RichText::new(bi("🏷 Heutige Angebote – 30 % günstiger", "🏷 Today’s offers – 30 % off")).strong().size(16.0).color(COL_ACCENT()));
+                ui.label(RichText::new(bi("🏷 Heutige Angebote – 30 % günstiger", "🏷 Today’s offers – 30 % off")).strong().size(16.0).color(COL_ACCENT_TEXT()));
                 for it in shop::CATALOG.iter().filter(|i| offers.contains(&i.id) && shop::available(i)) {
                     self.item_row(ui, cfg, it, true, &wish);
                 }
@@ -90,7 +90,7 @@ impl LifeUi {
                 continue;
             }
             section_card(ui, |ui| {
-                ui.label(RichText::new(kind_label(kind)).strong().size(16.0).color(COL_ACCENT()));
+                ui.label(RichText::new(kind_label(kind)).strong().size(16.0).color(COL_ACCENT_TEXT()));
                 for it in items {
                     self.item_row(ui, cfg, it, offers.contains(&it.id), &wish);
                 }
@@ -126,7 +126,7 @@ impl LifeUi {
     fn inventory(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
         let owners: Vec<String> = std::iter::once("shared".to_string()).chain(self.snap.pets.iter().map(|p| p.id.to_string())).collect();
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🧺 Vorrat & Besitz", "🧺 Stock & belongings")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("🧺 Vorrat & Besitz", "🧺 Stock & belongings")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             self.account_combo(ui, "sell_account", bi("Erlös geht an:", "Proceeds go to:"));
             ui.horizontal(|ui| {
                 ui.label(bi("Schenken an:", "Give to:"));
@@ -171,7 +171,7 @@ impl LifeUi {
     pub(super) fn tab_bank(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
         let ctx = ui.ctx().clone();
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("💰 Kontostände", "💰 Balances")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("💰 Kontostände", "💰 Balances")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             let bank = smooth(&ctx, cfg, "bank_bal", self.snap.bank as f32, 0.8);
             ui.label(RichText::new(format!("{}   {:.0}🍪", self.acc_label("bank"), bank)).size(18.0).strong().color(COL_TEXT()));
             for p in &self.snap.pets {
@@ -184,7 +184,7 @@ impl LifeUi {
         let Some(p) = self.selected() else { return };
         let cash = self.snap.cash.get(&p.id).copied().unwrap_or(0);
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🔁 Umbuchen", "🔁 Transfer")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("🔁 Umbuchen", "🔁 Transfer")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             ui.horizontal_wrapped(|ui| {
                 ui.radio_value(&mut self.xfer_to_bank, true, format!("{} → {}", p.name, bi("Bank", "bank")));
                 ui.radio_value(&mut self.xfer_to_bank, false, format!("{} → {}", bi("Bank", "Bank"), p.name));
@@ -200,7 +200,7 @@ impl LifeUi {
         });
 
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("💳 Kredit", "💳 Loan")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("💳 Kredit", "💳 Loan")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             let debt = career::debt(store, p.id);
             let line = if is_en() {
                 format!("{} owes {debt}🍪. Interest: {} % per day, at most 500🍪 in total.", p.name, career::LOAN_RATE_DAY * 100.0)
@@ -226,7 +226,7 @@ impl LifeUi {
         });
 
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🐷 Sparziel", "🐷 Savings goal")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("🐷 Sparziel", "🐷 Savings goal")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             let label = self.goal_label.get_or_insert_with(|| cfg.get_str("game.savings_goal_label", ""));
             let mut goal = cfg.get_i64("game.savings_goal", 0);
             ui.horizontal(|ui| {
@@ -254,7 +254,7 @@ impl LifeUi {
         });
 
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("📒 Kontoauszug", "📒 Statement")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("📒 Kontoauszug", "📒 Statement")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             if self.snap.ledger.is_empty() {
                 ui.label(RichText::new(bi("Noch keine Buchungen.", "No bookings yet.")).color(COL_MUTED()));
             }

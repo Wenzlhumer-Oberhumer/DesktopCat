@@ -241,7 +241,13 @@ pub fn play_together(store: &MemoryStore, a: i64, b: i64, day: NaiveDate) -> f64
     if a == b {
         return 0.0;
     }
-    let first = claim(store, &format!("playpair:{day}:{}:{}", a.min(b), a.max(b)));
+    let (lo, hi) = (a.min(b), a.max(b));
+    // One play per pair every 10 minutes: no spam-clicking quests or hearts full.
+    let slot = (chrono::Local::now().timestamp() / 600) as i64;
+    if !claim(store, &format!("playslot:{slot}:{lo}:{hi}")) {
+        return 0.0;
+    }
+    let first = claim(store, &format!("playpair:{day}:{lo}:{hi}"));
     let gain = if first { 8.0 } else { 2.0 };
     add_affinity(store, a, b, gain);
     let _ = crate::quests::record(store, "play");
@@ -311,7 +317,8 @@ pub fn check_achievements(store: &MemoryStore, cfg: &Config) -> Vec<String> {
         ("life_saver", saved >= 100),
         ("life_stock", stocks > 0),
         // ponytail: adopting an adult counts too; we don't track a pet's starting age.
-        ("life_adult", all.iter().any(|p| p.id != 1 && p.stage(speed).0.is_adult())),
+        // Must *grow* up: set by the sim on a stage change, not by adopting an adult.
+        ("life_adult", store.get_stat("life_grew_up").is_some()),
         ("life_experienced", all.iter().any(|p| p.stage(speed).0 == Stage::Experienced)),
         ("life_streak7", streak >= 7),
         ("life_stories", read >= crate::season_world::stories::THEMES.len()),
@@ -414,7 +421,9 @@ mod tests {
         let (store, cfg, _) = setup("achievements");
         let first = check_achievements(&store, &cfg);
         assert!(first.iter().any(|l| l.contains("🏠")), "{first:?}"); // adopted
-        assert!(first.iter().any(|l| l.contains("🎓"))); // adopted pet is adult
+        assert!(!first.iter().any(|l| l.contains("🎓")), "adopting an adult is not growing up");
+        store.set_stat("life_grew_up", "1"); // what the sim sets on a real stage change
+        assert!(check_achievements(&store, &cfg).iter().any(|l| l.contains("🎓")));
         assert!(check_achievements(&store, &cfg).is_empty());
         let fp = store.get_friendship_points();
         assert!(check_achievements(&store, &cfg).is_empty());
@@ -442,9 +451,9 @@ mod tests {
         assert!(a > 0.0 && a < 1.0, "{a}");
         let day = NaiveDate::from_ymd_opt(2026, 12, 19).unwrap();
         assert_eq!(play_together(&store, id, 1, day), 8.0);
-        assert_eq!(play_together(&store, 1, id, day), 2.0);
+        assert_eq!(play_together(&store, 1, id, day), 0.0, "spam within 10 min gives nothing");
         assert_eq!(play_together(&store, 1, 1, day), 0.0);
-        assert!((affinity(&store, id, 1) - (a + 10.0)).abs() < 0.01);
+        assert!((affinity(&store, id, 1) - (a + 8.0)).abs() < 0.01);
         assert_eq!(hearts(100.0), 5);
         // Visits end by themselves.
         invite(&store, id, t0);

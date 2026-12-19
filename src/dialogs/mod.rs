@@ -400,6 +400,13 @@ macro_rules! tokens {
 tokens!(COL_BG => bg, COL_PANEL => panel, COL_ACCENT => accent, COL_TEXT => text, COL_MUTED => muted,
     COL_OK => ok, COL_WARN => warn, COL_ERR => err, COL_BORDER => border);
 
+/// Accent used as *text* on panels: held to 4.5:1 (fills may use the 3:1 COL_ACCENT).
+#[allow(non_snake_case)]
+pub fn COL_ACCENT_TEXT() -> Color32 {
+    let p = crate::theme::palette();
+    c32(crate::theme::ensure_contrast(p.accent, p.panel, 4.5))
+}
+
 /// Ink for text on accent fills.
 #[allow(non_snake_case)]
 pub fn COL_ON_ACCENT() -> Color32 {
@@ -601,7 +608,7 @@ fn nav_item(ui: &mut egui::Ui, id: egui::Id, selected: bool, text: &str) -> bool
         let bar = egui::Rect::from_center_size(egui::pos2(rect.left() + 5.0, rect.center().y), Vec2::new(4.0, bar_h));
         painter.rect_filled(bar, CornerRadius::same(2), COL_ACCENT());
     }
-    let col = if selected { c32(crate::theme::ensure_contrast(p.accent, fill, 3.0)) } else { COL_TEXT() };
+    let col = if selected { c32(crate::theme::ensure_contrast(p.accent, fill, 4.5)) } else { COL_TEXT() };
     painter.text(
         egui::pos2(rect.left() + 16.0 + 3.0 * hov_t, rect.center().y),
         egui::Align2::LEFT_CENTER,
@@ -617,8 +624,12 @@ fn nav_item(ui: &mut egui::Ui, id: egui::Id, selected: bool, text: &str) -> bool
 fn draw_focus_ring(ctx: &egui::Context) {
     let Some(id) = ctx.memory(|m| m.focused()) else { return };
     let Some(r) = ctx.read_response(id) else { return };
+    // Clipped rect: a widget scrolled out of view must not get a ring over the header/sidebar.
+    if !r.interact_rect.is_positive() {
+        return;
+    }
     ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("focus_ring"))).rect_stroke(
-        r.rect.expand(2.0),
+        r.interact_rect.expand(2.0),
         CornerRadius::same(10),
         Stroke::new(2.0, COL_ACCENT()),
         egui::StrokeKind::Outside,
@@ -852,7 +863,7 @@ impl eframe::App for DialogHostApp {
                 .frame(egui::Frame::new().fill(bg_fill(COL_PANEL())).inner_margin(Margin::same(12)))
                 .show(ctx, |ui| {
                     ui.add_space(6.0);
-                    ui.label(RichText::new("🐾 Desktop Cat").color(COL_ACCENT()).strong().size(17.0));
+                    ui.label(RichText::new("🐾 Desktop Cat").color(COL_ACCENT_TEXT()).strong().size(17.0));
                     ui.add_space(12.0);
                     let ids: Vec<egui::Id> = pages.iter().map(|(p, _, _)| egui::Id::new(("hub_nav_item", *p as u8))).collect();
                     let focused = ctx.memory(|m| m.focused()).and_then(|f| ids.iter().position(|i| *i == f));
@@ -1047,7 +1058,7 @@ pub fn learning_toggles(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) ->
                 ui.label(RichText::new(bi(
                     "Freigabe entfernt. Was soll mit dem bereits Gelernten passieren?",
                     "Permission removed. What should happen to what was already learned?",
-                )).color(COL_ACCENT()).size(12.0));
+                )).color(COL_ACCENT_TEXT()).size(12.0));
                 ui.horizontal_wrapped(|ui| {
                     let keep = ui.small_button(bi("Behalten (wird nicht mehr benutzt)", "Keep (no longer used)")).clicked();
                     let erase = ui.small_button(bi("🗑 Löschen", "🗑 Delete")).clicked();

@@ -204,7 +204,7 @@ impl LifeUi {
         }
         self.refresh(&ctx, cfg, store);
 
-        ui.heading(RichText::new(bi("Kylies Welt", "Kylie’s world")).color(COL_ACCENT()));
+        ui.heading(RichText::new(bi("Kylies Welt", "Kylie’s world")).color(COL_ACCENT_TEXT()));
         ui.add_space(4.0);
         let mut rects = Vec::new();
         ui.horizontal_wrapped(|ui| {
@@ -346,7 +346,7 @@ impl LifeUi {
         let (mut confirm, mut cancel) = (false, false);
         let resp = egui::Modal::new(egui::Id::new("life_confirm")).show(ctx, |ui| {
             ui.set_width(360.0);
-            ui.heading(RichText::new(bi("Bitte bestätigen", "Please confirm")).color(COL_ACCENT()));
+            ui.heading(RichText::new(bi("Bitte bestätigen", "Please confirm")).color(COL_ACCENT_TEXT()));
             ui.add_space(6.0);
             ui.label(RichText::new(text).color(COL_TEXT()).size(15.0));
             ui.add_space(4.0);
@@ -428,7 +428,7 @@ impl LifeUi {
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
                 let q = if is_en() { format!("🎂 How old should {} be?", kylie.name) } else { format!("🎂 Wie alt soll {} sein?", kylie.name) };
-                ui.label(RichText::new(q).strong().size(18.0).color(COL_ACCENT()));
+                ui.label(RichText::new(q).strong().size(18.0).color(COL_ACCENT_TEXT()));
                 ui.label(RichText::new(bi(
                     "Neu: Tiere werden jetzt älter. Du darfst einmal aussuchen, wo sie startet – „Erwachsen“ lässt alles genau wie bisher.",
                     "New: pets grow up now. You may pick once where she starts – “Adult” keeps everything exactly as before.",
@@ -476,7 +476,7 @@ impl LifeUi {
                     self.name_row(ui, cfg, store, tx, p);
                     if kylie {
                         let level = crate::fun::level_for(store.get_friendship_points()).0;
-                        ui.label(RichText::new(format!("{} {level}", bi("Freundschaftsstufe", "Friendship level"))).color(COL_ACCENT()));
+                        ui.label(RichText::new(format!("{} {level}", bi("Freundschaftsstufe", "Friendship level"))).color(COL_ACCENT_TEXT()));
                     }
                     // Stage + progress to the next one.
                     let next = if stage == Stage::Experienced { String::new() } else { format!(" → {}", Stage::from_i(stage as i64 + 1).label()) };
@@ -618,7 +618,7 @@ impl LifeUi {
 
     fn adoption(&mut self, ui: &mut egui::Ui, store: &MemoryStore, speed: Speed) {
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🏠 Tierheim – ein neues Familienmitglied", "🏠 Adoption centre – a new family member")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("🏠 Tierheim – ein neues Familienmitglied", "🏠 Adoption centre – a new family member")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             if self.snap.pets.len() >= MAX_PETS {
                 ui.label(RichText::new(bi("Euer Zuhause ist voll – höchstens 6 Tiere.", "Your home is full – 6 pets at most.")).color(COL_MUTED()));
                 return;
@@ -673,7 +673,7 @@ impl LifeUi {
 
     fn tab_journal(&mut self, ui: &mut egui::Ui) {
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("📖 Was zuletzt passiert ist", "📖 What happened lately")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("📖 Was zuletzt passiert ist", "📖 What happened lately")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             if self.snap.events.is_empty() {
                 ui.label(RichText::new(bi("Noch ist alles ruhig. ✨", "All quiet so far. ✨")).color(COL_MUTED()));
             }
@@ -691,7 +691,7 @@ impl LifeUi {
 
     fn tab_options(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, tx: &Sender<DialogAction>) {
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🌱 Wachstum", "🌱 Growth")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("🌱 Wachstum", "🌱 Growth")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             let cur = Speed::from_cfg(cfg);
             ui.horizontal_wrapped(|ui| {
                 for s in Speed::ALL {
@@ -710,7 +710,7 @@ impl LifeUi {
             ui.label(RichText::new(line).color(COL_MUTED()).size(12.5));
         });
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🎚 Schwierigkeit", "🎚 Difficulty")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("🎚 Schwierigkeit", "🎚 Difficulty")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             let cur = cfg.get_str("game.difficulty", "balanced");
             ui.horizontal_wrapped(|ui| {
                 for (id, de, en) in [("cozy", "Gemütlich", "Cozy"), ("balanced", "Ausgewogen", "Balanced"), ("demanding", "Fordernd", "Demanding")] {
@@ -724,7 +724,7 @@ impl LifeUi {
             ui.label(RichText::new(bi("Beeinflusst Preise und Löhne.", "Affects prices and wages.")).color(COL_MUTED()).size(12.5));
         });
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🧩 Spielsysteme", "🧩 Game systems")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("🧩 Spielsysteme", "🧩 Game systems")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             for (key, def, de, en) in [
                 ("game.economy", true, "Wirtschaft (Einnahmen, Zinsen, Miete)", "Economy (income, interest, rent)"),
                 ("game.market", true, "Börse (nur Spielgeld)", "Market (play money only)"),
@@ -741,7 +741,7 @@ impl LifeUi {
             }
         });
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🙈 Alles ausblenden", "🙈 Hide everything")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("🙈 Alles ausblenden", "🙈 Hide everything")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             ui.label(RichText::new(bi(
                 "Blendet Kylie, Schnee und die Welt eine Weile aus – ihr Leben läuft währenddessen weiter.",
                 "Hides Kylie, snow and the world for a while – her life keeps going meanwhile.",
@@ -749,7 +749,7 @@ impl LifeUi {
             let until = game::hidden_until(cfg);
             if until > 0.0 {
                 let t = chrono::DateTime::from_timestamp(until as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
-                ui.label(RichText::new(format!("{} {t}", bi("Ausgeblendet bis", "Hidden until"))).color(COL_ACCENT()));
+                ui.label(RichText::new(format!("{} {t}", bi("Ausgeblendet bis", "Hidden until"))).color(COL_ACCENT_TEXT()));
             }
             ui.horizontal_wrapped(|ui| {
                 for m in [15u64, 30, 60, 120, 240] {

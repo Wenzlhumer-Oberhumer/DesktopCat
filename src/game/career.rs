@@ -80,6 +80,9 @@ pub fn shift_state(cfg: &Config, p: &Pet) -> Shift {
 
 pub fn start_shift(cfg: &Config, store: &MemoryStore, p: &mut Pet, id: &str) -> bool {
     let Some(j) = job(id) else { return false };
+    if crate::game::goals::is_away(p, now()) {
+        return false; // on an expedition
+    }
     // A shift that ran past midnight still owes its wage: pay it before it gets overwritten.
     settle(cfg, store, p);
     if shift_state(cfg, p) != Shift::Free || p.habits["shift"]["paid"].as_bool() == Some(false) {

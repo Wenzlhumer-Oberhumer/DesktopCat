@@ -36,7 +36,7 @@ impl LifeUi {
         let unpaid = shift["paid"].as_bool() == Some(false) && shift["until"].as_f64().is_some_and(|u| u <= now);
         let state = career::shift_state(cfg, &p);
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("⏱ Schicht", "⏱ Shift")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("⏱ Schicht", "⏱ Shift")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             match &state {
                 career::Shift::Working { job, left_secs } => {
                     let j = career::job(job);
@@ -69,7 +69,7 @@ impl LifeUi {
         });
 
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("💼 Jobs", "💼 Jobs")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("💼 Jobs", "💼 Jobs")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             let free = state == career::Shift::Free;
             egui::Grid::new("jobs").num_columns(5).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
                 for j in career::JOBS {
@@ -90,7 +90,7 @@ impl LifeUi {
         });
 
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🏡 Immobilien & Geschäfte", "🏡 Property & businesses")).strong().size(16.0).color(COL_ACCENT()));
+            ui.label(RichText::new(bi("🏡 Immobilien & Geschäfte", "🏡 Property & businesses")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             ui.label(RichText::new(bi("Bringen jeden Tag etwas ein – Geschäfte schwanken.", "Earn something every day – businesses vary.")).color(COL_MUTED()).size(12.5));
             let owner = p.id.to_string();
             egui::Grid::new("assets").num_columns(4).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {

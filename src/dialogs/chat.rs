@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, Color32, CornerRadius, Key, Layout, Margin, RichText, Stroke};
 
-use crate::dialogs::{accent_button, bi, DialogAction, COL_ACCENT, COL_MUTED, COL_PANEL, COL_TEXT};
+use crate::dialogs::{accent_button, bi, DialogAction, COL_ACCENT, COL_ACCENT_TEXT, COL_MUTED, COL_PANEL, COL_TEXT};
 use crate::memory_store::MemoryStore;
 
 const TYPE_CPS: f32 = 38.0; // same speed as the speech bubble
@@ -88,7 +88,7 @@ pub fn ui(
     }
 
     ui.horizontal(|ui| {
-        ui.heading(RichText::new(format!("💬 {pet_name}")).color(COL_ACCENT()).size(20.0));
+        ui.heading(RichText::new(format!("💬 {pet_name}")).color(COL_ACCENT_TEXT()).size(20.0));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let tab = if st.show_diary { bi("💬 Chat", "💬 Chat") } else { bi("📔 Tagebuch", "📔 Diary") };
             if ui.button(tab).clicked() {
@@ -182,7 +182,7 @@ fn diary_ui(ui: &mut egui::Ui, store: &MemoryStore, pet_name: &str) {
             )).color(COL_MUTED()));
         }
         for (date, text) in entries {
-            ui.label(RichText::new(format!("📅 {date}")).color(COL_ACCENT()).strong());
+            ui.label(RichText::new(format!("📅 {date}")).color(COL_ACCENT_TEXT()).strong());
             ui.label(RichText::new(text).color(COL_TEXT()));
             ui.add_space(10.0);
         }

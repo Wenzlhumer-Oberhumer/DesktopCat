@@ -24,14 +24,14 @@ impl LifeUi {
                     (bi("🏠  Reingehen", "🏠  Go inside"), bi("Gerade draußen unterwegs.", "Out and about right now."))
                 };
                 let btn = egui::Button::new(RichText::new(text).strong().size(17.0).color(Color32::from_rgb(24, 24, 30)))
-                    .fill(COL_ACCENT)
+                    .fill(COL_ACCENT())
                     .corner_radius(CornerRadius::same(14))
                     .min_size(Vec2::new(220.0, 42.0));
                 if ui.add(btn).clicked() {
                     let reply = house::go(cfg, !inside);
                     self.say(reply, true);
                 }
-                ui.label(RichText::new(hint).color(COL_MUTED));
+                ui.label(RichText::new(hint).color(COL_MUTED()));
             });
         });
 
@@ -41,7 +41,7 @@ impl LifeUi {
         if p.id != 1 {
             let kylie = self.pet_name(1);
             let line = if is_en() { format!("🏡 Only {kylie}’s home shows on the desktop – but {} loves a cozy den too!", p.name) } else { format!("🏡 Auf dem Desktop erscheint {kylie}s Zuhause – aber auch {} mag es kuschelig!", p.name) };
-            ui.label(RichText::new(line).color(COL_MUTED));
+            ui.label(RichText::new(line).color(COL_MUTED()));
             ui.add_space(4.0);
         }
 
@@ -49,7 +49,7 @@ impl LifeUi {
 
         let mut change: Option<Box<dyn FnOnce(&mut House)>> = None;
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🎨 Tapete", "🎨 Wallpaper")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("🎨 Tapete", "🎨 Wallpaper")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             ui.horizontal_wrapped(|ui| {
                 for (id, de, en) in WALLPAPERS {
                     if tab_pill(ui, h.wallpaper == id, bi(de, en)) && h.wallpaper != id {
@@ -58,7 +58,7 @@ impl LifeUi {
                 }
             });
             ui.add_space(6.0);
-            ui.label(RichText::new(bi("🪵 Boden", "🪵 Floor")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("🪵 Boden", "🪵 Floor")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             ui.horizontal_wrapped(|ui| {
                 for (id, de, en) in FLOORS {
                     if tab_pill(ui, h.floor == id, bi(de, en)) && h.floor != id {
@@ -74,21 +74,21 @@ impl LifeUi {
         });
 
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🛋 Möbel", "🛋 Furniture")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("🛋 Möbel", "🛋 Furniture")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             let owned = house::owned(cfg, store, p.id);
             if owned.is_empty() {
-                ui.label(RichText::new(bi("Noch keine Möbel – im Laden gibt es Kuschelbett, Pflanze & Co. 🪴", "No furniture yet – the shop has cozy beds, plants & more. 🪴")).color(COL_MUTED));
+                ui.label(RichText::new(bi("Noch keine Möbel – im Laden gibt es Kuschelbett, Pflanze & Co. 🪴", "No furniture yet – the shop has cozy beds, plants & more. 🪴")).color(COL_MUTED()));
                 if accent_button(ui, bi("🛒 Zum Laden", "🛒 To the shop")).clicked() {
                     self.tab = SHOP_TAB;
                 }
                 return;
             }
-            ui.label(RichText::new(bi("Aufgestellte Möbel kannst du auf dem Desktop frei verschieben.", "Placed furniture can be dragged freely on the desktop.")).color(COL_MUTED).size(12.5));
+            ui.label(RichText::new(bi("Aufgestellte Möbel kannst du auf dem Desktop frei verschieben.", "Placed furniture can be dragged freely on the desktop.")).color(COL_MUTED()).size(12.5));
             egui::Grid::new(("house_furniture", p.id)).num_columns(4).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
                 for (kind, n) in &owned {
                     let placed = h.placed(kind);
                     ui.label(house::label(kind));
-                    ui.label(RichText::new(format!("{placed}/{n} {}", bi("aufgestellt", "placed"))).color(COL_MUTED));
+                    ui.label(RichText::new(format!("{placed}/{n} {}", bi("aufgestellt", "placed"))).color(COL_MUTED()));
                     if ui.add_enabled(placed < *n, egui::Button::new(bi("➕ Aufstellen", "➕ Place"))).clicked() {
                         let k = kind.clone();
                         change = Some(Box::new(move |h: &mut House| h.furniture.push(Placed { kind: k, pos: None })));
@@ -183,7 +183,7 @@ impl LifeUi {
         let work = crate::gfx::layered_window::primary_monitor().work;
         for (i, f) in h.furniture.iter().enumerate() {
             let frac = f.pos.map_or(0.12 + i as f32 * 0.1, |(x, _)| (x - work.0) as f32 / work.2.max(1) as f32).clamp(0.03, 0.97);
-            painter.text(egui::pos2(rect.left() + frac * w, floor_y - 2.0), egui::Align2::CENTER_BOTTOM, icon(&f.kind), egui::FontId::proportional(26.0), COL_TEXT);
+            painter.text(egui::pos2(rect.left() + frac * w, floor_y - 2.0), egui::Align2::CENTER_BOTTOM, icon(&f.kind), egui::FontId::proportional(26.0), COL_TEXT());
         }
     }
 }

@@ -1,8 +1,8 @@
 use eframe::egui::{self, RichText};
 
 use crate::config::Config;
-use crate::dialogs::{
-    accent_button, bi, is_en, section_card, DialogAction, PreviewTexture, COL_ACCENT, COL_MUTED,
+use crate::dialogs::{COL_ACCENT_TEXT, 
+    accent_button, bi, is_en, section_card, DialogAction, PreviewTexture, COL_MUTED,
     COL_OK, COL_TEXT,
 };
 use crate::i18n;
@@ -53,7 +53,7 @@ pub fn ui(
     } else {
         format!("🐾 Willkommen — Schritt {} von 7", st.step + 1)
     };
-    ui.heading(RichText::new(step_hdr).color(COL_ACCENT()).size(19.0));
+    ui.heading(RichText::new(step_hdr).color(COL_ACCENT_TEXT()).size(19.0));
     ui.add_space(6.0);
 
     ui.horizontal(|ui| {
@@ -273,12 +273,12 @@ pub fn ui(
                     };
                     ui.label(RichText::new(msg).size(14.5).color(COL_TEXT()));
                     ui.add_space(10.0);
-                    ui.label(RichText::new(bi("Wie möchtest du spielen?", "How would you like to play?")).strong().color(COL_TEXT));
+                    ui.label(RichText::new(bi("Wie möchtest du spielen?", "How would you like to play?")).strong().color(COL_TEXT()));
                     for (id, de, en, hint_de, hint_en) in crate::game::goals::MODES {
                         ui.radio_value(&mut st.game_mode, id.to_string(), bi(de, en));
-                        ui.label(RichText::new(bi(hint_de, hint_en)).color(COL_MUTED).size(11.5));
+                        ui.label(RichText::new(bi(hint_de, hint_en)).color(COL_MUTED()).size(11.5));
                     }
-                    ui.label(RichText::new(bi("Später jederzeit unter Kylies Welt ▸ Ziele änderbar.", "You can change it anytime in Kylie’s world ▸ Goals.")).color(COL_MUTED).size(11.5));
+                    ui.label(RichText::new(bi("Später jederzeit unter Kylies Welt ▸ Ziele änderbar.", "You can change it anytime in Kylie’s world ▸ Goals.")).color(COL_MUTED()).size(11.5));
                     ui.add_space(10.0);
                     ui.checkbox(
                         &mut st.autostart,
