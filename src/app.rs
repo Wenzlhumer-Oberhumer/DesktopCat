@@ -48,6 +48,11 @@ use crate::windows::{
 static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+/// Points log_line at data_dir()/buddy.log (CLI helpers that skip run_app).
+pub fn init_log() {
+    let _ = LOG_PATH.set(data_dir().join("buddy.log"));
+}
+
 pub fn log_line(msg: &str) {
     let Some(p) = LOG_PATH.get() else {
         return;

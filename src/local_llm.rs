@@ -881,7 +881,24 @@ pub fn select_hf_gguf_file(tree_items: &[Value], quant: &str) -> Option<(String,
     None
 }
 
+/// Streams `url` to `dest`; a failed or cancelled download never leaves a `.part` behind.
 fn stream_to_file(
+    agent: &ureq::Agent,
+    url: &str,
+    dest: &Path,
+    stage: &str,
+    known_total: u64,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(DownloadProgress),
+) -> Result<(), String> {
+    let res = stream_to_file_inner(agent, url, dest, stage, known_total, cancel, on_progress);
+    if res.is_err() {
+        let _ = std::fs::remove_file(dest.with_extension("part"));
+    }
+    res
+}
+
+fn stream_to_file_inner(
     agent: &ureq::Agent,
     url: &str,
     dest: &Path,
@@ -957,7 +974,9 @@ pub fn download_model(
 ) -> Result<PathBuf, String> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
-        .timeout(Duration::from_secs(120))
+        // Per read, not overall: ureq's `.timeout()` covers the whole body, which killed
+        // multi-GB model downloads after 2 minutes.
+        .timeout_read(Duration::from_secs(60))
         .build();
 
     // 1. Download llama-server Vulkan zip if missing or too old
