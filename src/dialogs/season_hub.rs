@@ -393,8 +393,8 @@ fn particle_card(ui: &mut egui::Ui, cfg: &Config, theme: ActiveTheme, actions: &
         p.wind = wind * 200.0;
         ui.label(
             RichText::new(bi(
-                "💬 Tipp: Schreib Kylie einfach „mehr Schnee“, „langsamer“ oder „Schneesturm“.",
-                "💬 Tip: Just tell Kylie “more snow”, “slower” or “blizzard”.",
+                "💬 Tipp: Schreib Kylie einfach „mehr Schnee“, „Schnee langsamer“ oder „Schneesturm“.",
+                "💬 Tip: Just tell Kylie “more snow”, “slower snow” or “blizzard”.",
             ))
             .color(COL_MUTED)
             .size(12.0),
@@ -416,6 +416,17 @@ fn preview(ui: &mut egui::Ui, cfg: &Config, p: &SnowProfile, theme: ActiveTheme)
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 96.0), egui::Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 10.0, Color32::from_rgb(34, 38, 58));
+    // Phases advance by speed × dt, so dragging the speed slider never makes particles jump.
+    let dt = if still { 0.0 } else { ui.input(|i| i.stable_dt).min(0.1) };
+    let id = egui::Id::new("particle_preview_phase");
+    // ponytail: the preview bank runs 20× faster than real time so the plow cadence is visible.
+    let net = (p.growth - p.melt).max(0.0) / 60.0 * 20.0;
+    let (fall, bank) = ui.data_mut(|d| {
+        let ph = d.get_temp_mut_or_default::<(f32, f32)>(id);
+        ph.0 = (ph.0 + dt * p.speed / 100.0) % 10_000.0;
+        ph.1 = if net > 0.0 { (ph.1 + dt * net) % p.plow_at } else { 0.0 };
+        *ph
+    });
     let t = if still { 0.0 } else { ui.input(|i| i.time) as f32 };
     // Gentle easing when a preset jumps the amount; reduced motion shows the value directly.
     let density = if still {
@@ -427,8 +438,7 @@ fn preview(ui: &mut egui::Ui, cfg: &Config, p: &SnowProfile, theme: ActiveTheme)
     let count = (density / 100.0 * 26.0).round() as u32;
     let (w, h) = (rect.width(), rect.height());
     for i in 0..count {
-        let speed = (16.0 + 22.0 * hash(i, 1)) * p.speed / 100.0;
-        let y = (hash(i, 2) * (h + 12.0) + t * speed) % (h + 12.0) - 6.0;
+        let y = (hash(i, 2) * (h + 12.0) + fall * (16.0 + 22.0 * hash(i, 1))) % (h + 12.0) - 6.0;
         let drift = p.wind * 0.25 * (y / h) + 4.0 * (t * 0.9 + i as f32).sin();
         let x = (hash(i, 3) * w + drift).rem_euclid(w);
         let r = (1.4 + 1.8 * hash(i, 4)) * p.size / 100.0;
@@ -441,9 +451,7 @@ fn preview(ui: &mut egui::Ui, cfg: &Config, p: &SnowProfile, theme: ActiveTheme)
         };
         painter.circle_filled(rect.min + egui::vec2(x, y), r, col);
     }
-    // ponytail: the preview bank runs 20× faster than real time so the plow cadence is visible.
-    let net = (p.growth - p.melt).max(0.0) / 60.0 * 20.0;
-    let fill = if net > 0.0 { (t * net) % p.plow_at / 100.0 } else { 0.0 };
+    let fill = bank / 100.0;
     let bank = egui::Rect::from_min_max(egui::pos2(rect.min.x + 10.0, rect.max.y - 6.0 - 14.0 * fill), egui::pos2(rect.max.x - 10.0, rect.max.y - 6.0));
     painter.rect_filled(bank, 4.0, Color32::from_rgb(232, 240, 252));
     painter.line_segment(
@@ -453,7 +461,7 @@ fn preview(ui: &mut egui::Ui, cfg: &Config, p: &SnowProfile, theme: ActiveTheme)
     if count == 0 {
         painter.text(rect.center(), egui::Align2::CENTER_CENTER, bi("Gerade ruhig ☁", "All calm ☁"), egui::FontId::proportional(13.0), COL_MUTED);
     }
-    if !still {
+    if !still && ui.is_rect_visible(rect) {
         ui.ctx().request_repaint();
     }
 }

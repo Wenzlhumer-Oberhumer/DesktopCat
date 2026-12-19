@@ -542,7 +542,7 @@ impl SeasonWorldEngine {
             .filter_map(|&idx| monitors.get(idx).map(|m| m.full))
             .collect();
 
-        self.surfaces.seed_new = self.active_theme != ActiveTheme::Winter || self.snow.growth > 0.0;
+        self.surfaces.seed_new = self.snow.growth > 0.0;
         self.surfaces.maybe_scan(&ignore, &excluded_rects);
         if self.surfaces.track_positions() {
             self.overlay.force_render = true;

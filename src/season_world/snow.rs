@@ -219,14 +219,15 @@ pub fn parse_chat_intent(msg: &str) -> Option<ChatIntent> {
     }
     let has = |list: &[&str]| words.iter().any(|w| list.contains(w));
     // Opinions and questions: "ich mag Schnee", "was ist ein Schneesturm?"
-    if has(&["mag", "magst", "liebe", "hasse", "like", "love", "hate", "was", "what", "warum", "why", "ist", "is", "war"]) {
+    if has(&["mag", "magst", "liebe", "hasse", "like", "love", "hate", "was", "what", "warum", "why", "ist", "is", "war",
+        "nicht", "not", "don", "dont"]) {
         return None;
     }
     let off = has(&["aus", "stop", "stopp", "stoppen", "off", "weg", "kein", "keinen", "no", "aufhören"]);
-    if has(&["schneesturm", "blizzard", "snowstorm", "sturm", "storm"]) {
+    if has(&["schneesturm", "blizzard", "snowstorm"]) {
         return Some(ChatIntent::Preset(if off { "normal" } else { "blizzard" }));
     }
-    if has(&["tauwetter", "thaw", "tauen", "schmelzen", "melt"]) {
+    if has(&["tauwetter", "thaw"]) {
         return Some(ChatIntent::Preset("thaw"));
     }
     if !has(&["schnee", "snow", "schneien", "schneit", "flocken", "schneeflocken", "snowflakes", "flakes",
@@ -345,6 +346,10 @@ mod tests {
             "was ist ein Schneesturm?",
             "erzähl mir eine Geschichte über einen Schneesturm im Wald",
             "mehr Futter bitte",
+            "you melt my heart",
+            "ich habe Angst vor Sturm",
+            "bitte nicht mehr Schnee",
+            "don't make more snow",
             "",
         ] {
             assert_eq!(parse_chat_intent(msg), None, "{msg}");
