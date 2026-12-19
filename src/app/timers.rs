@@ -12,9 +12,11 @@ impl App {
             *last_care_t = Instant::now();
             // Life sim: runs while the pet, snow and world are hidden too.
             if !seasons_only {
-                let rep = crate::game::sim::tick(&store, &cfg, chrono::Local::now().timestamp() as f64);
-                if !rep.lines.is_empty() {
-                    reminders.push((Instant::now(), rep.lines.into_iter().take(4).collect::<Vec<_>>().join("\n")));
+                let now = chrono::Local::now().timestamp() as f64;
+                let mut lines = crate::game::sim::tick(&store, &cfg, now).lines;
+                lines.extend(crate::game::goals::tick(&store, &cfg, now));
+                if !lines.is_empty() {
+                    reminders.push((Instant::now(), lines.into_iter().take(4).collect::<Vec<_>>().join("\n")));
                 }
             }
             let stats = get_care_stats(&cfg);

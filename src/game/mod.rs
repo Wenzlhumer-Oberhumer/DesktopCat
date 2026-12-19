@@ -3,6 +3,7 @@
 //! switched off in config `game.*`; nothing here ever uses real money or the network.
 
 pub mod career;
+pub mod goals;
 pub mod market;
 pub mod money;
 pub mod shop;

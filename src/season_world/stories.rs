@@ -1,4 +1,5 @@
 use super::ActiveTheme;
+use crate::memory_store::MemoryStore;
 
 pub const THEMES: [ActiveTheme; 7] = [
     ActiveTheme::Winter, ActiveTheme::Spring, ActiveTheme::Summer,
@@ -94,6 +95,96 @@ pub fn story(theme: ActiveTheme, en: bool) -> [&'static str; 4] {
             "The needle stitches the first ray of sunlight to the edge of night.",
         ],
     }
+}
+
+pub const CHAPTERS: u8 = 3;
+
+pub fn theme_id(theme: ActiveTheme) -> &'static str {
+    use ActiveTheme::*;
+    match theme {
+        Winter => "winter",
+        Spring => "spring",
+        Summer => "summer",
+        Autumn => "autumn",
+        Halloween => "halloween",
+        NewYear => "new_year",
+        StarryNight => "starry_night",
+    }
+}
+
+/// Chapter state lives in `story:<theme>:<n>`: missing = locked, "1" = unlocked, "2" = read.
+pub fn key(theme: ActiveTheme, n: u8) -> String {
+    format!("story:{}:{n}", theme_id(theme))
+}
+
+pub fn state(store: &MemoryStore, theme: ActiveTheme, n: u8) -> u8 {
+    store.get_stat(&key(theme, n)).and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+pub fn unlocked(store: &MemoryStore, theme: ActiveTheme) -> u8 {
+    (1..=CHAPTERS).filter(|&n| state(store, theme, n) > 0).count() as u8
+}
+
+pub fn mark_read(store: &MemoryStore, theme: ActiveTheme, n: u8) {
+    if state(store, theme, n) == 1 {
+        store.set_stat(&key(theme, n), "2");
+    }
+}
+
+pub fn fully_read(store: &MemoryStore, theme: ActiveTheme) -> bool {
+    (1..=CHAPTERS).all(|n| state(store, theme, n) == 2)
+}
+
+/// Called on a catch: unlocks the next chapter and returns its number (None once all 3 are open).
+/// `collect:<id>` counts keep counting separately; the catch itself is already counted when this runs.
+pub fn unlock_next(store: &MemoryStore, theme: ActiveTheme) -> Option<u8> {
+    backfill(store, Some(theme));
+    let n = unlocked(store, theme) + 1;
+    if n > CHAPTERS {
+        return None;
+    }
+    store.set_stat(&key(theme, n), "1");
+    Some(n)
+}
+
+/// Once per save: chapters older versions showed (one per catch) become unlocked.
+/// `just_caught` excludes the catch that is being handled right now.
+pub fn backfill(store: &MemoryStore, just_caught: Option<ActiveTheme>) {
+    if store.get_stat("story_backfilled").is_some() {
+        return;
+    }
+    store.set_stat("story_backfilled", "1");
+    for theme in THEMES {
+        let id = crate::windows::collectible::item_for(theme).0;
+        let mut seen = store.get_stat(&format!("collect:{id}")).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+        if just_caught == Some(theme) {
+            seen -= 1;
+        }
+        for n in 1..=(seen.clamp(0, CHAPTERS as i64) as u8) {
+            if state(store, theme, n) == 0 {
+                store.set_stat(&key(theme, n), "1");
+            }
+        }
+    }
+}
+
+#[test]
+fn chapters_unlock_once_in_order_and_old_saves_keep_theirs() {
+    let store = crate::game::test_store("stories");
+    // An old save: two winter catches were shown before chapters had their own state.
+    store.set_stat("collect:snowball", "3"); // the 3rd catch is the one being handled now
+    assert_eq!(unlock_next(&store, ActiveTheme::Winter), Some(3));
+    assert_eq!(unlocked(&store, ActiveTheme::Winter), 3);
+    assert_eq!(unlock_next(&store, ActiveTheme::Winter), None);
+    assert_eq!(unlock_next(&store, ActiveTheme::Spring), Some(1));
+    assert_eq!(unlock_next(&store, ActiveTheme::Spring), Some(2));
+    assert!(!fully_read(&store, ActiveTheme::Winter));
+    for n in 1..=3 {
+        mark_read(&store, ActiveTheme::Winter, n);
+    }
+    mark_read(&store, ActiveTheme::Spring, 3); // locked chapters can't be "read"
+    assert!(fully_read(&store, ActiveTheme::Winter));
+    assert_eq!(state(&store, ActiveTheme::Spring, 3), 0);
 }
 
 #[test]

@@ -29,9 +29,9 @@ impl App {
                         let _ = crate::quests::record(&store, "collect");
                         msg.push_str(" · +3 🍪");
                     }
-                    if (1..=3).contains(&n) {
+                    if let Some(ch) = crate::season_world::stories::unlock_next(&store, theme) {
                         let story = crate::season_world::stories::story(theme, english);
-                        msg.push_str(&format!("\n{} {n}/3\n{}", story[0], story[n as usize]));
+                        msg.push_str(&format!("\n{} {ch}/3\n{}", story[0], story[ch as usize]));
                     }
                     play_sound("chime", Some(&cfg));
                     let (ax, ay) = if with_pet { pet.physics.head_anchor() } else { cursor_pos() };

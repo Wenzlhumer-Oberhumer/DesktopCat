@@ -19,6 +19,7 @@ pub struct OnboardingState {
     pub season_theme: String,
     pub consent_local_memory: bool,
     pub autostart: bool,
+    pub game_mode: String,
 }
 
 impl OnboardingState {
@@ -33,6 +34,7 @@ impl OnboardingState {
             season_theme: cfg.get_str("season_world.theme", "auto"),
             consent_local_memory: cfg.get_bool("learning.chat", false),
             autostart: cfg.get_bool("autostart", true),
+            game_mode: crate::game::goals::mode(cfg),
         }
     }
 }
@@ -271,6 +273,13 @@ pub fn ui(
                     };
                     ui.label(RichText::new(msg).size(14.5).color(COL_TEXT));
                     ui.add_space(10.0);
+                    ui.label(RichText::new(bi("Wie möchtest du spielen?", "How would you like to play?")).strong().color(COL_TEXT));
+                    for (id, de, en, hint_de, hint_en) in crate::game::goals::MODES {
+                        ui.radio_value(&mut st.game_mode, id.to_string(), bi(de, en));
+                        ui.label(RichText::new(bi(hint_de, hint_en)).color(COL_MUTED).size(11.5));
+                    }
+                    ui.label(RichText::new(bi("Später jederzeit unter Kylies Welt ▸ Ziele änderbar.", "You can change it anytime in Kylie’s world ▸ Goals.")).color(COL_MUTED).size(11.5));
+                    ui.add_space(10.0);
                     ui.checkbox(
                         &mut st.autostart,
                         bi("🚀 Beim Windows-Start automatisch öffnen", "🚀 Start automatically with Windows"),
@@ -303,6 +312,7 @@ pub fn ui(
                     cfg.set_bool("learning.play", st.consent_local_memory);
                     cfg.set_bool("first_run_done", true);
                     cfg.set_bool("autostart", st.autostart);
+                    crate::game::goals::set_mode(cfg, &st.game_mode);
                     crate::dialogs::settings::set_windows_autostart(st.autostart);
                     cfg.save();
                     actions.push(DialogAction::OnboardingFinished);

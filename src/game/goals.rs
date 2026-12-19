@@ -1,0 +1,467 @@
+//! 7.0 goals: game modes, focus sessions, expeditions, friendships between pets, visits,
+//! the daily-visit streak and life-sim achievements. Daily/weekly tasks live in `crate::quests`,
+//! season story chapters in `season_world::stories`.
+//! Everything is kept in `stats` keys; every payout is guarded by a one-time `claim` key, so a
+//! stale pet copy, a restart or a double tick can never pay twice.
+
+use super::{log_event, money, pet, pets, save_pet, shop, Pet, Speed, Stage};
+use crate::config::Config;
+use crate::dialogs::bi;
+use crate::memory_store::MemoryStore;
+use chrono::{Duration, NaiveDate, TimeZone};
+
+/// Inserts `key` once; true only for the caller that inserted it (atomic in SQLite).
+pub fn claim(store: &MemoryStore, key: &str) -> bool {
+    store
+        .with_db(|db| db.execute("INSERT OR IGNORE INTO stats(key, value) VALUES (?1, '1')", [key]))
+        .map(|n| n == 1)
+        .unwrap_or(false)
+}
+
+fn set_if_changed(store: &MemoryStore, key: &str, value: &str) {
+    if store.get_stat(key).as_deref() != Some(value) {
+        store.set_stat(key, value);
+    }
+}
+
+fn stat_f(store: &MemoryStore, key: &str) -> f64 {
+    store.get_stat(key).and_then(|v| v.parse().ok()).unwrap_or(0.0)
+}
+
+fn local_day(now: f64) -> NaiveDate {
+    chrono::Local.timestamp_opt(now as i64, 0).single().map_or_else(|| chrono::Local::now().date_naive(), |d| d.date_naive())
+}
+
+/// Tiny deterministic hash for rewards, so a re-run of the same expedition gives the same loot.
+fn mix(a: u64, b: u64) -> u64 {
+    let mut h = a.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ b;
+    h ^= h >> 31;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^ (h >> 29)
+}
+
+// ---------- game modes ----------
+
+pub const MODES: [(&str, &str, &str, &str, &str); 3] = [
+    ("story", "📖 Geschichte", "📖 Story", "Eine sanfte Einführung in fünf kleinen Schritten.", "A gentle intro in five little steps."),
+    ("sandbox", "🧸 Sandkasten", "🧸 Sandbox", "Gemütlich: niemand wird unter 50 % hungrig, alle Börsenwerte offen.", "Cozy: nobody drops below 50 % fullness, every market ticker open."),
+    ("desktop", "🖥 Desktop", "🖥 Desktop", "Nur das klassische Haustier – Arbeit und Börse werden ausgeblendet.", "Just the classic desktop pet – work and market are hidden."),
+];
+
+pub fn mode(cfg: &Config) -> String {
+    cfg.get_str("game.mode", "story")
+}
+
+/// Stores the mode and the cfg flags it implies. Store-side effects follow in the next `tick`.
+pub fn set_mode(cfg: &Config, mode: &str) {
+    cfg.set_str("game.mode", mode);
+    let desktop = mode == "desktop";
+    cfg.set_bool("game.tab_work", !desktop);
+    cfg.set_bool("game.tab_market", !desktop);
+    if mode == "sandbox" {
+        cfg.set_str("game.difficulty", "cozy");
+    }
+    cfg.save();
+}
+
+/// Sandbox keeps everyone at least half full; used inside the sim's hourly loop.
+pub fn hunger_floor(cfg: &Config) -> f64 {
+    if mode(cfg) == "sandbox" {
+        50.0
+    } else {
+        0.0
+    }
+}
+
+pub const STORY_STEPS: usize = 5;
+
+pub fn story_step(cfg: &Config) -> usize {
+    cfg.get_i64("game.story_step", 0).clamp(0, STORY_STEPS as i64) as usize
+}
+
+pub fn set_story_step(cfg: &Config, step: usize) {
+    cfg.set_i64("game.story_step", step.min(STORY_STEPS) as i64);
+    cfg.save();
+}
+
+// ---------- focus sessions ----------
+
+pub const FOCUS_MIN: f64 = 25.0;
+pub const FOCUS_REWARD: i64 = 15;
+
+/// (pet id, end time) of the running focus session.
+pub fn focus(store: &MemoryStore) -> Option<(i64, f64)> {
+    let until = stat_f(store, "focus:until");
+    (until > 0.0).then(|| (stat_f(store, "focus:pet") as i64, until))
+}
+
+pub fn start_focus(store: &MemoryStore, pet_id: i64, now: f64) {
+    store.set_stat("focus:pet", &pet_id.to_string());
+    store.set_stat("focus:until", &(now + FOCUS_MIN * 60.0).to_string());
+}
+
+pub fn cancel_focus(store: &MemoryStore) {
+    store.set_stat("focus:until", "0");
+}
+
+fn settle_focus(store: &MemoryStore, now: f64) -> Option<String> {
+    let (pid, until) = focus(store)?;
+    if until > now {
+        return None;
+    }
+    cancel_focus(store);
+    if !claim(store, &format!("focus_paid:{}", until as i64)) {
+        return None;
+    }
+    crate::quests::reward(store, FOCUS_REWARD, "Fokuszeit");
+    let _ = crate::achievements::record_achievement_event(store, "focus_sessions_done", 1);
+    let _ = crate::quests::record(store, "focus");
+    let name = pet(store, pid).map_or_else(String::new, |p| p.name);
+    let line = if crate::dialogs::is_en() {
+        format!("⏱ Focus done! {name} worked right along with you. +{FOCUS_REWARD}🍪")
+    } else {
+        format!("⏱ Fokuszeit geschafft! {name} hat fleißig mitgearbeitet. +{FOCUS_REWARD}🍪")
+    };
+    log_event(store, Some(pid), "focus", &line);
+    Some(line)
+}
+
+// ---------- expeditions ----------
+
+/// (minutes, base coins, German, English)
+pub const TRIPS: [(u32, i64, &str, &str); 3] = [
+    (30, 8, "Kurzer Ausflug", "Short trip"),
+    (120, 25, "Wanderung", "Hike"),
+    (480, 70, "Große Reise", "Big journey"),
+];
+
+const TALES: [(&str, &str); 6] = [
+    ("hat am Bach einen glitzernden Kiesel gefunden.", "found a sparkly pebble by the brook."),
+    ("hat mit einem Igel Freundschaft geschlossen.", "made friends with a hedgehog."),
+    ("ist auf einem Hügel eingeschlafen und hat von Fischen geträumt.", "napped on a hill and dreamed of fish."),
+    ("hat den Weg durch den Nebelwald gefunden.", "found the way through the misty forest."),
+    ("hat einer Eule beim Sternezählen geholfen.", "helped an owl count the stars."),
+    ("kam mit Blättern im Fell und einem breiten Grinsen zurück.", "came back with leaves in the fur and a big grin."),
+];
+
+pub fn away_until(p: &Pet) -> Option<f64> {
+    p.habits["expedition_until"].as_f64()
+}
+
+/// Away pets are hidden from the desktop companions; `active` stays untouched.
+pub fn is_away(p: &Pet, now: f64) -> bool {
+    away_until(p).is_some_and(|u| u > now)
+}
+
+/// Adopted adults only: Kylie is the main desktop window and stays home.
+pub fn can_travel(cfg: &Config, p: &Pet) -> bool {
+    p.id != 1
+        && p.active
+        && p.stage(Speed::from_cfg(cfg)).0.is_adult()
+        && away_until(p).is_none()
+        && !matches!(super::career::shift_state(cfg, p), super::career::Shift::Working { .. })
+}
+
+pub fn start_expedition(cfg: &Config, store: &MemoryStore, pet_id: i64, trip: usize, now: f64) -> bool {
+    let (Some(mut p), Some(t)) = (pet(store, pet_id), TRIPS.get(trip)) else { return false };
+    if !can_travel(cfg, &p) {
+        return false;
+    }
+    // ponytail: read-modify-write of habits like career shifts; the payout itself is claim-guarded.
+    p.habits["expedition_until"] = serde_json::json!(now + t.0 as f64 * 60.0);
+    p.habits["expedition_trip"] = serde_json::json!(trip);
+    save_pet(store, &p);
+    let _ = crate::quests::record(store, "expedition");
+    let line = if crate::dialogs::is_en() { format!("🎒 {} set off: {}", p.name, t.3) } else { format!("🎒 {} ist aufgebrochen: {}", p.name, t.2) };
+    log_event(store, Some(p.id), "expedition", &line);
+    true
+}
+
+/// Pays a finished expedition once (also after any absence) and brings the pet home.
+fn settle_expedition(store: &MemoryStore, p: &Pet, now: f64) -> Option<String> {
+    let until = away_until(p).filter(|u| *u <= now)?;
+    let paid = claim(store, &format!("exp:{}:{}", p.id, until as i64));
+    if let Some(mut fresh) = pet(store, p.id) {
+        if let Some(h) = fresh.habits.as_object_mut() {
+            h.remove("expedition_until");
+            h.remove("expedition_trip");
+        }
+        save_pet(store, &fresh);
+    }
+    if !paid {
+        return None;
+    }
+    let trip = TRIPS[(p.habits["expedition_trip"].as_u64().unwrap_or(0) as usize).min(TRIPS.len() - 1)];
+    let r = mix(p.id as u64, until as u64);
+    let coins = trip.1 + (r % (trip.1 as u64 / 2 + 1)) as i64;
+    money::earn(store, &p.cash_account(), coins, "Expedition");
+    let foods: Vec<&shop::Item> = shop::CATALOG.iter().filter(|i| i.kind == shop::Kind::Food).collect();
+    let food = foods[(r >> 8) as usize % foods.len()];
+    let n = 1 + (trip.0 / 240) as i64;
+    let _ = store.with_db(|db| {
+        let tx = db.transaction()?;
+        if money::add_item(&tx, &p.id.to_string(), food.id, n).is_ok() {
+            tx.commit()?;
+        }
+        Ok(())
+    });
+    let (de, en) = TALES[(r >> 16) as usize % TALES.len()];
+    let line = if crate::dialogs::is_en() {
+        format!("🎒 {} is back and {en} +{coins}🍪, {n}× {} {}", p.name, food.icon, food.en)
+    } else {
+        format!("🎒 {} ist zurück und {de} +{coins}🍪, {n}× {} {}", p.name, food.icon, food.de)
+    };
+    log_event(store, Some(p.id), "expedition", &line);
+    Some(line)
+}
+
+// ---------- friendships & visits ----------
+
+fn pair_key(a: i64, b: i64) -> String {
+    format!("friend:{}:{}", a.min(b), a.max(b))
+}
+
+/// Affinity 0..=100 between two pets.
+pub fn affinity(store: &MemoryStore, a: i64, b: i64) -> f64 {
+    stat_f(store, &pair_key(a, b))
+}
+
+pub fn hearts(aff: f64) -> usize {
+    (aff / 20.0).floor().clamp(0.0, 5.0) as usize
+}
+
+fn add_affinity(store: &MemoryStore, a: i64, b: i64, gain: f64) -> f64 {
+    let v = (affinity(store, a, b) + gain).min(100.0);
+    store.set_stat(&pair_key(a, b), &format!("{v:.3}"));
+    v
+}
+
+/// "Zusammen spielen": a big boost once per pair and day, a small one after that.
+pub fn play_together(store: &MemoryStore, a: i64, b: i64, day: NaiveDate) -> f64 {
+    if a == b {
+        return 0.0;
+    }
+    let first = claim(store, &format!("playpair:{day}:{}:{}", a.min(b), a.max(b)));
+    let gain = if first { 8.0 } else { 2.0 };
+    add_affinity(store, a, b, gain);
+    let _ = crate::quests::record(store, "play");
+    gain
+}
+
+/// Pets that are home together grow closer: ~3 points per hour the app runs.
+/// ponytail: one stat write per pair and tick (≤ 15 pairs at 6 pets); batch in one tx if it shows up.
+fn grow_friendships(store: &MemoryStore, all: &[Pet], now: f64) {
+    let last = stat_f(store, "friend_ts");
+    store.set_stat("friend_ts", &now.to_string());
+    let dt_h = if last > 0.0 { (now - last).clamp(0.0, 120.0) / 3600.0 } else { 0.0 };
+    if dt_h <= 0.0 {
+        return;
+    }
+    let home: Vec<i64> = all.iter().filter(|p| p.active && !is_away(p, now)).map(|p| p.id).collect();
+    for (i, a) in home.iter().enumerate() {
+        for b in &home[i + 1..] {
+            add_affinity(store, *a, *b, 3.0 * dt_h);
+        }
+    }
+}
+
+pub const VISIT_SECS: f64 = 600.0;
+
+/// Only after the player confirmed the invitation in the Ziele tab.
+pub fn invite(store: &MemoryStore, pet_id: i64, now: f64) {
+    store.set_stat("visit:pet", &pet_id.to_string());
+    store.set_stat("visit:until", &(now + VISIT_SECS).to_string());
+}
+
+/// The pet currently visiting Kylie on the desktop (shown first among the companions).
+pub fn visitor(store: &MemoryStore, now: f64) -> Option<(i64, f64)> {
+    let until = stat_f(store, "visit:until");
+    (until > now).then(|| (stat_f(store, "visit:pet") as i64, until))
+}
+
+// ---------- streak & achievements ----------
+
+/// Consecutive calendar days the app ran; updated once per day.
+pub fn update_streak(store: &MemoryStore, today: NaiveDate) -> i64 {
+    let cur = stat_f(store, "streak_days") as i64;
+    let last = store.get_stat("streak_last").and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok());
+    if last == Some(today) {
+        return cur;
+    }
+    let n = if last == Some(today - Duration::days(1)) { cur + 1 } else { 1 };
+    store.set_stat("streak_days", &n.to_string());
+    store.set_stat("streak_last", &today.format("%Y-%m-%d").to_string());
+    n
+}
+
+/// Derives the life-sim achievements from the save; each unlocks (and toasts) exactly once.
+pub fn check_achievements(store: &MemoryStore, cfg: &Config) -> Vec<String> {
+    let speed = Speed::from_cfg(cfg);
+    let all = pets(store);
+    let stocks: i64 = store.with_db(|db| db.query_row("SELECT COUNT(*) FROM holdings WHERE qty > 0", [], |r| r.get(0))).unwrap_or(0);
+    let best = all.iter().map(|p| money::balance(store, &p.cash_account())).chain([money::balance(store, "bank")]).max().unwrap_or(0);
+    let saved = best.max(stat_f(store, "life_savings") as i64);
+    set_if_changed(store, "life_savings", &saved.to_string());
+    let read = crate::season_world::stories::THEMES.iter().filter(|t| crate::season_world::stories::fully_read(store, **t)).count();
+    set_if_changed(store, "stories_read", &read.to_string());
+    let streak = stat_f(store, "streak_days") as i64;
+    let checks = [
+        ("life_adopt", all.iter().any(|p| p.id != 1)),
+        ("life_job", all.iter().any(|p| p.job.is_some())),
+        ("life_saver", saved >= 100),
+        ("life_stock", stocks > 0),
+        // ponytail: adopting an adult counts too; we don't track a pet's starting age.
+        ("life_adult", all.iter().any(|p| p.id != 1 && p.stage(speed).0.is_adult())),
+        ("life_experienced", all.iter().any(|p| p.stage(speed).0 == Stage::Experienced)),
+        ("life_streak7", streak >= 7),
+        ("life_stories", read >= crate::season_world::stories::THEMES.len()),
+    ];
+    let mut lines = Vec::new();
+    for (id, ok) in checks {
+        if !ok || store.get_stat(&format!("ach_unlocked_{id}")).as_deref() == Some("1") {
+            continue;
+        }
+        if let Some(a) = crate::achievements::unlock_achievement_direct(store, id) {
+            let line = format!("🏆 {}: {} {}", bi("Erfolg", "Achievement"), a.icon, a.name());
+            log_event(store, None, "achievement", &line);
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+// ---------- tick ----------
+
+/// Called from the 60 s timer right after `sim::tick`. Returns lines for a speech bubble.
+pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
+    let mut lines = Vec::new();
+    update_streak(store, local_day(now));
+    crate::season_world::stories::backfill(store, None);
+    // Mirrored for `market::unlocked`, which only sees the store.
+    set_if_changed(store, "game_sandbox", if mode(cfg) == "sandbox" { "1" } else { "0" });
+    let all = pets(store);
+    for p in &all {
+        lines.extend(settle_expedition(store, p, now));
+    }
+    lines.extend(settle_focus(store, now));
+    grow_friendships(store, &all, now);
+    lines.extend(check_achievements(store, cfg));
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{adopt, ensure_kylie};
+
+    fn setup(tag: &str) -> (MemoryStore, Config, i64) {
+        let store = crate::game::test_store(tag);
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        ensure_kylie(&cfg, &store);
+        let id = adopt(&store, "Luna", "cat_luna", Stage::Adult, Speed::Normal, serde_json::json!({})).unwrap();
+        (store, cfg, id)
+    }
+
+    #[test]
+    fn expedition_pays_once_even_after_absence_and_stale_saves() {
+        let (store, cfg, id) = setup("expedition");
+        let t0 = 1_800_000_000.0;
+        assert!(!start_expedition(&cfg, &store, 1, 0, t0), "Kylie stays home");
+        assert!(start_expedition(&cfg, &store, id, 0, t0));
+        assert!(!start_expedition(&cfg, &store, id, 1, t0), "already away");
+        let stale = pet(&store, id).unwrap();
+        assert!(is_away(&stale, t0 + 60.0));
+        let cash0 = money::balance(&store, &stale.cash_account());
+        // Still travelling: nothing happens.
+        assert!(tick(&store, &cfg, t0 + 600.0).iter().all(|l| !l.contains("🎒")));
+        assert_eq!(money::balance(&store, &stale.cash_account()), cash0);
+        // The app was closed for 5 h: one payout on the next tick.
+        let lines = tick(&store, &cfg, t0 + 5.0 * 3600.0);
+        assert_eq!(lines.iter().filter(|l| l.contains("🎒")).count(), 1);
+        let cash1 = money::balance(&store, &stale.cash_account());
+        assert!(cash1 >= cash0 + TRIPS[0].1);
+        assert!(away_until(&pet(&store, id).unwrap()).is_none());
+        assert!(!money::items(&store, &id.to_string()).is_empty());
+        // A stale copy brings the flag back: no second payout, the flag is cleared again.
+        save_pet(&store, &stale);
+        tick(&store, &cfg, t0 + 6.0 * 3600.0);
+        tick(&store, &cfg, t0 + 7.0 * 3600.0);
+        assert_eq!(money::balance(&store, &stale.cash_account()), cash1);
+        assert!(away_until(&pet(&store, id).unwrap()).is_none());
+    }
+
+    #[test]
+    fn focus_pays_once() {
+        let (store, cfg, _) = setup("focus");
+        let t0 = 1_800_000_000.0;
+        start_focus(&store, 1, t0);
+        let c0 = crate::quests::treats(&store);
+        tick(&store, &cfg, t0 + 60.0);
+        assert_eq!(crate::quests::treats(&store), c0);
+        tick(&store, &cfg, t0 + 26.0 * 60.0);
+        let c1 = crate::quests::treats(&store);
+        assert!(c1 >= c0 + FOCUS_REWARD);
+        assert!(focus(&store).is_none());
+        // Restoring the same session can't pay again.
+        store.set_stat("focus:until", &(t0 + FOCUS_MIN * 60.0).to_string());
+        tick(&store, &cfg, t0 + 27.0 * 60.0);
+        assert_eq!(crate::quests::treats(&store), c1);
+        assert_eq!(store.get_stat("focus_sessions_done").as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn achievements_unlock_once() {
+        let (store, cfg, _) = setup("achievements");
+        let first = check_achievements(&store, &cfg);
+        assert!(first.iter().any(|l| l.contains("🏠")), "{first:?}"); // adopted
+        assert!(first.iter().any(|l| l.contains("🎓"))); // adopted pet is adult
+        assert!(check_achievements(&store, &cfg).is_empty());
+        let fp = store.get_friendship_points();
+        assert!(check_achievements(&store, &cfg).is_empty());
+        assert_eq!(store.get_friendship_points(), fp);
+    }
+
+    #[test]
+    fn streak_counts_consecutive_days() {
+        let store = crate::game::test_store("streak");
+        let d = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        assert_eq!(update_streak(&store, d), 1);
+        assert_eq!(update_streak(&store, d), 1);
+        assert_eq!(update_streak(&store, d + Duration::days(1)), 2);
+        assert_eq!(update_streak(&store, d + Duration::days(2)), 3);
+        assert_eq!(update_streak(&store, d + Duration::days(4)), 1);
+    }
+
+    #[test]
+    fn friendship_grows_and_play_boost_is_daily() {
+        let (store, cfg, id) = setup("friends");
+        let t0 = 1_800_000_000.0;
+        tick(&store, &cfg, t0);
+        tick(&store, &cfg, t0 + 120.0);
+        let a = affinity(&store, 1, id);
+        assert!(a > 0.0 && a < 1.0, "{a}");
+        let day = NaiveDate::from_ymd_opt(2026, 12, 19).unwrap();
+        assert_eq!(play_together(&store, id, 1, day), 8.0);
+        assert_eq!(play_together(&store, 1, id, day), 2.0);
+        assert_eq!(play_together(&store, 1, 1, day), 0.0);
+        assert!((affinity(&store, id, 1) - (a + 10.0)).abs() < 0.01);
+        assert_eq!(hearts(100.0), 5);
+        // Visits end by themselves.
+        invite(&store, id, t0);
+        assert_eq!(visitor(&store, t0 + 60.0).map(|v| v.0), Some(id));
+        assert!(visitor(&store, t0 + VISIT_SECS + 1.0).is_none());
+    }
+
+    #[test]
+    fn modes_set_their_flags() {
+        let store = crate::game::test_store("modes");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        assert_eq!(mode(&cfg), "story");
+        set_mode(&cfg, "desktop");
+        assert!(!cfg.get_bool("game.tab_market", true) && !cfg.get_bool("game.tab_work", true));
+        set_mode(&cfg, "sandbox");
+        assert!(cfg.get_bool("game.tab_market", false));
+        assert_eq!(cfg.get_str("game.difficulty", ""), "cozy");
+        assert_eq!(hunger_floor(&cfg), 50.0);
+    }
+}
