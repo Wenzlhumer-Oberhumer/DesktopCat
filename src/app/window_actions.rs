@@ -50,7 +50,7 @@ impl App {
                     let (stats, text) = feed_pet(&cfg, Some(&store));
                     if let Some(stats) = stats {
                         bed.set_hunger(stats.hunger as f32);
-                        pet.physics.set_reaction(PetState::Success, 2.2);
+                        pet.physics.set_reaction(PetState::Eat, 2.2);
                         play_sound("chomp", Some(&cfg));
                     }
                     if !text.is_empty() {
@@ -59,7 +59,7 @@ impl App {
                     }
                 }
                 WindowAction::YarnKicked => {
-                    pet.physics.set_reaction(PetState::Success, 1.4);
+                    pet.physics.set_reaction(PetState::Play, 1.4);
                     play_sound("squeak", Some(&cfg));
                     let _ = store.increment_stat("yarn_catches", 1);
                     if cfg.get_bool("learning.play", false) {

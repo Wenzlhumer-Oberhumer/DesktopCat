@@ -504,3 +504,38 @@ pub fn draw_effects(c: &mut Canvas<'_>, pose: &Pose) {
         c.restore();
     }
 }
+
+/// Egg stage: a pastel egg with the species' spots that wobbles gently and cracks near hatching.
+/// `pct` is the progress through the egg stage (0..1); drawn in 160x160 base coordinates.
+pub fn draw_egg(c: &mut Canvas<'_>, t: f32, char_id: &str, pct: f32) {
+    let spot = hex(crate::sprites::main_color(char_id));
+    c.draw_ellipse_center(80.0, FLOOR - 1.0, 30.0, 6.0, Some(&Brush::Solid(rgba(60, 40, 30, 45))), None);
+    c.save();
+    // Soft rocking, plus a little shiver every 7 s (more eager the closer it is to hatching).
+    let ph = t % 7.0;
+    let shiver = if ph < 0.9 { (t * 21.0).sin() * (3.0 + 5.0 * pct) * (1.0 - ph / 0.9) } else { 0.0 };
+    c.translate(80.0, FLOOR - 2.0);
+    c.rotate_deg((t * 2.3).sin() * 3.0 + shiver);
+    let (w, h) = (31.0, 82.0);
+    let mut egg = CurvePath::from_point(0.0, 0.0);
+    egg.cubic_to(-w * 1.1, 0.0, -w, -h * 0.75, 0.0, -h);
+    egg.cubic_to(w, -h * 0.75, w * 1.1, 0.0, 0.0, 0.0);
+    egg.close();
+    let shell = Brush::Linear { x0: 0.0, y0: -h, x1: 0.0, y1: 0.0, stops: vec![(0.0, hex("#FFFBF2")), (1.0, hex("#FBE3D3"))] };
+    c.draw_path(&egg, Some(&shell), Some(pen(hex("#B89C86"), 2.0)));
+    let spot_col = Color::from_rgba(spot.red(), spot.green(), spot.blue(), 0.75).unwrap_or(spot);
+    for (x, y, rx, ry) in [(-12.0, -22.0, 7.0, 5.0), (11.0, -40.0, 6.0, 5.0), (-7.0, -60.0, 5.0, 4.0), (14.0, -15.0, 4.0, 3.0), (-16.0, -45.0, 4.0, 3.5)] {
+        c.draw_ellipse_center(x, y, rx, ry, Some(&Brush::Solid(spot_col)), None);
+    }
+    c.draw_ellipse_center(-10.0, -62.0, 4.0, 7.0, Some(&Brush::Solid(rgba(255, 255, 255, 170))), None);
+    if pct > 0.7 {
+        // Zigzag crack that grows over the last 30 % of the stage.
+        let n = (((pct - 0.7) / 0.3) * 6.0).ceil().clamp(1.0, 6.0) as usize;
+        let mut crack = CurvePath::from_point(-22.0, -44.0);
+        for i in 1..=n {
+            crack.line_to(-22.0 + i as f32 * 7.4, if i % 2 == 1 { -50.0 } else { -42.0 });
+        }
+        c.draw_path(&crack, None, Some(pen(hex("#8A6E5A"), 1.8)));
+    }
+    c.restore();
+}

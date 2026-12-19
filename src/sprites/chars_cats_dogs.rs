@@ -252,6 +252,11 @@ fn draw_mochi_head(c: &mut Canvas<'_>, pose: &mut Pose) {
             c.draw_line(0.0, 12.8, 0.0, 15.0, mp);
             c.draw_arc_qt(RectF::new(-5.5, 16.5, 11.0, 7.0), 0, 180 * 16, mp);
         }
+        "yawn" => {
+            let o = pose.mouth_open.max(0.3);
+            c.draw_ellipse_center(0.0, 18.5 + 2.0 * o, 4.5 + 2.5 * o, 4.0 + 5.0 * o, Some(&Brush::Solid(mouth())), Some(pen(outline(), 1.8)));
+            c.draw_ellipse_center(0.0, 21.0 + 5.0 * o, 3.0 + 1.5 * o, 1.8 + 1.4 * o, Some(&Brush::Solid(pink())), None);
+        }
         _ => {}
     }
 
@@ -657,6 +662,11 @@ fn draw_luna_head(c: &mut Canvas<'_>, pose: &mut Pose) {
             let mp = pen(out, 1.9);
             c.draw_line(0.0, 12.8, 0.0, 15.0, mp);
             c.draw_arc_qt(RectF::new(-5.5, 16.5, 11.0, 7.0), 0, 180 * 16, mp);
+        }
+        "yawn" => {
+            let o = pose.mouth_open.max(0.3);
+            c.draw_ellipse_center(0.0, 18.5 + 2.0 * o, 4.5 + 2.5 * o, 4.0 + 5.0 * o, Some(&Brush::Solid(mouth())), Some(pen(out, 1.8)));
+            c.draw_ellipse_center(0.0, 21.0 + 5.0 * o, 3.0 + 1.5 * o, 1.8 + 1.4 * o, Some(&Brush::Solid(pink())), None);
         }
         _ => {}
     }
