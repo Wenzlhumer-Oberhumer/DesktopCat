@@ -60,24 +60,24 @@ impl LifeUi {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("🐈").size(34.0));
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(bi("Frau Schnurr vom MiauMart", "Mrs Purr from MiauMart")).strong().color(COL_ACCENT));
-                    ui.label(RichText::new(format!("„{}“", bi(de, en))).italics().color(COL_TEXT));
+                    ui.label(RichText::new(bi("Frau Schnurr vom MiauMart", "Mrs Purr from MiauMart")).strong().color(COL_ACCENT()));
+                    ui.label(RichText::new(format!("„{}“", bi(de, en))).italics().color(COL_TEXT()));
                 });
             });
             ui.add_space(4.0);
             self.account_combo(ui, "shop_buyer", bi("Bezahlen mit:", "Pay with:"));
-            ui.label(RichText::new(bi("Alles Gekaufte kommt in die gemeinsame Vorratskammer.", "Everything bought goes to the shared pantry.")).color(COL_MUTED).size(12.5));
+            ui.label(RichText::new(bi("Alles Gekaufte kommt in die gemeinsame Vorratskammer.", "Everything bought goes to the shared pantry.")).color(COL_MUTED()).size(12.5));
         });
 
         let offers = shop::todays_offers();
         let wish = shop::wishlist(cfg);
         egui::Frame::new()
-            .fill(COL_PANEL)
+            .fill(COL_PANEL())
             .corner_radius(CornerRadius::same(12))
-            .stroke(Stroke::new(1.5, COL_ACCENT))
+            .stroke(Stroke::new(1.5, COL_ACCENT()))
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
-                ui.label(RichText::new(bi("🏷 Heutige Angebote – 30 % günstiger", "🏷 Today’s offers – 30 % off")).strong().size(16.0).color(COL_ACCENT));
+                ui.label(RichText::new(bi("🏷 Heutige Angebote – 30 % günstiger", "🏷 Today’s offers – 30 % off")).strong().size(16.0).color(COL_ACCENT()));
                 for it in shop::CATALOG.iter().filter(|i| offers.contains(&i.id) && shop::available(i)) {
                     self.item_row(ui, cfg, it, true, &wish);
                 }
@@ -90,7 +90,7 @@ impl LifeUi {
                 continue;
             }
             section_card(ui, |ui| {
-                ui.label(RichText::new(kind_label(kind)).strong().size(16.0).color(COL_ACCENT));
+                ui.label(RichText::new(kind_label(kind)).strong().size(16.0).color(COL_ACCENT()));
                 for it in items {
                     self.item_row(ui, cfg, it, offers.contains(&it.id), &wish);
                 }
@@ -103,15 +103,15 @@ impl LifeUi {
         ui.push_id(("item", it.id, offer), |ui| {
             ui.horizontal(|ui| {
                 let starred = wish.iter().any(|w| w == it.id);
-                let star = RichText::new(if starred { "★" } else { "☆" }).color(if starred { COL_ACCENT } else { COL_MUTED });
+                let star = RichText::new(if starred { "★" } else { "☆" }).color(if starred { COL_ACCENT() } else { COL_MUTED() });
                 if ui.add(egui::Button::new(star).frame(false)).on_hover_text(bi("Wunschliste", "Wishlist")).clicked() {
                     shop::toggle_wish(cfg, it.id);
                 }
-                ui.add_sized([210.0, 20.0], egui::Label::new(RichText::new(format!("{} {}", it.icon, it.name())).color(COL_TEXT)));
+                ui.add_sized([210.0, 20.0], egui::Label::new(RichText::new(format!("{} {}", it.icon, it.name())).color(COL_TEXT())));
                 let price = shop::price(cfg, it);
-                ui.label(RichText::new(format!("{price}🍪")).strong().color(if offer { COL_OK } else { COL_TEXT }));
+                ui.label(RichText::new(format!("{price}🍪")).strong().color(if offer { COL_OK() } else { COL_TEXT() }));
                 if offer {
-                    ui.label(RichText::new("−30 %").color(COL_OK).size(12.0));
+                    ui.label(RichText::new("−30 %").color(COL_OK()).size(12.0));
                 }
                 let q = self.qty.entry(it.id).or_insert(1);
                 ui.add(egui::DragValue::new(q).range(1..=20).suffix("×"));
@@ -126,7 +126,7 @@ impl LifeUi {
     fn inventory(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
         let owners: Vec<String> = std::iter::once("shared".to_string()).chain(self.snap.pets.iter().map(|p| p.id.to_string())).collect();
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🧺 Vorrat & Besitz", "🧺 Stock & belongings")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("🧺 Vorrat & Besitz", "🧺 Stock & belongings")).strong().size(16.0).color(COL_ACCENT()));
             self.account_combo(ui, "sell_account", bi("Erlös geht an:", "Proceeds go to:"));
             ui.horizontal(|ui| {
                 ui.label(bi("Schenken an:", "Give to:"));
@@ -146,7 +146,7 @@ impl LifeUi {
                 }
                 any = true;
                 ui.add_space(4.0);
-                ui.label(RichText::new(self.owner_label(owner)).strong().color(COL_TEXT));
+                ui.label(RichText::new(self.owner_label(owner)).strong().color(COL_TEXT()));
                 for (it, n) in goods {
                     ui.push_id((owner.as_str(), it.id), |ui| {
                         ui.horizontal(|ui| {
@@ -163,7 +163,7 @@ impl LifeUi {
                 }
             }
             if !any {
-                ui.label(RichText::new(bi("Noch leer – Frau Schnurr freut sich auf dich.", "Still empty – Mrs Purr is looking forward to you.")).color(COL_MUTED));
+                ui.label(RichText::new(bi("Noch leer – Frau Schnurr freut sich auf dich.", "Still empty – Mrs Purr is looking forward to you.")).color(COL_MUTED()));
             }
         });
     }
@@ -171,12 +171,12 @@ impl LifeUi {
     pub(super) fn tab_bank(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
         let ctx = ui.ctx().clone();
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("💰 Kontostände", "💰 Balances")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("💰 Kontostände", "💰 Balances")).strong().size(16.0).color(COL_ACCENT()));
             let bank = smooth(&ctx, cfg, "bank_bal", self.snap.bank as f32, 0.8);
-            ui.label(RichText::new(format!("{}   {:.0}🍪", self.acc_label("bank"), bank)).size(18.0).strong().color(COL_TEXT));
+            ui.label(RichText::new(format!("{}   {:.0}🍪", self.acc_label("bank"), bank)).size(18.0).strong().color(COL_TEXT()));
             for p in &self.snap.pets {
                 let v = smooth(&ctx, cfg, ("cash_bal", p.id), self.snap.cash.get(&p.id).copied().unwrap_or(0) as f32, 0.8);
-                ui.label(RichText::new(format!("👛 {}   {:.0}🍪", p.name, v)).color(COL_TEXT));
+                ui.label(RichText::new(format!("👛 {}   {:.0}🍪", p.name, v)).color(COL_TEXT()));
             }
         });
 
@@ -184,7 +184,7 @@ impl LifeUi {
         let Some(p) = self.selected() else { return };
         let cash = self.snap.cash.get(&p.id).copied().unwrap_or(0);
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🔁 Umbuchen", "🔁 Transfer")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("🔁 Umbuchen", "🔁 Transfer")).strong().size(16.0).color(COL_ACCENT()));
             ui.horizontal_wrapped(|ui| {
                 ui.radio_value(&mut self.xfer_to_bank, true, format!("{} → {}", p.name, bi("Bank", "bank")));
                 ui.radio_value(&mut self.xfer_to_bank, false, format!("{} → {}", bi("Bank", "Bank"), p.name));
@@ -200,14 +200,14 @@ impl LifeUi {
         });
 
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("💳 Kredit", "💳 Loan")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("💳 Kredit", "💳 Loan")).strong().size(16.0).color(COL_ACCENT()));
             let debt = career::debt(store, p.id);
             let line = if is_en() {
                 format!("{} owes {debt}🍪. Interest: {} % per day, at most 500🍪 in total.", p.name, career::LOAN_RATE_DAY * 100.0)
             } else {
                 format!("{} schuldet {debt}🍪. Zinsen: {} % pro Tag, höchstens 500🍪 insgesamt.", p.name, career::LOAN_RATE_DAY * 100.0)
             };
-            ui.label(RichText::new(line).color(if debt > 0 { COL_WARN } else { COL_TEXT }));
+            ui.label(RichText::new(line).color(if debt > 0 { COL_WARN() } else { COL_TEXT() }));
             let room = 500 - debt;
             ui.horizontal(|ui| {
                 ui.add_enabled(room >= 10, egui::DragValue::new(&mut self.loan_amt).range(10..=room.max(10)).suffix("🍪"));
@@ -226,7 +226,7 @@ impl LifeUi {
         });
 
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🐷 Sparziel", "🐷 Savings goal")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("🐷 Sparziel", "🐷 Savings goal")).strong().size(16.0).color(COL_ACCENT()));
             let label = self.goal_label.get_or_insert_with(|| cfg.get_str("game.savings_goal_label", ""));
             let mut goal = cfg.get_i64("game.savings_goal", 0);
             ui.horizontal(|ui| {
@@ -247,26 +247,26 @@ impl LifeUi {
                 let f = (self.snap.bank as f32 / goal as f32).min(1.0);
                 let v = smooth(&ctx, cfg, "goal", f, 0.8);
                 let done = if f >= 1.0 { bi(" – geschafft! 🎉", " – done! 🎉") } else { "" };
-                ui.add(egui::ProgressBar::new(v).fill(COL_OK).text(format!("{} / {goal}🍪{done}", self.snap.bank)));
+                ui.add(egui::ProgressBar::new(v).fill(COL_OK()).text(format!("{} / {goal}🍪{done}", self.snap.bank)));
             } else {
-                ui.label(RichText::new(bi("Setz dir ein Ziel – die Bank zählt mit.", "Set a goal – the bank counts along.")).color(COL_MUTED));
+                ui.label(RichText::new(bi("Setz dir ein Ziel – die Bank zählt mit.", "Set a goal – the bank counts along.")).color(COL_MUTED()));
             }
         });
 
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("📒 Kontoauszug", "📒 Statement")).strong().size(16.0).color(COL_ACCENT));
+            ui.label(RichText::new(bi("📒 Kontoauszug", "📒 Statement")).strong().size(16.0).color(COL_ACCENT()));
             if self.snap.ledger.is_empty() {
-                ui.label(RichText::new(bi("Noch keine Buchungen.", "No bookings yet.")).color(COL_MUTED));
+                ui.label(RichText::new(bi("Noch keine Buchungen.", "No bookings yet.")).color(COL_MUTED()));
             }
             let now = chrono::Local::now().timestamp() as f64;
             egui::Grid::new("ledger").num_columns(5).striped(true).spacing([12.0, 4.0]).show(ui, |ui| {
                 for (ts, acc, delta, bal, memo) in &self.snap.ledger {
-                    ui.label(RichText::new(rel_time(now - ts)).color(COL_MUTED).size(12.5));
+                    ui.label(RichText::new(rel_time(now - ts)).color(COL_MUTED()).size(12.5));
                     ui.label(self.acc_label(acc));
                     ui.label(memo);
-                    let (sign, col) = if *delta >= 0 { ("+", COL_OK) } else { ("−", COL_ERR) };
+                    let (sign, col) = if *delta >= 0 { ("+", COL_OK()) } else { ("−", COL_ERR()) };
                     ui.label(RichText::new(format!("{sign}{}🍪", delta.abs())).color(col).strong());
-                    ui.label(RichText::new(format!("{bal}🍪")).color(COL_MUTED));
+                    ui.label(RichText::new(format!("{bal}🍪")).color(COL_MUTED()));
                     ui.end_row();
                 }
             });

@@ -53,7 +53,7 @@ pub fn ui(
     } else {
         format!("🐾 Willkommen — Schritt {} von 7", st.step + 1)
     };
-    ui.heading(RichText::new(step_hdr).color(COL_ACCENT).size(19.0));
+    ui.heading(RichText::new(step_hdr).color(COL_ACCENT()).size(19.0));
     ui.add_space(6.0);
 
     ui.horizontal(|ui| {
@@ -70,14 +70,14 @@ pub fn ui(
                 ("Alles bereit!", "All set!"),
             ];
             let (de, en) = titles[st.step.min(6)];
-            ui.label(RichText::new(bi(de, en)).strong().size(16.0).color(COL_TEXT));
+            ui.label(RichText::new(bi(de, en)).strong().size(16.0).color(COL_TEXT()));
             ui.add_space(4.0);
             ui.label(
                 RichText::new(bi(
                     "Du kannst alles jederzeit im Einstellungs-Menü ändern.",
                     "You can change everything anytime in Settings.",
                 ))
-                .color(COL_MUTED),
+                .color(COL_MUTED()),
             );
         });
     });
@@ -91,7 +91,7 @@ pub fn ui(
             .max_height((card_h - 32.0).max(170.0))
             .show(ui, |ui| match st.step {
                 0 => {
-                    ui.label(RichText::new("Sprache / Language:").strong().color(COL_TEXT));
+                    ui.label(RichText::new("Sprache / Language:").strong().color(COL_TEXT()));
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         if ui
@@ -139,13 +139,13 @@ pub fn ui(
                 }
                 3 => {
                     let model = local_llm::selected_model(cfg);
-                    ui.label(RichText::new(bi("🧠 Das KI-Gehirn läuft komplett auf deinem PC", "🧠 The AI brain runs entirely on your PC")).strong().color(COL_TEXT));
+                    ui.label(RichText::new(bi("🧠 Das KI-Gehirn läuft komplett auf deinem PC", "🧠 The AI brain runs entirely on your PC")).strong().color(COL_TEXT()));
                     ui.label(RichText::new(if is_en() {
                         format!("No cloud, no account. For your PC we suggest {} – the performance test in Settings → AI Brain measures every model that fits and keeps the best.", model.label())
                     } else {
                         format!("Keine Cloud, kein Konto. Für deinen PC empfehlen wir {} – der Leistungstest unter Einstellungen → KI-Gehirn misst jedes passende Modell und behält das beste.", model.label())
-                    }).color(COL_MUTED).size(12.0));
-                    ui.label(RichText::new(local_llm::Hardware::detect().summary()).color(COL_MUTED).size(11.5));
+                    }).color(COL_MUTED()).size(12.0));
+                    ui.label(RichText::new(local_llm::Hardware::detect().summary()).color(COL_MUTED()).size(11.5));
                     ui.add_space(8.0);
                     ui.separator();
                     ui.add_space(6.0);
@@ -156,7 +156,7 @@ pub fn ui(
                             "🔒 May your companion remember chats and play?",
                         ))
                         .strong()
-                        .color(COL_TEXT),
+                        .color(COL_TEXT()),
                     );
                     ui.add_space(2.0);
                     ui.label(
@@ -164,7 +164,7 @@ pub fn ui(
                             "Alles wird 100 % lokal in einer SQLite-Datei auf deinem PC (%APPDATA%\\Mochi\\mochi.db) gespeichert – niemals in einer Cloud. Du kannst deine Einwilligung jederzeit unter Freundschaft oder Einstellungen ändern oder alles löschen.",
                             "Everything is stored 100% locally in a SQLite database on your PC (%APPDATA%\\Mochi\\mochi.db) — never uploaded to any cloud. You can change your consent or wipe all data anytime in Friendship or Settings.",
                         ))
-                        .color(COL_MUTED)
+                        .color(COL_MUTED())
                         .size(11.5),
                     );
                     ui.add_space(4.0);
@@ -190,7 +190,7 @@ pub fn ui(
                                 "✨ Deine Katze merkt sich Gespräche & Fakten über Neustarts hinweg.",
                                 "✨ Your companion will remember chats & facts across restarts.",
                             ))
-                            .color(COL_OK)
+                            .color(COL_OK())
                             .size(11.5),
                         );
                     }
@@ -271,7 +271,7 @@ pub fn ui(
                             st.user_name, st.pet_name
                         )
                     };
-                    ui.label(RichText::new(msg).size(14.5).color(COL_TEXT));
+                    ui.label(RichText::new(msg).size(14.5).color(COL_TEXT()));
                     ui.add_space(10.0);
                     ui.label(RichText::new(bi("Wie möchtest du spielen?", "How would you like to play?")).strong().color(COL_TEXT));
                     for (id, de, en, hint_de, hint_en) in crate::game::goals::MODES {

@@ -88,14 +88,14 @@ pub fn ui(
     }
 
     ui.horizontal(|ui| {
-        ui.heading(RichText::new(format!("💬 {pet_name}")).color(COL_ACCENT).size(20.0));
+        ui.heading(RichText::new(format!("💬 {pet_name}")).color(COL_ACCENT()).size(20.0));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let tab = if st.show_diary { bi("💬 Chat", "💬 Chat") } else { bi("📔 Tagebuch", "📔 Diary") };
             if ui.button(tab).clicked() {
                 st.show_diary = !st.show_diary;
             }
             let model = crate::local_llm::selected_model(cfg).label();
-            ui.label(RichText::new(format!("{model} · lokal")).color(COL_MUTED).size(12.0));
+            ui.label(RichText::new(format!("{model} · lokal")).color(COL_MUTED()).size(12.0));
         });
     });
     ui.add_space(6.0);
@@ -179,11 +179,11 @@ fn diary_ui(ui: &mut egui::Ui, store: &MemoryStore, pet_name: &str) {
             ui.label(RichText::new(bi(
                 &format!("{pet_name} schreibt nach eurem ersten Chat des Tages einen Eintrag ✍️"),
                 &format!("{pet_name} writes an entry after your first chat of the day ✍️"),
-            )).color(COL_MUTED));
+            )).color(COL_MUTED()));
         }
         for (date, text) in entries {
-            ui.label(RichText::new(format!("📅 {date}")).color(COL_ACCENT).strong());
-            ui.label(RichText::new(text).color(COL_TEXT));
+            ui.label(RichText::new(format!("📅 {date}")).color(COL_ACCENT()).strong());
+            ui.label(RichText::new(text).color(COL_TEXT()));
             ui.add_space(10.0);
         }
     });
@@ -191,9 +191,9 @@ fn diary_ui(ui: &mut egui::Ui, store: &MemoryStore, pet_name: &str) {
 
 fn bubble(ui: &mut egui::Ui, is_user: bool, text: &str, max_w: f32) {
     let (fill, fg, layout) = if is_user {
-        (COL_ACCENT, Color32::from_rgb(24, 24, 30), Layout::right_to_left(Align::TOP))
+        (COL_ACCENT(), Color32::from_rgb(24, 24, 30), Layout::right_to_left(Align::TOP))
     } else {
-        (COL_PANEL, COL_TEXT, Layout::left_to_right(Align::TOP))
+        (COL_PANEL(), COL_TEXT(), Layout::left_to_right(Align::TOP))
     };
     ui.with_layout(layout, |ui| {
         egui::Frame::new()

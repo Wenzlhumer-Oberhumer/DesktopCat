@@ -186,7 +186,7 @@ pub fn ui(
             "🌳 Charakterbaum, Garderobe & Erfolge",
             "🌳 Character Tree, Wardrobe & Achievements",
         ))
-        .color(COL_ACCENT)
+        .color(COL_ACCENT())
         .size(20.0),
     );
     ui.add_space(8.0);
@@ -208,9 +208,9 @@ pub fn ui(
                                 RichText::new(format!("{} {}", info.emoji, info.name))
                                     .strong()
                                     .size(16.0)
-                                    .color(COL_TEXT),
+                                    .color(COL_TEXT()),
                             );
-                            ui.label(RichText::new(info.species()).color(COL_MUTED));
+                            ui.label(RichText::new(info.species()).color(COL_MUTED()));
                             // Extra pets (#9): up to two companions next to the main pet.
                             let main = cfg.get_str("pet.character", "cat_mochi");
                             let mut list: Vec<String> = cfg
@@ -237,7 +237,7 @@ pub fn ui(
                                     cfg.save();
                                 }
                                 if !has && list.len() >= 2 {
-                                    ui.label(RichText::new(bi("Max. 2 Begleiter", "Max 2 companions")).color(COL_MUTED).size(11.0));
+                                    ui.label(RichText::new(bi("Max. 2 Begleiter", "Max 2 companions")).color(COL_MUTED()).size(11.0));
                                 }
                             }
                         });
@@ -249,7 +249,7 @@ pub fn ui(
                         ui.label(
                             RichText::new(bi("🏠 Möbel & Spielzeug", "🏠 Furniture & Toys"))
                                 .strong()
-                                .color(COL_TEXT),
+                                .color(COL_TEXT()),
                         );
                         ui.add_space(4.0);
                         ui.horizontal_wrapped(|ui| {
@@ -289,14 +289,14 @@ pub fn ui(
                                 allowed_total
                             )
                         };
-                        ui.label(RichText::new(hdr).strong().color(COL_TEXT));
+                        ui.label(RichText::new(hdr).strong().color(COL_TEXT()));
                         if cfg.get_bool("fun.weather_outfits", true) {
                             ui.label(
                                 RichText::new(bi(
                                     "🌦 Wetter- & Saison-Outfits werden zusätzlich automatisch kombiniert.",
                                     "🌦 Weather & seasonal outfits are also automatically combined.",
                                 ))
-                                .color(COL_MUTED)
+                                .color(COL_MUTED())
                                 .size(11.5),
                             );
                         }
@@ -306,7 +306,7 @@ pub fn ui(
                         ui.label(
                             RichText::new(bi("✨ 1-Klick Outfits:", "✨ 1-Click Outfits:"))
                                 .size(12.0)
-                                .color(COL_MUTED),
+                                .color(COL_MUTED()),
                         );
                         ui.add_space(2.0);
                         ui.horizontal_wrapped(|ui| {
@@ -393,7 +393,7 @@ pub fn ui(
                                         "Keine kompatiblen Accessoires in dieser Kategorie für diesen Gefährten.",
                                         "No compatible accessories in this category for this companion.",
                                     ))
-                                    .color(COL_MUTED)
+                                    .color(COL_MUTED())
                                     .size(11.5),
                                 );
                             }
@@ -414,7 +414,7 @@ pub fn ui(
                                 "🐾 All 17 Companions (8 Levels)",
                             ))
                             .strong()
-                            .color(COL_TEXT),
+                            .color(COL_TEXT()),
                         );
                         ui.add_space(6.0);
                         for ch in CHARACTERS {
@@ -445,7 +445,7 @@ pub fn ui(
                                             ch.emoji, ch.name
                                         )
                                     };
-                                    ui.label(RichText::new(locked_lbl).color(COL_MUTED));
+                                    ui.label(RichText::new(locked_lbl).color(COL_MUTED()));
                                 }
                             });
                         }
@@ -461,11 +461,11 @@ pub fn ui(
                         } else {
                             format!("🏆 Erfolge ({}/{})", done_count, ACHIEVEMENTS.len())
                         };
-                        ui.label(RichText::new(ach_hdr).strong().color(COL_TEXT));
+                        ui.label(RichText::new(ach_hdr).strong().color(COL_TEXT()));
                         ui.add_space(4.0);
                         for a in ACHIEVEMENTS {
                             let (cur, target, done) = get_achievement_status(store, a);
-                            let col = if done { COL_ACCENT } else { COL_MUTED };
+                            let col = if done { COL_ACCENT() } else { COL_MUTED() };
                             ui.label(
                                 RichText::new(format!(
                                     "{} {} — {} ({cur}/{target}, +{} FP)",
@@ -488,7 +488,7 @@ pub fn ui(
 fn editor_ui(ui: &mut egui::Ui, cfg: &Config, state: &mut CharacterTreeState, actions: &mut Vec<DialogAction>) {
     use crate::sprites::custom::{self, CustomChar};
     section_card(ui, |ui| {
-        ui.label(RichText::new(bi("🎨 Eigener Charakter", "🎨 Custom character")).strong().color(COL_TEXT));
+        ui.label(RichText::new(bi("🎨 Eigener Charakter", "🎨 Custom character")).strong().color(COL_TEXT()));
         let mut cc = custom::current();
         let before = cc.clone();
         ui.horizontal(|ui| {
