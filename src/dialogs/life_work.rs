@@ -14,9 +14,9 @@ fn trait_label(key: &str) -> &'static str {
 fn not_adult_note(ui: &mut egui::Ui, p: &Pet, stage: Stage, what_de: &str, what_en: &str) {
     section_card(ui, |ui| {
         let line = if is_en() {
-            format!("🧸 {} is still {} – {what_en} starts at “Adult”. Until then: play, nap, grow!", p.name, stage.label())
+            format!("🧸 {} ({}) is still too young – {what_en} starts at “Adult”. Until then: play, nap, grow!", p.name, stage.label())
         } else {
-            format!("🧸 {} ist noch {} – {what_de} geht ab „Erwachsen“. Bis dahin: spielen, schlafen, wachsen!", p.name, stage.label())
+            format!("🧸 {} ({}) ist noch zu jung – {what_de} geht ab „Erwachsen“. Bis dahin: spielen, schlafen, wachsen!", p.name, stage.label())
         };
         ui.label(RichText::new(line).color(COL_TEXT));
     });
@@ -74,7 +74,7 @@ impl LifeUi {
             egui::Grid::new("jobs").num_columns(5).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
                 for j in career::JOBS {
                     ui.label(format!("{} {}", j.icon, j.name()));
-                    ui.label(RichText::new(format!("{} Min.", j.minutes)).color(COL_MUTED));
+                    ui.label(RichText::new(format!("{} {}", j.minutes, bi("Min.", "min"))).color(COL_MUTED));
                     ui.label(RichText::new(format!("{}🍪", career::wage(cfg, &p, j))).strong());
                     ui.label(RichText::new(format!("{} {}", bi("Talent:", "Talent:"), trait_label(j.talent))).color(COL_MUTED).size(12.5));
                     if ui.add_enabled(free, egui::Button::new(bi("Starten", "Start"))).clicked() {

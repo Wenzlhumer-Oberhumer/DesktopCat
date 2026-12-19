@@ -173,11 +173,15 @@ impl LifeUi {
         let ctx = ui.ctx().clone();
         let n = TABS.len();
         // Ctrl+Shift+Tab first: a Ctrl pattern also matches Ctrl+Shift.
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Tab)) {
+        let key_switch = if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Tab)) {
             self.tab = (self.tab + n - 1) % n;
+            true
         } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Tab)) {
             self.tab = (self.tab + 1) % n;
-        }
+            true
+        } else {
+            false
+        };
         self.refresh(&ctx, store);
 
         ui.heading(RichText::new(bi("Kylies Welt", "Kylie’s world")).color(COL_ACCENT));
@@ -203,7 +207,7 @@ impl LifeUi {
         }
         ui.add_space(10.0);
         let t = smooth(&ctx, cfg, "life_tab_fade", self.tab as f32, 0.25);
-        ui.set_opacity(1.0 - (t - self.tab as f32).abs().min(1.0) * 0.85);
+        ui.multiply_opacity(1.0 - (t - self.tab as f32).abs().min(1.0) * 0.85);
 
         if let Some((text, ok, at)) = &self.toast {
             let age = at.elapsed().as_secs_f32();
@@ -227,6 +231,14 @@ impl LifeUi {
         });
 
         self.confirm_modal(&ctx, cfg, store);
+        if key_switch {
+            // egui's own Tab focus-walk also ran on Ctrl+Tab; drop that focus so ←/→ keep working.
+            ctx.memory_mut(|m| {
+                if let Some(id) = m.focused() {
+                    m.surrender_focus(id);
+                }
+            });
+        }
     }
 
     // ---------- confirmation ----------
@@ -334,6 +346,10 @@ impl LifeUi {
         let ids: Vec<i64> = self.snap.pets.iter().filter(|p| p.active).map(|p| p.id).collect();
         if ids.is_empty() {
             return;
+        }
+        // A retired pet can't stay the target of bank/work/market.
+        if !ids.contains(&self.sel) {
+            self.sel = ids[0];
         }
         let pos = ids.iter().position(|&i| i == self.sel).unwrap_or(0);
         if ui.memory(|m| m.focused().is_none()) {
@@ -706,7 +722,7 @@ impl LifeUi {
             }
             ui.horizontal_wrapped(|ui| {
                 for m in [15u64, 30, 60, 120, 240] {
-                    let label = if m < 60 { format!("{m} Min.") } else { format!("{} {}", m / 60, bi("Std.", "h")) };
+                    let label = if m < 60 { format!("{m} {}", bi("Min.", "min")) } else { format!("{} {}", m / 60, bi("Std.", "h")) };
                     if ui.button(label).clicked() {
                         let _ = tx.send(DialogAction::HideFor(m));
                         self.say(bi("🙈 Bis gleich!", "🙈 See you soon!"), true);
