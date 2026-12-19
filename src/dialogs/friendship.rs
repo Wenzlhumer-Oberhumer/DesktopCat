@@ -1,9 +1,9 @@
 use chrono::{DateTime, Local};
-use eframe::egui::{self, Color32, ProgressBar, RichText};
+use eframe::egui::{self, ProgressBar, RichText};
 
 use crate::config::Config;
 use crate::dialogs::{
-    bi, is_en, section_card, status_badge, COL_ACCENT, COL_MUTED, COL_OK, COL_TEXT, COL_WARN,
+    bi, is_en, section_card, COL_ACCENT, COL_MUTED, COL_OK, COL_TEXT,
 };
 use crate::fun::{get_level_name, level_for, LEVEL_THRESHOLDS};
 use crate::memory_store::MemoryStore;
@@ -112,100 +112,11 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 );
                 ui.add_space(4.0);
 
-                let mut consent = cfg.get_bool("privacy.consent_given", false);
-                let mut save_chats = cfg.get_bool("privacy.save_chats", true);
-                let mut remember = cfg.get_bool("privacy.remember", true);
-                let mut use_history = cfg.get_bool("privacy.use_history", true);
-
-                if consent {
-                    status_badge(
-                        ui,
-                        bi(
-                            "✅ Lokale Speicherung aktiv (100% auf deinem PC: %APPDATA%\\Mochi\\mochi.db)",
-                            "✅ Local storage active (100% on your PC: %APPDATA%\\Mochi\\mochi.db)",
-                        ),
-                        COL_OK,
-                        Color32::from_rgb(28, 56, 42),
-                    );
-                } else {
-                    status_badge(
-                        ui,
-                        bi(
-                            "🔒 Speicherung pausiert — explizite Einwilligung (Opt-In) erforderlich",
-                            "🔒 Storage paused — explicit opt-in consent required",
-                        ),
-                        COL_WARN,
-                        Color32::from_rgb(62, 50, 28),
-                    );
-                }
-                ui.add_space(6.0);
-
-                if ui
-                    .checkbox(
-                        &mut consent,
-                        bi(
-                            "✅ Einwilligung: Chats & Kontext lokal auf meinem PC speichern",
-                            "✅ Consent: Save chats & context locally on my PC",
-                        ),
-                    )
-                    .changed()
-                {
-                    cfg.set_bool("privacy.consent_given", consent);
-                    if consent {
-                        cfg.set_bool("privacy.save_chats", true);
-                        cfg.set_bool("privacy.remember", true);
-                        cfg.set_bool("privacy.use_history", true);
-                        save_chats = true;
-                        remember = true;
-                        use_history = true;
-                    }
-                    cfg.save();
-                }
-
-                ui.add_enabled_ui(consent, |ui| {
-                    ui.indent("privacy_sub_opts", |ui| {
-                        if ui
-                            .checkbox(
-                                &mut save_chats,
-                                bi(
-                                    "💬 Chat-Verlauf lokal speichern",
-                                    "💬 Save chat history locally",
-                                ),
-                            )
-                            .changed()
-                        {
-                            cfg.set_bool("privacy.save_chats", save_chats);
-                            cfg.save();
-                        }
-                        if ui
-                            .checkbox(
-                                &mut remember,
-                                bi(
-                                    "🧠 Fakten über mich automatisch merken",
-                                    "🧠 Automatically remember facts about me",
-                                ),
-                            )
-                            .changed()
-                        {
-                            cfg.set_bool("privacy.remember", remember);
-                            cfg.save();
-                        }
-                        if ui
-                            .checkbox(
-                                &mut use_history,
-                                bi(
-                                    "🔄 Gespeicherten Gesprächskontext beim Neustart laden",
-                                    "🔄 Restore saved chat context on restart",
-                                ),
-                            )
-                            .changed()
-                        {
-                            cfg.set_bool("privacy.use_history", use_history);
-                            cfg.save();
-                        }
-                    });
-                });
-
+                ui.label(RichText::new(bi(
+                    "Alles bleibt lokal auf deinem PC. Jede Quelle wird einzeln freigegeben.",
+                    "Everything stays on your PC. Each source is allowed separately.",
+                )).color(COL_MUTED).size(12.0));
+                crate::dialogs::learning_toggles(ui, cfg, store);
                 ui.add_space(6.0);
                 let export_msg_id = egui::Id::new("friendship_export_status");
                 ui.horizontal_wrapped(|ui| {
@@ -232,7 +143,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 }
             });
 
-            // Remembered Facts with individual Delete button
+            // Remembered facts, grouped by source: edit or delete each, or a whole source.
             let facts = store.facts();
             section_card(ui, |ui| {
                 let mem_hdr = if is_en() {
@@ -243,27 +154,59 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 ui.label(RichText::new(mem_hdr).strong().color(COL_TEXT));
                 ui.add_space(6.0);
                 if facts.is_empty() {
-                    ui.label(
-                        RichText::new(bi(
-                            "Noch keine gespeicherten Fakten. Aktiviere oben das lokale Gedächtnis und plaudere mit deinem Begleiter!",
-                            "No saved memories yet. Enable local memory above and chat with your companion!",
-                        ))
-                        .color(COL_MUTED),
-                    );
-                } else {
-                    for f in facts {
+                    ui.label(RichText::new(bi(
+                        "Noch nichts gespeichert. Gib oben eine Quelle frei und plaudere mit deinem Begleiter!",
+                        "Nothing saved yet. Allow a source above and chat with your companion!",
+                    )).color(COL_MUTED));
+                }
+                let edit_id = egui::Id::new("fact_edit");
+                for (key, de, en) in crate::context::SOURCES {
+                    let group: Vec<_> = facts.iter().filter(|f| {
+                        let k = if f.kind.starts_with("learning.") { f.kind.as_str() } else { "learning.chat" };
+                        k == key
+                    }).collect();
+                    if group.is_empty() {
+                        continue;
+                    }
+                    ui.horizontal(|ui| {
+                        let off = if cfg.get_bool(key, false) { "" } else { bi(" · pausiert", " · paused") };
+                        ui.label(RichText::new(format!("{}{off}", bi(de, en))).color(COL_ACCENT).size(12.5));
+                        if ui.small_button(bi("Alle löschen", "Delete all")).clicked() {
+                            let _ = store.erase_learning(Some(key));
+                        }
+                    });
+                    for f in group {
+                        let mut editing: Option<(i64, String)> = ui.ctx().data(|d| d.get_temp(edit_id));
                         ui.horizontal(|ui| {
-                            if ui
-                                .small_button("🗑")
-                                .on_hover_text(bi("Fakt löschen", "Delete fact"))
-                                .clicked()
-                            {
+                            if ui.small_button("🗑").on_hover_text(bi("Löschen", "Delete")).clicked() {
                                 store.delete_fact(f.id);
                             }
-                            ui.label(format!("• {}", f.text));
+                            match editing.as_mut().filter(|e| e.0 == f.id) {
+                                Some(e) => {
+                                    let r = ui.text_edit_singleline(&mut e.1);
+                                    let save = ui.small_button("✔").clicked()
+                                        || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                                    if save {
+                                        store.edit_fact(f.id, &e.1);
+                                        editing = None;
+                                    } else if ui.small_button("✖").clicked() {
+                                        editing = None;
+                                    }
+                                }
+                                None => {
+                                    if ui.small_button("✏").on_hover_text(bi("Bearbeiten", "Edit")).clicked() {
+                                        editing = Some((f.id, f.text.clone()));
+                                    }
+                                    ui.label(format!("• {}", f.text));
+                                }
+                            }
                         });
-                        ui.add_space(2.0);
+                        ui.ctx().data_mut(|d| match editing {
+                            Some(e) => d.insert_temp(edit_id, e),
+                            None => d.remove::<(i64, String)>(edit_id),
+                        });
                     }
+                    ui.add_space(4.0);
                 }
             });
 

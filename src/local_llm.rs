@@ -9,59 +9,149 @@ use std::time::{Duration, Instant};
 use crate::config::Config;
 use crate::paths::{models_dir, runtime_dir};
 
-pub const DEFAULT_HF_REPOS: &[&str] = &[
-    "unsloth/Qwen3.5-4B-GGUF",
-    "lmstudio-community/Qwen3.5-4B-GGUF",
-];
-pub const DEFAULT_QUANT: &str = "Q4_K_M";
-pub const HF_REPOS_9B: &[&str] = &[
-    "unsloth/Qwen3.5-9B-GGUF",
-    "lmstudio-community/Qwen3.5-9B-GGUF",
-];
+const GIB: u64 = 1 << 30;
+const IDLE_UNLOAD: Duration = Duration::from_secs(60);
+const DEFAULT_QUANT: &str = "Q4_K_M";
 
+/// Ordered by answer quality, weakest first: the benchmark keeps the best one that runs fluently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QwenSize {
-    B4,
-    B9,
+pub enum Model {
+    GemmaE2,
+    Qwen4,
+    GemmaE4,
+    Qwen9,
+    Gemma12,
+    Gemma26,
+    Gemma31,
 }
 
-impl QwenSize {
+/// Replies below this speed feel sluggish in a chat bubble.
+pub const FLUENT_TPS: f64 = 12.0;
+/// Room Windows, the app and the KV cache need next to the weights.
+const VRAM_OVERHEAD: f32 = 1.2;
+const RAM_RESERVE: f32 = 6.0;
+
+impl Model {
+    pub const ALL: [Self; 7] = [Self::GemmaE2, Self::Qwen4, Self::GemmaE4, Self::Qwen9, Self::Gemma12, Self::Gemma26, Self::Gemma31];
+
     pub fn label(self) -> &'static str {
         match self {
-            Self::B4 => "Qwen 3.5 4B",
-            Self::B9 => "Qwen 3.5 9B",
+            Self::GemmaE2 => "Gemma 4 E2B",
+            Self::Qwen4 => "Qwen 3.5 4B",
+            Self::GemmaE4 => "Gemma 4 E4B",
+            Self::Qwen9 => "Qwen 3.5 9B",
+            Self::Gemma12 => "Gemma 4 12B",
+            Self::Gemma26 => "Gemma 4 26B-A4B",
+            Self::Gemma31 => "Gemma 4 31B",
         }
     }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::GemmaE2 => "gemma-4-e2b",
+            Self::Qwen4 => "qwen3.5-4b",
+            Self::GemmaE4 => "gemma-4-e4b",
+            Self::Qwen9 => "qwen3.5-9b",
+            Self::Gemma12 => "gemma-4-12b",
+            Self::Gemma26 => "gemma-4-26b-a4b",
+            Self::Gemma31 => "gemma-4-31b",
+        }
+    }
+
+    /// Q4_K_M file size in GiB (huggingface tree, 2026-12).
+    pub fn download_gb(self) -> f32 {
+        match self {
+            Self::GemmaE2 => 2.89,
+            Self::Qwen4 => 2.55,
+            Self::GemmaE4 => 4.64,
+            Self::Qwen9 => 5.29,
+            Self::Gemma12 => 6.63,
+            Self::Gemma26 => 15.78,
+            Self::Gemma31 => 17.07,
+        }
+    }
+
     fn repos(self) -> &'static [&'static str] {
         match self {
-            Self::B4 => DEFAULT_HF_REPOS,
-            Self::B9 => HF_REPOS_9B,
+            Self::GemmaE2 => &["unsloth/gemma-4-E2B-it-GGUF"],
+            Self::Qwen4 => &["unsloth/Qwen3.5-4B-GGUF", "lmstudio-community/Qwen3.5-4B-GGUF"],
+            Self::GemmaE4 => &["unsloth/gemma-4-E4B-it-GGUF"],
+            Self::Qwen9 => &["unsloth/Qwen3.5-9B-GGUF", "lmstudio-community/Qwen3.5-9B-GGUF"],
+            Self::Gemma12 => &["unsloth/gemma-4-12b-it-GGUF"],
+            Self::Gemma26 => &["unsloth/gemma-4-26B-A4B-it-GGUF"],
+            Self::Gemma31 => &["unsloth/gemma-4-31B-it-GGUF"],
         }
     }
-    fn file_tag(self) -> &'static str {
-        match self {
-            Self::B4 => "4b",
-            Self::B9 => "9b",
-        }
+
+    fn matches(self, path: &Path) -> bool {
+        let n = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        // "gemma-4-e4b" must not match "gemma-4-e4b..." of another size: ids end before "-it"/"-q".
+        n.strip_prefix(self.id()).is_some_and(|rest| rest.starts_with('-'))
+            && n.ends_with(".gguf") && !n.contains("mmproj")
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.id() == id)
     }
 }
 
-const GIB: u64 = 1 << 30;
-/// ponytail: long enough for a back-and-forth chat without reloading the model each message.
-pub const IDLE_UNLOAD: Duration = Duration::from_secs(60);
+pub struct Hardware {
+    pub vram: u64,
+    pub ram: u64,
+    pub threads: usize,
+}
 
-/// 9B (Q4_K_M ≈ 5.7 GB) only when it fits fully in VRAM and leaves RAM headroom.
-/// ponytail: thresholds are the calibration knob if 9B turns out slow on some cards.
-pub fn pick_qwen_size(vram_bytes: u64, ram_bytes: u64) -> QwenSize {
-    if vram_bytes >= 8 * GIB && ram_bytes >= 16 * GIB {
-        QwenSize::B9
-    } else {
-        QwenSize::B4
+impl Hardware {
+    pub fn detect() -> &'static Self {
+        static PC: OnceLock<Hardware> = OnceLock::new();
+        PC.get_or_init(|| Self {
+            vram: max_gpu_vram_bytes(),
+            ram: total_ram_bytes(),
+            threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
+        })
+    }
+
+    fn gib(b: u64) -> f32 {
+        b as f32 / GIB as f32
+    }
+
+    /// Fits entirely on the GPU with room for the KV cache, and RAM leaves room for Windows.
+    fn fits_gpu(&self, m: Model) -> bool {
+        m.download_gb() + VRAM_OVERHEAD <= Self::gib(self.vram) && m.download_gb() + RAM_RESERVE <= Self::gib(self.ram)
+    }
+
+    /// Can load at all, split between VRAM and RAM. The benchmark decides whether it is fast enough.
+    pub fn can_load(&self, m: Model) -> bool {
+        m.download_gb() + VRAM_OVERHEAD <= Self::gib(self.vram) + (Self::gib(self.ram) - RAM_RESERVE).max(0.0)
+    }
+
+    /// Without a benchmark: the best model that fits fully on the GPU.
+    pub fn recommended(&self) -> Model {
+        Model::ALL.into_iter().rev().find(|&m| self.fits_gpu(m)).unwrap_or(Model::Qwen4)
+    }
+
+    pub fn candidates(&self) -> Vec<Model> {
+        Model::ALL.into_iter().filter(|&m| self.can_load(m)).collect()
+    }
+
+    pub fn summary(&self) -> String {
+        format!("CPU × {} · {:.1} GiB RAM · {:.1} GiB VRAM",
+            self.threads, Self::gib(self.ram), Self::gib(self.vram))
     }
 }
 
-pub fn recommended_qwen_size() -> QwenSize {
-    pick_qwen_size(max_gpu_vram_bytes(), total_ram_bytes())
+/// Manual choice (`ai.model` = id) wins; "auto" uses the benchmark winner, else the hardware guess.
+pub fn selected_model(cfg: &Config) -> Model {
+    let choice = cfg.get_str("ai.model", "auto");
+    Model::from_id(&choice)
+        .or_else(|| Model::from_id(&cfg.get_str("ai.bench_pick", "")))
+        .unwrap_or_else(|| Hardware::detect().recommended())
+}
+
+/// Best quality among fluent results, else the fastest one.
+pub fn pick_from_benchmark(results: &[(Model, f64)]) -> Option<Model> {
+    results.iter().filter(|r| r.1 >= FLUENT_TPS).map(|r| r.0).max_by_key(|m| *m as u8)
+        .or_else(|| results.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|r| r.0))
 }
 
 /// Largest dedicated VRAM of any display adapter (registry value is exact above 4 GB).
@@ -123,10 +213,6 @@ fn total_ram_bytes() -> u64 {
     0
 }
 
-fn gguf_is_size(p: &Path, size: QwenSize) -> bool {
-    let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
-    n.contains("qwen") && n.contains(&format!("-{}", size.file_tag()))
-}
 // llama.cpp publishes builds as pre-releases, so /releases/latest points at an old tag without
 // Windows zips: list recent releases and take the first one that has them.
 const LLAMA_CPP_RELEASE_API: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10";
@@ -181,62 +267,30 @@ pub fn find_llama_server_exe() -> Option<PathBuf> {
     None
 }
 
+fn find_model(cfg: &Config, model: Model) -> Option<PathBuf> {
+    let configured = PathBuf::from(cfg.get_str("ai.local_model_path", ""));
+    if model.matches(&configured) && configured.is_file() {
+        return Some(configured);
+    }
+    std::fs::read_dir(models_dir()).ok()?.flatten().map(|e| e.path())
+        .filter(|p| model.matches(p) && p.is_file()).min()
+}
+
 pub fn find_local_gguf(cfg: &Config) -> Option<PathBuf> {
-    let configured = cfg.get_str("ai.local_model_path", "");
-    if !configured.is_empty() {
-        let p = PathBuf::from(&configured);
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    let dir = models_dir();
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        let mut ggufs: Vec<PathBuf> = rd
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| {
-                p.is_file()
-                    && p.extension()
-                        .and_then(|e| e.to_str())
-                        .map(|e| e.eq_ignore_ascii_case("gguf"))
-                        .unwrap_or(false)
-            })
-            .collect();
-        ggufs.sort();
-        // Prefer the larger 9B if present, then Qwen3.5-4B Q4_K_M
-        if let Some(best) = ggufs.iter().find(|p| gguf_is_size(p, QwenSize::B9)) {
-            return Some(best.clone());
-        }
-        if let Some(best) = ggufs.iter().find(|p| {
-            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
-            name.contains("qwen") && name.contains("q4_k_m")
-        }) {
-            return Some(best.clone());
-        }
-        if let Some(first) = ggufs.into_iter().next() {
-            return Some(first);
-        }
-    }
-    None
+    find_model(cfg, selected_model(cfg))
 }
 
 pub fn is_local_ready(cfg: &Config) -> bool {
     find_llama_server_exe().is_some() && find_local_gguf(cfg).is_some()
 }
 
-pub fn delete_local_model_files(cfg: &Config) {
-    global_qwen_manager().stop();
-    let dir = models_dir();
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.is_file() {
-                let _ = std::fs::remove_file(p);
-            }
-        }
-    }
-    cfg.set_str("ai.local_model_path", "");
-    cfg.save();
+fn local_client(timeout_s: f64) -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .try_proxy_from_env(false)
+        .redirects(0)
+        .timeout_connect(Duration::from_secs(2))
+        .timeout(Duration::from_secs_f64(timeout_s.clamp(1.0, 180.0)))
+        .build()
 }
 
 // -- Win32 Job Object to guarantee llama-server dies if DesktopCat exits/crashes --
@@ -410,10 +464,7 @@ impl LocalQwenManager {
         };
 
         let health_url = format!("http://127.0.0.1:{port}/health");
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_millis(500))
-            .timeout(Duration::from_secs(2))
-            .build();
+        let agent = local_client(2.0);
         let deadline = Instant::now() + Duration::from_secs(45);
         while Instant::now() < deadline {
             if let Ok(Some(exit)) = child.try_wait() {
@@ -441,7 +492,7 @@ impl LocalQwenManager {
 
     /// Warm-up (#20): start the server when the chat window opens so the first reply is fast.
     pub fn prewarm(&'static self, cfg: &Config) {
-        if !is_local_ready(cfg) {
+        if !cfg.get_bool("ai.enabled", true) || !is_local_ready(cfg) {
             return;
         }
         let cfg = cfg.clone();
@@ -451,13 +502,20 @@ impl LocalQwenManager {
     }
 
     fn ensure_started(&self, cfg: &Config) -> Result<u16, String> {
+        self.start_model(cfg, selected_model(cfg))
+    }
+
+    fn start_model(&self, cfg: &Config, want: Model) -> Result<u16, String> {
+        let _start_guard = self.start_lock.lock().unwrap();
+        if !cfg.get_bool("ai.enabled", true) {
+            return Err("AI disabled".into());
+        }
         let exe = find_llama_server_exe().ok_or_else(|| "llama-server.exe fehlt".to_string())?;
-        let model = find_local_gguf(cfg).ok_or_else(|| "Qwen3.5-4B GGUF fehlt".to_string())?;
+        let model = find_model(cfg, want).ok_or_else(|| format!("{} GGUF missing", want.label()))?;
         let port = cfg.get_i64("ai.local_port", 18432).clamp(1024, 65535) as u16;
         let ngl = cfg.get_i64("ai.local_gpu_layers", 99);
         let ctx_size = cfg.get_i64("ai.local_ctx_size", 2048);
 
-        let _start_guard = self.start_lock.lock().unwrap();
         let old_srv = {
             let mut guard = self.state.lock().unwrap();
             if let Some(ref mut srv) = *guard {
@@ -482,6 +540,12 @@ impl LocalQwenManager {
             }
             Err(e) => return Err(e),
         };
+        if !cfg.get_bool("ai.enabled", true) || find_model(cfg, want).as_ref() != Some(&srv.model_path) {
+            let mut srv = srv;
+            let _ = srv.child.kill();
+            let _ = srv.child.wait();
+            return Err("Model selection changed".into());
+        }
         let p = srv.port;
         let mut guard = self.state.lock().unwrap();
         *guard = Some(srv);
@@ -510,12 +574,9 @@ impl LocalQwenManager {
     ) -> Result<String, String> {
         let port = self.ensure_started(cfg)?;
         let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(3))
-            .timeout(Duration::from_secs_f64(timeout_s.max(10.0)))
-            .build();
+        let agent = local_client(timeout_s);
         let payload = json!({
-            "model": "qwen3.5-4b",
+            "model": selected_model(cfg).id(),
             "messages": messages,
             "temperature": 0.7,
             "top_p": 0.9,
@@ -528,10 +589,10 @@ impl LocalQwenManager {
             let resp = agent
                 .post(&url)
                 .send_json(payload)
-                .map_err(|e| format!("Local Qwen request failed: {e}"))?;
+                .map_err(|e| format!("Local AI request failed: {e}"))?;
             let mut full = String::new();
             for line in std::io::BufReader::new(resp.into_reader()).lines() {
-                let line = line.map_err(|e| format!("Local Qwen stream failed: {e}"))?;
+                let line = line.map_err(|e| format!("Local AI stream failed: {e}"))?;
                 let Some(data) = line.strip_prefix("data:") else { continue };
                 let data = data.trim();
                 if data == "[DONE]" {
@@ -553,9 +614,9 @@ impl LocalQwenManager {
         let resp: Value = agent
             .post(&url)
             .send_json(payload)
-            .map_err(|e| format!("Local Qwen request failed: {e}"))?
+            .map_err(|e| format!("Local AI request failed: {e}"))?
             .into_json()
-            .map_err(|e| format!("Local Qwen JSON failed: {e}"))?;
+            .map_err(|e| format!("Local AI JSON failed: {e}"))?;
 
         if let Some(mut guard) = self.state.lock().ok() {
             if let Some(ref mut srv) = *guard {
@@ -581,69 +642,82 @@ pub fn global_qwen_manager() -> &'static LocalQwenManager {
     GLOBAL_QWEN.get_or_init(LocalQwenManager::new)
 }
 
-// -- Ollama client --
-
-pub fn ollama_available(cfg: &Config) -> bool {
-    let base = cfg.get_str("ai.ollama_url", "http://127.0.0.1:11434");
-    let model = cfg.get_str("ai.ollama_model", "qwen3.5:4b");
-    let url = format!("{}/api/tags", base.trim_end_matches('/'));
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(1))
-        .timeout(Duration::from_secs(2))
-        .build();
-    let Ok(resp) = agent.get(&url).call() else {
-        return false;
-    };
-    let Ok(json) = resp.into_json::<Value>() else {
-        return false;
-    };
-    let prefix = model.split(':').next().unwrap_or("qwen3.5").to_lowercase();
-    json.get("models")
-        .and_then(|m| m.as_array())
-        .map(|arr| {
-            arr.iter().any(|item| {
-                item.get("name")
-                    .and_then(|n| n.as_str())
-                    .map(|n| n.eq_ignore_ascii_case(&model) || n.to_lowercase().starts_with(&prefix))
-                    .unwrap_or(false)
-            })
-        })
-        .unwrap_or(false)
-}
-
-pub fn ollama_chat(
-    cfg: &Config,
-    messages: &[Value],
-    timeout_s: f64,
-) -> Result<String, String> {
-    let base = cfg.get_str("ai.ollama_url", "http://127.0.0.1:11434");
-    let model = cfg.get_str("ai.ollama_model", "qwen3.5:4b");
-    let url = format!("{}/api/chat", base.trim_end_matches('/'));
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(3))
-        .timeout(Duration::from_secs_f64(timeout_s.max(10.0)))
-        .build();
+/// Speed of one model on this PC: tokens/s for a fixed prompt independent of user data.
+pub fn benchmark_model(cfg: &Config, model: Model) -> Result<f64, String> {
+    let port = global_qwen_manager().start_model(cfg, model)?;
+    let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
     let payload = json!({
-        "model": model,
-        "messages": messages,
-        "stream": false,
-        "think": false
+        "model": model.id(),
+        "messages": [{"role":"user", "content":"Count from one to twenty in words."}],
+        "max_tokens": 64,
+        "temperature": 0.0,
+        "chat_template_kwargs": {"enable_thinking": false}
     });
-    let resp: Value = agent
-        .post(&url)
-        .send_json(payload)
-        .map_err(|e| format!("Ollama error: {e}"))?
-        .into_json()
-        .map_err(|e| format!("Ollama JSON error: {e}"))?;
-    let content = resp
-        .get("message")
-        .and_then(|m| m.get("content"))
-        .and_then(|c| c.as_str())
-        .unwrap_or("");
-    Ok(strip_thinking_tags(content))
+    let resp: Value = local_client(180.0).post(&url).send_json(payload)
+        .map_err(|e| e.to_string())?.into_json().map_err(|e| e.to_string())?;
+    if resp["choices"][0]["message"]["content"].as_str().unwrap_or("").trim().is_empty() {
+        return Err("No local response".into());
+    }
+    resp["timings"]["predicted_per_second"].as_f64().ok_or_else(|| "No timings".into())
 }
 
-// -- Asset matching & 1-click downloader for llama-server + Qwen3.5-4B GGUF --
+/// The full performance test: download every model this PC can load, measure each, keep the
+/// winner (see `pick_from_benchmark`) and delete the other test downloads.
+/// Results land in `ai.bench` ({id: tok/s}) and `ai.bench_pick`.
+pub fn run_full_benchmark(
+    cfg: &Config,
+    cancel: Arc<AtomicBool>,
+    mut on_progress: impl FnMut(DownloadProgress),
+) -> Result<Model, String> {
+    let had: Vec<Model> = Model::ALL.into_iter().filter(|&m| find_model(cfg, m).is_some()).collect();
+    let mut results = Vec::new();
+    let candidates = Hardware::detect().candidates();
+    for (i, &m) in candidates.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let step = format!("[{}/{}] {}", i + 1, candidates.len(), m.label());
+        if let Err(e) = download_model(cfg, m, Arc::clone(&cancel), |mut p| {
+            p.stage = format!("{step} · {}", p.stage);
+            on_progress(p);
+        }) {
+            crate::app::log_line(&format!("benchmark: {} download failed: {e}", m.label()));
+            continue;
+        }
+        on_progress(DownloadProgress { stage: format!("{step} · messe Tempo…"), downloaded: 0, total: 0 });
+        match benchmark_model(cfg, m) {
+            Ok(tps) => {
+                crate::app::log_line(&format!("benchmark: {} {tps:.1} tok/s", m.label()));
+                results.push((m, tps));
+                cfg.set_value(&format!("ai.bench.{}", m.id()), json!((tps * 10.0).round() / 10.0));
+            }
+            Err(e) => crate::app::log_line(&format!("benchmark: {} failed: {e}", m.label())),
+        }
+        global_qwen_manager().stop();
+    }
+    let best = pick_from_benchmark(&results).ok_or("Kein Modell lief auf diesem PC")?;
+    cfg.set_str("ai.bench_pick", best.id());
+    cfg.save();
+    // Keep the winner, the manual choice and models the user had before the test.
+    let keep = [Some(best), Model::from_id(&cfg.get_str("ai.model", ""))];
+    for m in Model::ALL {
+        if !keep.contains(&Some(m)) && !had.contains(&m) {
+            if let Some(p) = find_model(cfg, m) {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+    Ok(best)
+}
+
+/// Deletes a downloaded model file (frees disk after a manual switch).
+pub fn delete_model(cfg: &Config, model: Model) -> bool {
+    find_model(cfg, model).is_some_and(|p| std::fs::remove_file(p).is_ok())
+}
+
+pub fn is_downloaded(cfg: &Config, model: Model) -> bool {
+    find_model(cfg, model).is_some()
+}
 
 pub fn select_llama_zip_asset(assets: &[Value]) -> Option<(String, String)> {
     let pick = |needle: &str| -> Option<(String, String)> {
@@ -675,18 +749,6 @@ pub fn select_hf_gguf_file(tree_items: &[Value], quant: &str) -> Option<(String,
             return Some((path.to_string(), size));
         }
     }
-    // Fallback any single non-mmproj gguf
-    for item in tree_items {
-        if item.get("type").and_then(|t| t.as_str()) != Some("file") {
-            continue;
-        }
-        let path = item.get("path").and_then(|p| p.as_str()).unwrap_or("");
-        let low = path.to_lowercase();
-        if low.ends_with(".gguf") && !low.contains("mmproj") {
-            let size = item.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
-            return Some((path.to_string(), size));
-        }
-    }
     None
 }
 
@@ -701,7 +763,7 @@ fn stream_to_file(
 ) -> Result<(), String> {
     let resp = agent
         .get(url)
-        .set("User-Agent", "DesktopCat/6.0.0")
+        .set("User-Agent", concat!("DesktopCat/", env!("CARGO_PKG_VERSION")))
         .call()
         .map_err(|e| format!("Download failed ({url}): {e}"))?;
     let total = resp
@@ -735,8 +797,9 @@ fn stream_to_file(
     }
     out.flush().map_err(|e| format!("Flush error: {e}"))?;
     drop(out);
-    if dest.exists() {
-        let _ = std::fs::remove_file(dest);
+    if cancel.load(Ordering::Relaxed) || (known_total != 0 && downloaded != known_total) {
+        let _ = std::fs::remove_file(&part);
+        return Err("Incomplete download".into());
     }
     std::fs::rename(&part, dest).map_err(|e| format!("Rename failed: {e}"))?;
     Ok(())
@@ -745,6 +808,22 @@ fn stream_to_file(
 pub fn download_runtime_and_model(
     cfg: &Config,
     cancel: Arc<AtomicBool>,
+    on_progress: impl FnMut(DownloadProgress),
+) -> Result<PathBuf, String> {
+    download_model(cfg, selected_model(cfg), cancel, on_progress)
+}
+
+/// Runtimes from DesktopCat < 7.0 predate Gemma 4 / Qwen 3.5 support: a marker file tells them apart.
+const RUNTIME_MARKER: &str = "desktopcat-runtime-7";
+
+fn runtime_current() -> bool {
+    find_llama_server_exe().is_some() && runtime_dir().join(RUNTIME_MARKER).is_file()
+}
+
+pub fn download_model(
+    cfg: &Config,
+    want: Model,
+    cancel: Arc<AtomicBool>,
     mut on_progress: impl FnMut(DownloadProgress),
 ) -> Result<PathBuf, String> {
     let agent = ureq::AgentBuilder::new()
@@ -752,8 +831,9 @@ pub fn download_runtime_and_model(
         .timeout(Duration::from_secs(120))
         .build();
 
-    // 1. Download llama-server Vulkan zip if missing
-    if find_llama_server_exe().is_none() {
+    // 1. Download llama-server Vulkan zip if missing or too old
+    if !runtime_current() {
+        global_qwen_manager().stop();
         on_progress(DownloadProgress {
             stage: "Suche llama-server Vulkan-Engine...".to_string(),
             downloaded: 0,
@@ -762,7 +842,7 @@ pub fn download_runtime_and_model(
         let rels: Value = agent
             .get(LLAMA_CPP_RELEASE_API)
             .set("Accept", "application/vnd.github+json")
-            .set("User-Agent", "DesktopCat/6.0.0")
+            .set("User-Agent", concat!("DesktopCat/", env!("CARGO_PKG_VERSION")))
             .call()
             .map_err(|e| format!("GitHub API Fehler: {e}"))?
             .into_json()
@@ -812,25 +892,21 @@ pub fn download_runtime_and_model(
         if find_llama_server_exe().is_none() {
             return Err("llama-server.exe wurde im Archiv nicht gefunden".to_string());
         }
+        let _ = std::fs::write(runtime_dir().join(RUNTIME_MARKER), &zip_name);
     }
 
-    // 2. Download the Qwen model that fits this PC (4B or 9B). An installed 4B is
-    //    upgraded to 9B when the hardware allows it; the 4B stays as fallback.
-    let want = recommended_qwen_size();
-    if let Some(existing) = find_local_gguf(cfg) {
-        if want == QwenSize::B4 || gguf_is_size(&existing, QwenSize::B9) {
-            return Ok(existing);
-        }
+    if let Some(existing) = find_model(cfg, want) {
+        return Ok(existing);
     }
-    let quant = cfg.get_str("ai.local_model_quant", DEFAULT_QUANT);
+    let quant = DEFAULT_QUANT;
     let repos: Vec<String> = want.repos().iter().map(|r| r.to_string()).collect();
 
     let mut chosen: Option<(String, String, u64)> = None;
     for repo in &repos {
         let tree_url = format!("https://huggingface.co/api/models/{repo}/tree/main");
-        if let Ok(resp) = agent.get(&tree_url).set("User-Agent", "DesktopCat/6.0.0").call() {
+        if let Ok(resp) = agent.get(&tree_url).set("User-Agent", concat!("DesktopCat/", env!("CARGO_PKG_VERSION"))).call() {
             if let Ok(tree) = resp.into_json::<Vec<Value>>() {
-                if let Some((filename, size)) = select_hf_gguf_file(&tree, &quant) {
+                if let Some((filename, size)) = select_hf_gguf_file(&tree, quant) {
                     chosen = Some((repo.clone(), filename, size));
                     break;
                 }
@@ -843,7 +919,8 @@ pub fn download_runtime_and_model(
     let base_name = Path::new(&filename)
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "Qwen3.5-4B-Q4_K_M.gguf".to_string());
+        .filter(|name| want.matches(Path::new(name)))
+        .ok_or("Unexpected model filename")?;
     let dest = models_dir().join(base_name);
 
     // Stream with longer timeout for multi-GB file
@@ -861,11 +938,6 @@ pub fn download_runtime_and_model(
         &mut on_progress,
     )?;
 
-    cfg.set_str("ai.local_model_path", &dest.to_string_lossy());
-    cfg.set_str("ai.provider", "local_qwen");
-    cfg.save();
-    // A running server still holds the old model; the next chat restarts it with the new one.
-    global_qwen_manager().stop();
     Ok(dest)
 }
 
@@ -874,13 +946,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn picks_9b_only_with_enough_vram_and_ram() {
-        assert_eq!(pick_qwen_size(12 * GIB, 32 * GIB), QwenSize::B9);
-        assert_eq!(pick_qwen_size(8 * GIB, 16 * GIB), QwenSize::B9);
-        assert_eq!(pick_qwen_size(6 * GIB, 32 * GIB), QwenSize::B4);
-        assert_eq!(pick_qwen_size(16 * GIB, 8 * GIB), QwenSize::B4);
-        assert!(gguf_is_size(Path::new("Qwen3.5-9B-Q4_K_M.gguf"), QwenSize::B9));
-        assert!(!gguf_is_size(Path::new("Qwen3.5-4B-Q4_K_M.gguf"), QwenSize::B9));
+    fn hardware_and_explicit_choice_are_independent() {
+        let hw = |v: u64, r: u64| Hardware { vram: v * GIB, ram: r * GIB, threads: 8 };
+        assert_eq!(hw(8, 16).recommended(), Model::Gemma12);
+        assert_eq!(hw(6, 16).recommended(), Model::GemmaE4);
+        assert_eq!(hw(4, 16).recommended(), Model::Qwen4);
+        assert_eq!(hw(24, 32).recommended(), Model::Gemma31);
+        assert_eq!(hw(8, 8).recommended(), Model::Qwen4);
+        // 8 GB GPU + 32 GB RAM can still load the big MoE split across RAM: the test measures it.
+        assert!(hw(8, 32).candidates().contains(&Model::Gemma26));
+        assert!(!hw(4, 8).candidates().contains(&Model::Gemma12));
+        let path = std::env::temp_dir().join(format!("dc_models_{}.json", std::process::id()));
+        let cfg = Config::load(&path);
+        for model in Model::ALL {
+            cfg.set_str("ai.model", model.id());
+            assert_eq!(selected_model(&cfg), model);
+        }
+        cfg.set_str("ai.model", "auto");
+        cfg.set_str("ai.bench_pick", Model::Gemma26.id());
+        assert_eq!(selected_model(&cfg), Model::Gemma26);
+        assert!(Model::GemmaE4.matches(Path::new("gemma-4-E4B-it-Q4_K_M.gguf")));
+        assert!(Model::Gemma26.matches(Path::new("gemma-4-26B-A4B-it-UD-Q4_K_M.gguf")));
+        assert!(!Model::GemmaE4.matches(Path::new("mmproj-gemma-4-E4B-it-Q4_K_M.gguf")));
+        assert!(!Model::Qwen4.matches(Path::new("Qwen3.5-9B-Q4_K_M.gguf")));
+        assert!(!Model::Gemma12.matches(Path::new("gemma-4-12bx-Q4_K_M.gguf")));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn benchmark_prefers_best_fluent_model() {
+        use Model::*;
+        assert_eq!(pick_from_benchmark(&[(Qwen4, 60.0), (Qwen9, 30.0), (Gemma26, 14.0), (Gemma31, 4.0)]), Some(Gemma26));
+        assert_eq!(pick_from_benchmark(&[(Qwen4, 8.0), (GemmaE2, 9.5)]), Some(GemmaE2));
+        assert_eq!(pick_from_benchmark(&[]), None);
     }
 
     #[test]

@@ -31,17 +31,14 @@ pub fn defaults() -> Value {
         "ai": {
             "enabled": true,
             "provider": "local_qwen",
-            "model": "",
+            "model": "auto",
             "timeout_s": 60,
             "local_model_repo": "unsloth/Qwen3.5-4B-GGUF",
             "local_model_quant": "Q4_K_M",
             "local_model_path": "",
             "local_port": 18432,
             "local_gpu_layers": 99,
-            "local_ctx_size": 2048,
-            "local_idle_unload_min": 10,
-            "ollama_url": "http://127.0.0.1:11434",
-            "ollama_model": "qwen3.5:4b"
+            "local_ctx_size": 2048
         },
         "season_world": {
             "mode": "cat_and_world",
@@ -61,7 +58,9 @@ pub fn defaults() -> Value {
             "always_on_top": false
         },
         "autostart": true,
-        "context": { "enabled": true },
+        "learning": {
+            "chat": false, "play": false, "apps": false, "screen": false, "routine": false
+        },
         "voice": { "tts": true },
         "first_run_done": false,
         "rename_intro_done": false,
@@ -72,23 +71,12 @@ pub fn defaults() -> Value {
             "auto": true,
             "last_check": 0.0
         },
-        "privacy": {
-            "consent_given": false,
-            "auto_vision": false,
-            "save_chats": true,
-            "remember": true,
-            "use_history": true,
-            "intro_shown": false
-        },
         "daily": {
             "briefing": true,
             "bedtime": "23:00",
             "curious": true,
             "interaction_frequency": "calm",
             "interaction_pause_until": 0,
-            "gemini_date": "",
-            "gemini_calls": 0,
-            "gemini_blocked": "",
             "batch_date": "",
             "question_cache": []
         },
@@ -120,21 +108,16 @@ pub fn defaults() -> Value {
 
 fn clean_migrated_ai(data: &mut Value) {
     if let Some(ai) = data.get_mut("ai").and_then(|v| v.as_object_mut()) {
-        ai.remove("gemini_api_key");
-        ai.remove("gemini_model");
-        if let Some(prov) = ai.get("provider").and_then(|v| v.as_str()) {
-            if !matches!(prov, "local_qwen" | "ollama" | "gemini") {
-                ai.remove("provider");
-            }
-        }
-        let openai_keys: Vec<String> = ai
-            .keys()
-            .filter(|k| k.starts_with("openai_"))
-            .cloned()
-            .collect();
-        for k in openai_keys {
-            ai.remove(&k);
-        }
+        ai.insert("provider".into(), json!("local_qwen"));
+        ai.retain(|key, _| !["gemini_", "ollama_", "openai_"].iter().any(|p| key.starts_with(p)));
+    }
+    if let Some(daily) = data.get_mut("daily").and_then(Value::as_object_mut) {
+        daily.retain(|key, _| !key.starts_with("gemini_"));
+    }
+    // Older, blanket permissions cannot opt the user into individual sources.
+    if let Some(obj) = data.as_object_mut() {
+        obj.remove("context");
+        obj.remove("privacy");
     }
 }
 
@@ -187,6 +170,9 @@ impl Config {
                     if loaded.is_object() {
                         let mut guard = self.inner.lock().unwrap();
                         let mut merged = merge_values(&def, &loaded);
+                        let before = merged.clone();
+                        clean_migrated_ai(&mut merged);
+                        save_needed |= merged != before;
                         if merged
                             .get("pet")
                             .and_then(|p| p.get("name"))
@@ -356,7 +342,9 @@ mod tests {
         assert!(cfg.get_bool("season_world.particles", false));
         assert!(cfg.get_bool("season_world.desktop_wallpaper", false));
         assert!(cfg.get_bool("season_world.windows_colors", false));
-        assert!(!cfg.get_bool("privacy.consent_given", true));
+        for key in ["learning.chat", "learning.play", "learning.apps", "learning.screen", "learning.routine"] {
+            assert!(!cfg.get_bool(key, true));
+        }
 
         cfg.set_str("pet.user_name", "Florian");
         cfg.set_f64("pet.scale", 1.25);

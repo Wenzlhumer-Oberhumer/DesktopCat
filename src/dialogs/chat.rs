@@ -16,9 +16,6 @@ pub struct ChatState {
     waiting: bool,
     loaded: bool,
     /// Push-to-talk result from the background listener (#4).
-    heard: std::sync::Arc<std::sync::Mutex<Option<Result<String, String>>>>,
-    listening: bool,
-    voice_err: Option<String>,
     show_diary: bool,
 }
 
@@ -30,9 +27,6 @@ impl ChatState {
             input: String::new(),
             waiting: false,
             loaded: false,
-            heard: Default::default(),
-            listening: false,
-            voice_err: None,
             show_diary: false,
         }
     }
@@ -76,6 +70,7 @@ impl ChatState {
 pub fn ui(
     ui: &mut egui::Ui,
     ctx: &egui::Context,
+    cfg: &crate::config::Config,
     store: &MemoryStore,
     pet_name: &str,
     st: &mut ChatState,
@@ -99,7 +94,7 @@ pub fn ui(
             if ui.button(tab).clicked() {
                 st.show_diary = !st.show_diary;
             }
-            let model = crate::local_llm::recommended_qwen_size().label();
+            let model = crate::local_llm::selected_model(cfg).label();
             ui.label(RichText::new(format!("{model} · lokal")).color(COL_MUTED).size(12.0));
         });
     });
@@ -110,28 +105,13 @@ pub fn ui(
         return;
     }
 
-    // Push-to-talk result arrived?
-    let heard = st.heard.lock().unwrap().take();
-    if let Some(r) = heard {
-        st.listening = false;
-        match r {
-            Ok(t) if !st.waiting => {
-                st.push_user(t.clone());
-                actions.push(DialogAction::SendChat(t));
-                st.voice_err = None;
-            }
-            Ok(_) => {}
-            Err(e) => st.voice_err = Some(e),
-        }
-    }
-
     // Input row pinned to the bottom; history fills the rest.
     let mut send = false;
     egui::TopBottomPanel::bottom("chat_input")
         .frame(egui::Frame::new().inner_margin(Margin::symmetric(0, 8)))
         .show_inside(ui, |ui| {
             ui.horizontal(|ui| {
-                let w = ui.available_width() - 140.0;
+                let w = ui.available_width() - 96.0;
                 let resp = ui.add_sized(
                     [w, 34.0],
                     egui::TextEdit::singleline(&mut st.input)
@@ -147,27 +127,7 @@ pub fn ui(
                 if accent_button(ui, bi("Senden", "Send")).clicked() {
                     send = true;
                 }
-                let mic = if st.listening { "🔴" } else { "🎤" };
-                if ui
-                    .add_enabled(!st.listening && !st.waiting, egui::Button::new(RichText::new(mic).size(18.0)))
-                    .on_hover_text(bi("Sprechen (Push-to-Talk)", "Speak (push-to-talk)"))
-                    .clicked()
-                {
-                    st.listening = true;
-                    let slot = st.heard.clone();
-                    let ctx2 = ctx.clone();
-                    std::thread::spawn(move || {
-                        *slot.lock().unwrap() = Some(crate::voice::listen());
-                        ctx2.request_repaint();
-                    });
-                }
             });
-            if let Some(e) = &st.voice_err {
-                ui.label(RichText::new(e).color(COL_MUTED).size(12.0));
-            }
-            if st.listening {
-                ui.label(RichText::new(bi("🎤 Ich höre zu…", "🎤 Listening…")).color(COL_ACCENT).size(12.0));
-            }
         });
 
     let msg = st.input.trim().to_string();

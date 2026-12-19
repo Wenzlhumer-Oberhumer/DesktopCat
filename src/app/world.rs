@@ -11,9 +11,10 @@ impl App {
         if !smoke_test && last_theme_check.elapsed() >= Duration::from_secs(2) {
             *last_theme_check = Instant::now();
             let swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
-            // Wallpaper and accent colors are independent of each other and of the effects/mode.
-            let wp = swc.desktop_wallpaper;
-            let colors = swc.windows_colors;
+            season_world.refresh_theme();
+            // Going inside suspends the world without changing outdoor preferences.
+            let wp = swc.desktop_wallpaper && season_world.mode.shows_world();
+            let colors = swc.windows_colors && season_world.mode.shows_world();
             let (prev_theme, prev_wp, prev_colors) = match *last_theme_apply {
                 Some((t, w, c)) => (Some(t), w, c),
                 None => (None, false, false),
@@ -118,7 +119,7 @@ impl App {
             .map(|idx| fs_mons.contains(&idx))
             .unwrap_or(false);
 
-            if cat_fs {
+            if cat_fs && !seasons_only && season_world.mode.shows_cat() {
                 if !*cat_fullscreen_hidden {
                     *cat_fullscreen_hidden = true;
                     pet.set_fullscreen_hidden(true);
@@ -192,7 +193,7 @@ impl App {
                         bubble.show(&i18n::tr("season_world.prop_done_starry"), ax, ay, Some(4.5));
                     }
                 }
-                SeasonWorldEvent::PatrolClearerSpawned(ActiveTheme::Winter) => {
+                SeasonWorldEvent::PatrolClearerSpawned(ActiveTheme::Winter) if season_world.effects_visible() => {
                     play_sound("snow_crunch", Some(&cfg));
                 }
                 SeasonWorldEvent::PatrolClearerSpawned(_) => {}

@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, ProgressBar, RichText};
 
-use crate::auth::get_auth_manager;
 use crate::config::Config;
 use crate::dialogs::{
     accent_button, bi, is_en, section_card, DialogAction, COL_ACCENT, COL_ERR, COL_MUTED, COL_OK,
@@ -12,9 +11,7 @@ use crate::dialogs::{
 };
 use crate::i18n;
 use crate::llm;
-use crate::local_llm::{
-    self, global_qwen_manager, ollama_available, DownloadProgress, LocalStatus,
-};
+use crate::local_llm::{self, global_qwen_manager, DownloadProgress, Hardware, LocalStatus, Model};
 use crate::pet_care::get_care_stats;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,13 +54,7 @@ pub struct SettingsState {
     pub bedtime: String,
     pub curious: bool,
     pub freq: String,
-    pub provider: String,
     pub gpu_layers: i32,
-    pub idle_unload: i32,
-    pub ollama_url: String,
-    pub ollama_model: String,
-    pub gemini_key: String,
-    pub ollama_check_msg: String,
     pub wipe_confirm: bool,
     pub dl_shared: Arc<Mutex<DownloadShared>>,
     pub ai_test_shared: Arc<Mutex<AiTestShared>>,
@@ -97,13 +88,7 @@ impl SettingsState {
             bedtime: cfg.get_str("daily.bedtime", "23:00"),
             curious: cfg.get_bool("daily.curious", true),
             freq: cfg.get_str("daily.interaction_frequency", "calm"),
-            provider: cfg.get_str("ai.provider", "local_qwen"),
             gpu_layers: cfg.get_i64("ai.local_gpu_layers", 99) as i32,
-            idle_unload: cfg.get_i64("ai.local_idle_unload_min", 10) as i32,
-            ollama_url: cfg.get_str("ai.ollama_url", "http://127.0.0.1:11434"),
-            ollama_model: cfg.get_str("ai.ollama_model", "qwen3.5:4b"),
-            gemini_key: get_auth_manager().get_api_key(),
-            ollama_check_msg: String::new(),
             wipe_confirm: false,
             dl_shared: Arc::new(Mutex::new(DownloadShared::default())),
             ai_test_shared: Arc::new(Mutex::new(AiTestShared::default())),
@@ -111,16 +96,7 @@ impl SettingsState {
     }
 
     fn apply_ai_to_cfg(&self, cfg: &Config) {
-        cfg.set_str("ai.provider", &self.provider);
         cfg.set_i64("ai.local_gpu_layers", self.gpu_layers as i64);
-        cfg.set_i64("ai.local_idle_unload_min", self.idle_unload as i64);
-        cfg.set_str("ai.ollama_url", self.ollama_url.trim());
-        cfg.set_str("ai.ollama_model", self.ollama_model.trim());
-        if self.gemini_key.trim().is_empty() {
-            get_auth_manager().clear_api_key();
-        } else {
-            get_auth_manager().save_api_key(&self.gemini_key);
-        }
     }
 
     fn apply_to_cfg(&self, cfg: &Config) {
@@ -159,6 +135,7 @@ pub fn ui(
     seasons_only: bool,
     actions: &mut Vec<DialogAction>,
     close_now: &mut bool,
+    store: &crate::memory_store::MemoryStore,
 ) {
     ui.horizontal_wrapped(|ui| {
         ui.heading(
@@ -187,10 +164,10 @@ pub fn ui(
         .id_salt("settings_body_scroll")
         .max_height((ui.available_height() - 48.0).max(160.0))
         .show(ui, |ui| match st.tab {
-            SettingsTab::General => general_tab(ui, cfg, st, actions),
+            SettingsTab::General => general_tab(ui, cfg, st, actions, store),
             SettingsTab::AiBrain => ai_tab(ui, ctx, cfg, st),
             SettingsTab::SeasonWorld => {
-                crate::dialogs::season_hub::ui(ui, cfg, seasons_only, actions);
+                crate::dialogs::season_hub::ui(ui, cfg, seasons_only, actions, store);
             }
         });
 
@@ -219,6 +196,7 @@ fn general_tab(
     cfg: &Config,
     st: &mut SettingsState,
     actions: &mut Vec<DialogAction>,
+    store: &crate::memory_store::MemoryStore,
 ) {
     let care = get_care_stats(cfg);
     section_card(ui, |ui| {
@@ -337,74 +315,17 @@ fn general_tab(
     });
 
     section_card(ui, |ui| {
+        ui.label(RichText::new(bi("🔒 Was darf Kylie lernen?", "🔒 What may Kylie learn?")).strong().color(COL_TEXT));
         ui.label(
             RichText::new(bi(
-                "🔒 Datenschutz & Lokales Gedächtnis",
-                "🔒 Privacy & Local Memory",
-            ))
-            .strong()
-            .color(COL_TEXT),
-        );
-        ui.label(
-            RichText::new(bi(
-                "Alle Daten bleiben 100 % lokal auf deinem PC (%APPDATA%\\Mochi\\mochi.db). Ohne deine Zustimmung werden keine Chats oder persönlichen Infos gespeichert.",
-                "All data stays 100% local on your PC (%APPDATA%\\Mochi\\mochi.db). Without your consent, no chats or personal facts are saved.",
+                "Alles bleibt lokal auf deinem PC. Jede Quelle wird einzeln freigegeben – standardmäßig ist alles aus.",
+                "Everything stays on your PC. Each source is allowed separately – everything is off by default.",
             ))
             .color(COL_MUTED)
             .size(12.0),
         );
         ui.add_space(4.0);
-        let mut consent = cfg.get_bool("privacy.consent_given", false);
-        let mut save_chats = cfg.get_bool("privacy.save_chats", true);
-        let mut remember = cfg.get_bool("privacy.remember", true);
-        let mut use_history = cfg.get_bool("privacy.use_history", true);
-        let mut p_changed = false;
-        p_changed |= ui
-            .checkbox(
-                &mut consent,
-                bi(
-                    "✅ Ja, Chats & Kontext lokal auf meinem PC speichern (Opt-In)",
-                    "✅ Yes, save chats & context locally on my PC (Opt-In)",
-                ),
-            )
-            .changed();
-        ui.add_enabled_ui(consent, |ui| {
-            ui.indent("privacy_sub_opts", |ui| {
-                p_changed |= ui
-                    .checkbox(
-                        &mut save_chats,
-                        bi(
-                            "💬 Chat-Verlauf lokal speichern",
-                            "💬 Save chat history locally",
-                        ),
-                    )
-                    .changed();
-                p_changed |= ui
-                    .checkbox(
-                        &mut remember,
-                        bi(
-                            "🧠 Wichtige Fakten über mich merken",
-                            "🧠 Remember key facts about me",
-                        ),
-                    )
-                    .changed();
-                p_changed |= ui
-                    .checkbox(
-                        &mut use_history,
-                        bi(
-                            "🔁 Gespeicherten Kontext beim nächsten Start laden",
-                            "🔁 Load saved context on next startup",
-                        ),
-                    )
-                    .changed();
-            });
-        });
-        if p_changed {
-            cfg.set_bool("privacy.consent_given", consent);
-            cfg.set_bool("privacy.save_chats", save_chats);
-            cfg.set_bool("privacy.remember", remember);
-            cfg.set_bool("privacy.use_history", use_history);
-            cfg.save();
+        if crate::dialogs::learning_toggles(ui, cfg, store) {
             actions.push(DialogAction::ConfigChanged);
         }
     });
@@ -456,48 +377,135 @@ fn general_tab(
     });
 }
 
-fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut SettingsState) {
-    section_card(ui, |ui| {
-        ui.label(
-            RichText::new(bi("Aktiver KI-Anbieter", "Active AI Provider"))
-                .strong()
-                .color(COL_TEXT),
-        );
-        ui.radio_value(
-            &mut st.provider,
-            "local_qwen".to_string(),
-            bi(
-                "🧠 Lokales Qwen 3.5 4B (integrierte Engine, kostenlos)",
-                "🧠 Local Qwen 3.5 4B (built-in engine, free & private)",
-            ),
-        );
-        ui.radio_value(
-            &mut st.provider,
-            "ollama".to_string(),
-            bi("🦙 Ollama (lokaler Daemon)", "🦙 Ollama (local daemon)"),
-        );
-        ui.radio_value(
-            &mut st.provider,
-            "gemini".to_string(),
-            bi(
-                "☁ Google Gemini API (Cloud Fallback)",
-                "☁ Google Gemini API (Cloud Fallback)",
-            ),
-        );
+fn spawn_download(st: &SettingsState, cfg: &Config, bench: bool, model: Model) {
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut g = st.dl_shared.lock().unwrap();
+        g.active = true;
+        g.progress = None;
+        g.last_message.clear();
+        g.cancel = Some(Arc::clone(&cancel));
+    }
+    let cfg_bg = cfg.clone();
+    let shared = Arc::clone(&st.dl_shared);
+    std::thread::spawn(move || {
+        let progress = |prog| shared.lock().unwrap().progress = Some(prog);
+        let msg = if bench {
+            match local_llm::run_full_benchmark(&cfg_bg, cancel, progress) {
+                Ok(m) => format!("✅ {} · {}", bi("Gewählt", "Picked"), m.label()),
+                Err(e) => format!("❌ {e}"),
+            }
+        } else {
+            match local_llm::download_model(&cfg_bg, model, cancel, progress) {
+                Ok(_) => format!("✅ {} {}", model.label(), bi("bereit", "ready")),
+                Err(e) => format!("❌ {e}"),
+            }
+        };
+        let mut g = shared.lock().unwrap();
+        g.active = false;
+        g.last_message = msg;
+    });
+}
 
-        ui.add_space(8.0);
-        let test_snap = st.ai_test_shared.lock().unwrap().clone();
+fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut SettingsState) {
+    let hw = Hardware::detect();
+    let active = local_llm::selected_model(cfg);
+    let dl = st.dl_shared.lock().unwrap().clone();
+
+    section_card(ui, |ui| {
+        ui.label(RichText::new(bi("🧠 KI-Modell (100 % lokal)", "🧠 AI model (100% local)")).strong().color(COL_TEXT));
+        ui.label(RichText::new(hw.summary()).color(COL_MUTED).size(12.0));
+        ui.add_space(4.0);
+        let choice = cfg.get_str("ai.model", "auto");
+        let auto_label = format!("✨ {} → {}", bi("Automatisch", "Automatic"), active.label());
+        let mut new_choice = choice.clone();
+        egui::ComboBox::from_id_salt("ai_model_pick")
+            .width(320.0)
+            .selected_text(Model::from_id(&choice).map_or(auto_label.clone(), |m| m.label().to_string()))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut new_choice, "auto".to_string(), &auto_label);
+                for m in Model::ALL {
+                    let tps = cfg.get_f64(&format!("ai.bench.{}", m.id()), 0.0);
+                    let mut line = format!("{} · {:.1} GB", m.label(), m.download_gb());
+                    if tps > 0.0 {
+                        line += &format!(" · {tps:.0} tok/s");
+                    }
+                    if local_llm::is_downloaded(cfg, m) {
+                        line += " ✓";
+                    }
+                    if !hw.can_load(m) {
+                        line += bi(" · zu groß", " · too big");
+                    }
+                    ui.selectable_value(&mut new_choice, m.id().to_string(), line);
+                }
+            });
+        if new_choice != choice {
+            cfg.set_str("ai.model", &new_choice);
+            cfg.save();
+            global_qwen_manager().stop();
+        }
+
+        ui.add_space(6.0);
+        let candidates = hw.candidates();
+        let total: f32 = candidates.iter().filter(|m| !local_llm::is_downloaded(cfg, **m)).map(|m| m.download_gb()).sum();
+        ui.label(RichText::new(if is_en() {
+            format!("Performance test: downloads and measures all {} models that fit this PC (≈{total:.0} GB), keeps the best fluent one (≥ {} tok/s) and deletes the rest.", candidates.len(), local_llm::FLUENT_TPS)
+        } else {
+            format!("Leistungstest: lädt und misst alle {} Modelle, die auf diesen PC passen (≈{total:.0} GB), behält das beste flüssige (≥ {} Tok/s) und löscht den Rest.", candidates.len(), local_llm::FLUENT_TPS)
+        }).color(COL_MUTED).size(12.0));
+
+        if dl.active {
+            ctx.request_repaint_after(Duration::from_millis(120));
+            match dl.progress {
+                Some(p) => {
+                    let frac = if p.total > 0 { (p.downloaded as f32 / p.total as f32).clamp(0.0, 1.0) } else { 0.0 };
+                    ui.label(format!("{} ({:.0} / {:.0} MB)", p.stage, p.downloaded as f64 / 1_048_576.0, p.total as f64 / 1_048_576.0));
+                    ui.add(ProgressBar::new(frac).fill(COL_ACCENT).show_percentage().animate(p.total == 0));
+                }
+                None => {
+                    ui.label(bi("Bereite vor…", "Preparing…"));
+                }
+            }
+            if ui.button(bi("Abbrechen", "Cancel")).clicked() {
+                if let Some(ref c) = dl.cancel {
+                    c.store(true, Ordering::Relaxed);
+                }
+            }
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                if accent_button(ui, bi("🏁 Leistungstest starten", "🏁 Run performance test")).clicked() {
+                    spawn_download(st, cfg, true, active);
+                }
+                if !local_llm::is_downloaded(cfg, active)
+                    && ui.button(format!("⬇ {} {}", active.label(), bi("laden", "download"))).clicked()
+                {
+                    spawn_download(st, cfg, false, active);
+                }
+                let spare: Vec<Model> = Model::ALL.into_iter().filter(|&m| m != active && local_llm::is_downloaded(cfg, m)).collect();
+                if !spare.is_empty() && ui.button(bi("🧹 Andere Modelle löschen", "🧹 Delete other models")).clicked() {
+                    for m in spare {
+                        local_llm::delete_model(cfg, m);
+                    }
+                }
+            });
+            if !dl.last_message.is_empty() {
+                ui.label(RichText::new(&dl.last_message).color(COL_MUTED));
+            }
+        }
+    });
+
+    section_card(ui, |ui| {
+        let status = global_qwen_manager().status(cfg);
+        let badge = match status {
+            LocalStatus::RunningGpu => bi("🟢 Läuft auf der Grafikkarte", "🟢 Running on the GPU"),
+            LocalStatus::RunningCpu => bi("🟡 Läuft auf der CPU", "🟡 Running on the CPU"),
+            LocalStatus::ReadyStopped => bi("🔵 Bereit (schläft bis zum nächsten Chat)", "🔵 Ready (sleeping until the next chat)"),
+            LocalStatus::MissingRuntimeOrModel => bi("🔴 Noch nicht heruntergeladen", "🔴 Not downloaded yet"),
+        };
+        ui.label(RichText::new(format!("{} · {badge}", active.label())).strong().color(COL_TEXT));
+        let test = st.ai_test_shared.lock().unwrap().clone();
         ui.horizontal_wrapped(|ui| {
-            let can_click = !test_snap.active;
-            if ui
-                .add_enabled(
-                    can_click,
-                    egui::Button::new(
-                        RichText::new(bi("🧪 KI jetzt testen", "🧪 Test AI now")).strong(),
-                    ),
-                )
-                .clicked()
-            {
+            if ui.add_enabled(!test.active, egui::Button::new(bi("🧪 KI jetzt testen", "🧪 Test AI now"))).clicked() {
                 st.apply_ai_to_cfg(cfg);
                 cfg.save();
                 {
@@ -508,214 +516,56 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                 }
                 let cfg_bg = cfg.clone();
                 let shared = Arc::clone(&st.ai_test_shared);
-                let pet_name = st.pet_name.trim().to_string();
-                let user_name = st.user_name.trim().to_string();
+                let pname = Some(st.pet_name.trim()).filter(|n| !n.is_empty()).unwrap_or("Kylie").to_string();
+                let uname = Some(st.user_name.trim()).filter(|n| !n.is_empty()).unwrap_or("Boss").to_string();
                 let en = is_en();
                 std::thread::spawn(move || {
-                    let pname = if pet_name.is_empty() { "Kylie" } else { &pet_name };
-                    let uname = if user_name.is_empty() { "Boss" } else { &user_name };
                     let (sys, prompt) = if en {
-                        (
-                            format!("You are {pname}, a cute desktop cat. Reply in one very short friendly sentence with a paw emoji."),
-                            "Quick connection test! Say hi in one short sentence.",
-                        )
+                        (format!("You are {pname}, a cute desktop cat. Reply in one very short friendly sentence with a paw emoji."),
+                         "Quick test! Say hi in one short sentence.")
                     } else {
-                        (
-                            format!("Du bist {pname}, eine süße Desktop-Katze. Antworte in einem sehr kurzen, lieben Satz auf Deutsch mit Pfoten-Emoji."),
-                            "Kurzer Verbindungstest! Sag kurz Hallo in einem Satz.",
-                        )
+                        (format!("Du bist {pname}, eine süße Desktop-Katze. Antworte in einem sehr kurzen, lieben Satz auf Deutsch mit Pfoten-Emoji."),
+                         "Kurzer Test! Sag kurz Hallo in einem Satz.")
                     };
                     let t0 = Instant::now();
-                    let res = llm::ask_chat(&cfg_bg, &sys, &[], uname, prompt, 60.0, None);
-                    let elapsed = t0.elapsed().as_secs_f64();
+                    let res = llm::ask_chat(&cfg_bg, &sys, &[], &uname, prompt, 90.0, None);
                     let mut g = shared.lock().unwrap();
                     g.active = false;
                     g.started_at = None;
-                    g.result = Some(res.map(|ans| (ans, elapsed)));
+                    g.result = Some(res.map(|ans| (ans, t0.elapsed().as_secs_f64())));
                 });
             }
-
-            if test_snap.active {
+            if test.active {
                 ctx.request_repaint_after(Duration::from_millis(120));
-                let elapsed = test_snap
-                    .started_at
-                    .map(|t| t.elapsed().as_secs_f64())
-                    .unwrap_or(0.0);
-                let waking = st.provider == "local_qwen"
-                    && global_qwen_manager().status(cfg) == LocalStatus::ReadyStopped;
-                let msg = if waking {
-                    if is_en() {
-                        format!("⏳ Waking local Qwen 3.5 4B... ({elapsed:.1}s)")
-                    } else {
-                        format!("⏳ Wecke lokales Qwen 3.5 4B auf... ({elapsed:.1}s)")
-                    }
-                } else if is_en() {
-                    format!("⏳ Testing AI... ({elapsed:.1}s)")
-                } else {
-                    format!("⏳ Teste KI... ({elapsed:.1}s)")
-                };
-                ui.label(RichText::new(msg).color(COL_ACCENT));
+                let secs = test.started_at.map_or(0.0, |t| t.elapsed().as_secs_f64());
+                ui.label(RichText::new(format!("⏳ {} ({secs:.1}s)", bi("Denke nach…", "Thinking…"))).color(COL_ACCENT));
+            }
+            if matches!(status, LocalStatus::RunningGpu | LocalStatus::RunningCpu)
+                && ui.button(bi("⏹ Speicher freigeben", "⏹ Free memory")).clicked()
+            {
+                global_qwen_manager().stop();
             }
         });
-
-        if !test_snap.active {
-            if let Some(ref res) = test_snap.result {
-                ui.add_space(4.0);
-                match res {
-                    Ok((reply, secs)) => {
-                        let line = if is_en() {
-                            format!("✅ Reply in {secs:.1}s: {reply}")
-                        } else {
-                            format!("✅ Antwort in {secs:.1}s: {reply}")
-                        };
-                        ui.label(RichText::new(line).color(COL_OK));
-                    }
-                    Err(err) => {
-                        let hint = match st.provider.as_str() {
-                            "local_qwen" => bi(
-                                "Tipp: Klicke unten auf „Qwen 3.5 4B + Vulkan-Engine installieren“ oder prüfe GPU-Layers (0 = CPU).",
-                                "Tip: Click 'Install / Verify Qwen 3.5 4B + Vulkan Engine' below or try GPU Layers = 0 (CPU).",
-                            ),
-                            "ollama" => bi(
-                                "Tipp: Stelle sicher, dass Ollama läuft (`ollama serve`) und das Modell geladen ist.",
-                                "Tip: Make sure Ollama is running (`ollama serve`) and the model is pulled.",
-                            ),
-                            _ => bi(
-                                "Tipp: Prüfe deinen Google Gemini API-Key und deine Internetverbindung.",
-                                "Tip: Check your Google Gemini API key and internet connection.",
-                            ),
-                        };
-                        ui.label(RichText::new(format!("❌ {err}")).color(COL_ERR));
-                        ui.label(RichText::new(hint).color(COL_MUTED).size(12.0));
-                    }
-                }
-            }
+        if let (false, Some(res)) = (test.active, &test.result) {
+            match res {
+                Ok((reply, secs)) => ui.label(RichText::new(format!("✅ {secs:.1}s: {reply}")).color(COL_OK)),
+                Err(err) => ui.label(RichText::new(format!("❌ {err}")).color(COL_ERR)),
+            };
         }
-    });
-
-    // Local Qwen 3.5 4B Engine card
-    let status = global_qwen_manager().status(cfg);
-    let badge = match status {
-        LocalStatus::RunningGpu => bi("🟢 Läuft auf GPU (Vulkan)", "🟢 Running on GPU (Vulkan)"),
-        LocalStatus::RunningCpu => bi("🟡 Läuft auf CPU", "🟡 Running on CPU"),
-        LocalStatus::ReadyStopped => bi(
-            "🔵 Bereit (schläft bis zum nächsten Chat)",
-            "🔵 Ready (sleeping until next chat)",
-        ),
-        LocalStatus::MissingRuntimeOrModel => bi(
-            "🔴 Noch nicht heruntergeladen (~2.8 GB)",
-            "🔴 Not downloaded yet (~2.8 GB)",
-        ),
-    };
-
-    section_card(ui, |ui| {
-        ui.label(
-            RichText::new(bi(
-                "🧠 Lokales Qwen 3.5 4B (Q4_K_M + llama-server Vulkan)",
-                "🧠 Local Qwen 3.5 4B (Q4_K_M + llama-server Vulkan)",
-            ))
-            .strong()
-            .color(COL_TEXT),
-        );
-        ui.label(format!("Status: {badge}"));
-        ui.add_space(6.0);
-
-        let dl_snapshot = st.dl_shared.lock().unwrap().clone();
-        if dl_snapshot.active {
-            ctx.request_repaint_after(Duration::from_millis(120));
-            if let Some(p) = dl_snapshot.progress {
-                let frac = if p.total > 0 {
-                    (p.downloaded as f32 / p.total as f32).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                ui.label(format!(
-                    "{} ({:.1} / {:.1} MB)",
-                    p.stage,
-                    p.downloaded as f64 / 1_048_576.0,
-                    p.total as f64 / 1_048_576.0
-                ));
-                ui.add(ProgressBar::new(frac).fill(COL_ACCENT).show_percentage());
-            } else {
-                ui.label(bi("Bereite Download vor...", "Preparing download..."));
-            }
-            if ui.button(bi("Abbrechen", "Cancel")).clicked() {
-                if let Some(ref c) = dl_snapshot.cancel {
-                    c.store(true, Ordering::Relaxed);
-                }
-            }
-        } else {
-            ui.horizontal_wrapped(|ui| {
-                if accent_button(
-                    ui,
-                    bi(
-                        "⬇ Qwen 3.5 4B + Vulkan-Engine installieren / prüfen",
-                        "⬇ Install / Verify Qwen 3.5 4B + Vulkan Engine",
-                    ),
-                )
-                .clicked()
-                {
-                    let cancel = Arc::new(AtomicBool::new(false));
-                    {
-                        let mut g = st.dl_shared.lock().unwrap();
-                        g.active = true;
-                        g.progress = None;
-                        g.last_message.clear();
-                        g.cancel = Some(Arc::clone(&cancel));
-                    }
-                    let cfg_bg = cfg.clone();
-                    let shared = Arc::clone(&st.dl_shared);
-                    std::thread::spawn(move || {
-                        let res = local_llm::download_runtime_and_model(
-                            &cfg_bg,
-                            cancel,
-                            |prog| {
-                                let mut g = shared.lock().unwrap();
-                                g.progress = Some(prog);
-                            },
-                        );
-                        let mut g = shared.lock().unwrap();
-                        g.active = false;
-                        g.last_message = match res {
-                            Ok(path) => format!("✅ Bereit: {}", path.display()),
-                            Err(e) => format!("❌ {e}"),
-                        };
-                    });
-                }
-                if matches!(status, LocalStatus::RunningGpu | LocalStatus::RunningCpu)
-                    && ui
-                        .button(bi("⏹ VRAM entladen", "⏹ Unload VRAM"))
-                        .clicked()
-                {
-                    global_qwen_manager().stop();
-                }
-            });
-            if !dl_snapshot.last_message.is_empty() {
-                ui.label(RichText::new(&dl_snapshot.last_message).color(COL_MUTED));
-            }
-        }
-
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label(bi(
-                "GPU-Layers (99 = Alle auf GPU, 0 = nur CPU):",
-                "GPU Layers (99 = All on GPU, 0 = CPU only):",
-            ));
+            ui.label(bi("GPU-Layers (99 = alles auf GPU, 0 = nur CPU):", "GPU layers (99 = all on GPU, 0 = CPU only):"));
             ui.add(egui::DragValue::new(&mut st.gpu_layers).range(0..=99));
         });
-        ui.label(
-            RichText::new(bi(
-                "💤 Qwen läuft nur beim Chatten und wird 1 Minute nach der letzten Antwort automatisch beendet (RAM/VRAM frei).",
-                "💤 Qwen only runs while chatting and stops 1 minute after the last reply (frees RAM/VRAM).",
-            ))
-            .color(COL_MUTED),
-        );
+        ui.label(RichText::new(bi(
+            "💤 Die KI läuft nur beim Chatten und wird 1 Minute nach der letzten Antwort beendet. Es gibt keine Cloud-Verbindung.",
+            "💤 The AI only runs while chatting and stops 1 minute after the last reply. There is no cloud connection.",
+        )).color(COL_MUTED).size(12.0));
         ui.add_space(6.0);
         for (key, de, en) in [
             ("gfx.gpu", "🎮 Saison-Effekte auf der Grafikkarte zeichnen (Neustart nötig)", "🎮 Render season effects on the GPU (restart required)"),
             ("update.beta", "🧪 Beta-Kanal: Vorabversionen früher bekommen", "🧪 Beta channel: get pre-releases early"),
             ("voice.tts", "🔊 Antworten vorlesen (Windows-Stimme)", "🔊 Read replies aloud (Windows voice)"),
-            ("context.enabled", "🖥 Desktop-Kontext: aktive App, Uhrzeit, Akku (bleibt lokal)", "🖥 Desktop context: active app, time, battery (stays local)"),
         ] {
             let mut on = cfg.get_bool(key, key != "update.beta");
             if ui.checkbox(&mut on, bi(de, en)).changed() {
@@ -723,50 +573,6 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                 cfg.save();
             }
         }
-    });
-
-    section_card(ui, |ui| {
-        ui.label(
-            RichText::new(bi(
-                "🦙 Ollama & ☁ Gemini Fallback",
-                "🦙 Ollama & ☁ Gemini Fallback",
-            ))
-            .strong()
-            .color(COL_TEXT),
-        );
-        ui.horizontal(|ui| {
-            ui.label("Ollama URL:");
-            ui.text_edit_singleline(&mut st.ollama_url);
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(bi("Ollama Modell:", "Ollama Model:"));
-            ui.text_edit_singleline(&mut st.ollama_model);
-            if ui.button(bi("Prüfen", "Check")).clicked() {
-                cfg.set_str("ai.ollama_url", st.ollama_url.trim());
-                cfg.set_str("ai.ollama_model", st.ollama_model.trim());
-                st.ollama_check_msg = if ollama_available(cfg) {
-                    bi(
-                        "✅ Ollama & Modell erreichbar!",
-                        "✅ Ollama & model reachable!",
-                    )
-                    .to_string()
-                } else {
-                    bi(
-                        "⚠ Ollama oder Modell nicht gefunden",
-                        "⚠ Ollama or model not found",
-                    )
-                    .to_string()
-                };
-            }
-        });
-        if !st.ollama_check_msg.is_empty() {
-            ui.label(RichText::new(&st.ollama_check_msg).color(COL_MUTED));
-        }
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label(bi("Gemini API-Key (optional):", "Gemini API Key (optional):"));
-            ui.add(egui::TextEdit::singleline(&mut st.gemini_key).password(true));
-        });
     });
 }
 

@@ -4,7 +4,7 @@ impl App {
     /// Actions emitted by the pet/bubble/input/card windows.
     pub(super) fn handle_window_actions(&mut self) {
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
-        let App { cfg, store, pet, bed, bubble, input_bar, season_world, dialogs, chat_history, pending_update, current_weather, cfg_dirty, ctx_tracker, bg_tx, win_actions, .. } = self;
+        let App { cfg, store, pet, bed, bubble, input_bar, season_world, dialogs, pending_update, current_weather, cfg_dirty, ctx_tracker, bg_tx, win_actions, .. } = self;
         // Handle UI window actions
         for act in win_actions.drain(..) {
             match act {
@@ -27,7 +27,7 @@ impl App {
                         input_bar.open(ax, ay, ph);
                     }
                 }
-                // Double-click = big chat window (local Qwen 3.5 4B); replies also show in the bubble.
+                // Double-click = big chat window; replies also show in the bubble.
                 WindowAction::DoubleClickedCat => {
                     play_sound("meow_purr", Some(&cfg));
                     { global_qwen_manager().prewarm(&cfg); dialogs.open(DialogPage::Chat) };
@@ -56,15 +56,22 @@ impl App {
                     pet.physics.set_reaction(PetState::Success, 1.4);
                     play_sound("squeak", Some(&cfg));
                     let _ = store.increment_stat("yarn_catches", 1);
+                    if cfg.get_bool("learning.play", false) {
+                        store.observe("learning.play", "🧶 Yarn / Wollknäuel");
+                    }
                     let _ = add_friendship_points(&store, "yarn", None);
                 }
                 WindowAction::LaserPounced => {
+                    if cfg.get_bool("learning.play", false) {
+                        store.observe("learning.play", "Laser");
+                    }
                     pet.physics.set_reaction(PetState::Success, 1.1);
                     play_sound("pop", Some(&cfg));
                     let _ = add_friendship_points(&store, "play", None);
                 }
                 WindowAction::LaserFinished => {}
                 WindowAction::SendChat(user_msg) => {
+                    // Handle local travel commands here before forwarding text to the model.
                     dialogs.push_chat_user(&user_msg);
                     let _ = add_friendship_points(&store, "chat", None);
                     pet.physics.set_working(35.0);
@@ -73,33 +80,22 @@ impl App {
                         bubble.show("💭 …", ax, ay, Some(60.0));
                     }
                     if !cat_fullscreen_hidden
-                        && cfg.get_str("ai.provider", "local_qwen") == "local_qwen"
+                        && cfg.get_bool("ai.enabled", true)
                         && global_qwen_manager().status(&cfg) == LocalStatus::ReadyStopped
                     {
                         let (ax, ay) = pet.physics.head_anchor();
                         let wake_msg = if i18n::lang() == "en" {
-                            "🧠 Waking up local Qwen 3.5 4B... One moment! 🐾"
+                            "🧠 Waking up local AI... One moment! 🐾"
                         } else {
-                            "🧠 Wecke lokales Qwen 3.5 4B auf... Einen Moment! 🐾"
+                            "🧠 Wecke lokale KI auf... Einen Moment! 🐾"
                         };
                         bubble.show(wake_msg, ax, ay, Some(30.0));
                     }
                     let cfg_bg = cfg.clone();
                     let char_bg = pet.character_id.clone();
-                    let hist_bg = if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.use_history", true)
-                    {
-                        chat_history.clone()
-                    } else {
-                        Vec::new()
-                    };
-                    let facts_bg: Vec<String> = if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.remember", true)
-                    {
-                        store.relevant_facts(&user_msg, 10)
-                    } else {
-                        Vec::new()
-                    };
+                    let save_epoch = cfg.get_bool("learning.chat", false).then(|| store.memory_epoch());
+                    let hist_bg = if save_epoch.is_some() { store.recent_messages(6) } else { Vec::new() };
+                    let facts_bg = store.relevant_facts(cfg, &user_msg, 8);
                     let care_bg = Some(get_care_stats(&cfg));
                     let season_lbl = if let Some(ref w) = current_weather {
                         format!("{:?} ({})", season_world.active_theme, w.desc)
@@ -108,32 +104,11 @@ impl App {
                     };
                     let tx = bg_tx.clone();
                     let msg_clone = user_msg.clone();
-                    let mut ctx_line = if cfg.get_bool("context.enabled", true) {
-                        ctx_tracker.prompt_line(i18n::lang() == "en")
-                    } else {
-                        String::new()
-                    };
-                    // Personality drift (#5): long absence -> missed the user, a bit pouty.
-                    let now_s = chrono::Local::now().timestamp() as f64;
-                    if let Some((ts, _, _)) = store.recent_message_log(1).first() {
-                        if now_s - ts > 2.0 * 86400.0 {
-                            ctx_line.push_str(if i18n::lang() == "en" {
-                                " You haven't talked in days: you missed them and are a tiny bit pouty, then happy."
-                            } else {
-                                " Ihr habt tagelang nicht geredet: du hast den Nutzer vermisst, bist kurz ein bisschen beleidigt, dann glücklich."
-                            });
-                        }
-                    }
-                    if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.save_chats", true)
-                    {
+                    let ctx_line = ctx_tracker.remember_context(cfg, store);
+                    if save_epoch.is_some() {
                         store.add_message("user", &user_msg, &pet.character_id);
-                    }
-                    if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.remember", true)
-                    {
                         if let Some(fact) = crate::chat::extract_memory_fact(&user_msg) {
-                            store.add_fact(&fact, None, "fact");
+                            store.add_facts_dedup(&[fact]);
                         }
                     }
                     std::thread::spawn(move || {
@@ -157,7 +132,7 @@ impl App {
                         );
                         let _ = tx.send(BgResult::ChatReply {
                             reply,
-                            user_msg: msg_clone,
+                            save_epoch,
                         });
                     });
                 }
@@ -167,9 +142,7 @@ impl App {
                     question_text,
                     answer,
                 } => {
-                    if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.remember", true)
-                    {
+                    if cfg.get_bool("learning.chat", false) {
                         store.add_fact(&format!("{question_text} → {answer}"), None, "fact");
                     }
                     let _ = add_friendship_points(&store, "curious", None);
@@ -178,9 +151,9 @@ impl App {
                     if !cat_fullscreen_hidden {
                         let (ax, ay) = pet.physics.head_anchor();
                         let thanks = if i18n::lang() == "en" {
-                            "Thanks! I'll remember that 💖"
+                            "Thanks for telling me! 💖"
                         } else {
-                            "Danke! Das merke ich mir 💖"
+                            "Danke für deine Antwort! 💖"
                         };
                         bubble.show(thanks, ax, ay, Some(4.5));
                     }

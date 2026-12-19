@@ -3,6 +3,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::paths::data_dir;
@@ -61,6 +62,7 @@ pub struct Fact {
 pub struct MemoryStore {
     pub path: PathBuf,
     lock: Arc<Mutex<()>>,
+    epoch: Arc<AtomicU64>,
 }
 
 fn now_ts() -> f64 {
@@ -83,6 +85,7 @@ impl MemoryStore {
         let store = Self {
             path,
             lock: Arc::new(Mutex::new(())),
+            epoch: Arc::default(),
         };
         store.init_db()?;
         Ok(store)
@@ -236,8 +239,8 @@ impl MemoryStore {
 
     /// Long-term memory recall: facts ranked by keyword overlap with `query`,
     /// topped up with the newest facts. ponytail: keyword scoring, embeddings if recall feels off.
-    pub fn relevant_facts(&self, query: &str, limit: usize) -> Vec<String> {
-        let all = self.facts(); // newest first
+    pub fn relevant_facts(&self, cfg: &crate::config::Config, query: &str, limit: usize) -> Vec<String> {
+        let all = self.enabled_facts(cfg);
         let kws = keywords(query);
         let mut scored: Vec<(usize, usize)> = all
             .iter()
@@ -494,6 +497,77 @@ impl MemoryStore {
         tx.commit().is_ok()
     }
 
+    /// Discard in-flight learning after deletion or a consent change.
+    pub fn memory_epoch(&self) -> u64 {
+        self.epoch.load(Ordering::Acquire)
+    }
+
+    pub fn invalidate_memory(&self) {
+        self.epoch.fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub fn edit_fact(&self, id: i64, text: &str) -> bool {
+        let text = text.trim();
+        if text.is_empty() || text.chars().count() > 200 {
+            return false;
+        }
+        let _g = self.lock.lock().unwrap();
+        self.conn().and_then(|db| db.execute(
+            "UPDATE facts SET text = ?1 WHERE id = ?2", params![text, id]
+        )).is_ok_and(|n| n == 1)
+    }
+
+    /// Keep a small number of observations per source. Never save raw window titles.
+    pub fn observe(&self, source: &str, text: &str) {
+        if text.is_empty() || self.facts().iter().any(|f| f.kind == source && f.text == text) {
+            return;
+        }
+        self.add_fact(text, None, source);
+        let _g = self.lock.lock().unwrap();
+        if let Ok(db) = self.conn() {
+            let _ = db.execute(
+                "DELETE FROM facts WHERE kind = ?1 AND id NOT IN
+                 (SELECT id FROM facts WHERE kind = ?1 ORDER BY id DESC LIMIT 4)", [source]);
+        }
+    }
+
+    pub fn enabled_facts(&self, cfg: &crate::config::Config) -> Vec<Fact> {
+        self.facts().into_iter().filter(|f| {
+            let key = if f.kind.starts_with("learning.") { &f.kind } else { "learning.chat" };
+            cfg.get_bool(key, false)
+        }).collect()
+    }
+
+    pub fn favorite_game(&self, cfg: &crate::config::Config) -> Option<String> {
+        if !cfg.get_bool("learning.play", false) {
+            return None;
+        }
+        let _g = self.lock.lock().unwrap();
+        self.conn().ok()?.query_row(
+            "SELECT game FROM play_preferences WHERE count > 0 ORDER BY count DESC, game LIMIT 1",
+            [], |r| r.get(0)
+        ).ok()
+    }
+
+    /// None means all sources. Play records, badges, care and friendship are independent.
+    pub fn erase_learning(&self, source: Option<&str>) -> rusqlite::Result<()> {
+        self.invalidate_memory();
+        let _g = self.lock.lock().unwrap();
+        let mut db = self.conn()?;
+        let tx = db.transaction()?;
+        if source.is_none() || source == Some("learning.chat") {
+            tx.execute_batch("DELETE FROM conversations;
+                              DELETE FROM messages;
+                              DELETE FROM facts WHERE kind IS NULL OR kind NOT LIKE 'learning.%';
+                              DELETE FROM stats WHERE key LIKE 'diary:%';")?;
+        }
+        if source.is_none() || source == Some("learning.play") {
+            tx.execute("DELETE FROM play_preferences", [])?;
+        }
+        tx.execute("DELETE FROM facts WHERE ?1 IS NULL OR kind = ?1", [source])?;
+        tx.commit()
+    }
+
     pub fn delete_fact(&self, id: i64) {
         let _g = self.lock.lock().unwrap();
         if let Ok(db) = self.conn() {
@@ -641,6 +715,39 @@ impl MemoryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn separate_consent_and_erasure_preserve_play_records() {
+        let dir = std::env::temp_dir().join(format!("dc_learning_{}", std::process::id()));
+        let store = MemoryStore::open(dir.join("mochi.db")).unwrap();
+        let cfg = crate::config::Config::load(dir.join("config.json"));
+        store.conn().unwrap().execute_batch("INSERT OR REPLACE INTO play_preferences VALUES ('test', 2);
+            INSERT OR REPLACE INTO play_records(game,mode,score) VALUES ('test','easy',42);").unwrap();
+        let id = store.add_fact("Tea", None, "fact");
+        store.add_message("user", "Hi", "cat");
+        store.set_stat("diary:today", "test");
+        store.observe("learning.apps", "Editor");
+        store.set_friendship_points(50);
+        assert!(store.edit_fact(id, "Coffee"));
+        assert!(!store.edit_fact(id, " "));
+        assert!(store.favorite_game(&cfg).is_none());
+        assert!(store.enabled_facts(&cfg).is_empty());
+        cfg.set_bool("learning.chat", true);
+        cfg.set_bool("learning.play", true);
+        assert_eq!(store.favorite_game(&cfg).as_deref(), Some("test"));
+        assert_eq!(store.relevant_facts(&cfg, "coffee", 5), ["Coffee"]);
+        store.erase_learning(Some("learning.chat")).unwrap();
+        assert_eq!(store.facts().len(), 1);
+        assert_eq!(store.facts()[0].text, "Editor");
+        assert!(store.recent_message_log(3).is_empty());
+        assert!(store.get_stat("diary:today").is_none());
+        store.erase_learning(None).unwrap();
+        assert!(store.facts().is_empty());
+        assert!(store.favorite_game(&cfg).is_none());
+        assert_eq!(store.get_friendship_points(), 50);
+        assert_eq!(store.conn().unwrap().query_row("SELECT score FROM play_records WHERE game = 'test'", [], |r| r.get::<_, i64>(0)).unwrap(), 42);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn sqlite_store_facts_cap_friendship_and_wipe() {

@@ -15,7 +15,6 @@ pub struct OnboardingState {
     pub pet_name: String,
     pub user_name: String,
     pub char_id: String,
-    pub provider: String,
     pub world_mode: String,
     pub season_theme: String,
     pub consent_local_memory: bool,
@@ -30,10 +29,9 @@ impl OnboardingState {
             pet_name: cfg.get_str("pet.name", "Kylie"),
             user_name: cfg.get_str("pet.user_name", "Boss"),
             char_id: cfg.get_str("pet.character", "cat_mochi"),
-            provider: cfg.get_str("ai.provider", "local_qwen"),
             world_mode: cfg.get_str("season_world.mode", "cat_and_world"),
             season_theme: cfg.get_str("season_world.theme", "auto"),
-            consent_local_memory: cfg.get_bool("privacy.consent_given", false),
+            consent_local_memory: cfg.get_bool("learning.chat", false),
             autostart: cfg.get_bool("autostart", true),
         }
     }
@@ -138,65 +136,22 @@ pub fn ui(
                     }
                 }
                 3 => {
-                    ui.label(
-                        RichText::new(bi(
-                            "Wähle das KI-Gehirn deiner Katze:",
-                            "Choose your companion's AI brain:",
-                        ))
-                        .strong()
-                        .color(COL_TEXT),
-                    );
-                    ui.add_space(4.0);
-                    ui.radio_value(
-                        &mut st.provider,
-                        "local_qwen".to_string(),
-                        bi(
-                            "🧠 Lokales Qwen 3.5 4B (100% offline, kein API-Key, Vulkan GPU / CPU)",
-                            "🧠 Local Qwen 3.5 4B (100% offline, no API key, Vulkan GPU / CPU)",
-                        ),
-                    );
-                    ui.radio_value(
-                        &mut st.provider,
-                        "ollama".to_string(),
-                        bi(
-                            "🦙 Ollama (lokaler Server http://127.0.0.1:11434)",
-                            "🦙 Ollama (local server http://127.0.0.1:11434)",
-                        ),
-                    );
-                    ui.radio_value(
-                        &mut st.provider,
-                        "gemini".to_string(),
-                        bi(
-                            "☁ Google Gemini API (eigenen kostenlosen API-Key eingeben)",
-                            "☁ Google Gemini API (bring your own free API key)",
-                        ),
-                    );
-                    ui.add_space(6.0);
-                    let ready = local_llm::is_local_ready(cfg);
-                    ui.label(
-                        RichText::new(if ready {
-                            bi(
-                                "✅ Qwen 3.5 4B lokal gefunden und startklar!",
-                                "✅ Qwen 3.5 4B found locally and ready to go!",
-                            )
-                        } else {
-                            bi(
-                                "ℹ Den 1-Klick-Download für Qwen 3.5 4B findest du sofort in Einstellungen → KI-Gehirn.",
-                                "ℹ You can download Qwen 3.5 4B in 1 click inside Settings → AI Brain.",
-                            )
-                        })
-                        .color(COL_MUTED)
-                        .size(12.0),
-                    );
-
+                    let model = local_llm::selected_model(cfg);
+                    ui.label(RichText::new(bi("🧠 Das KI-Gehirn läuft komplett auf deinem PC", "🧠 The AI brain runs entirely on your PC")).strong().color(COL_TEXT));
+                    ui.label(RichText::new(if is_en() {
+                        format!("No cloud, no account. For your PC we suggest {} – the performance test in Settings → AI Brain measures every model that fits and keeps the best.", model.label())
+                    } else {
+                        format!("Keine Cloud, kein Konto. Für deinen PC empfehlen wir {} – der Leistungstest unter Einstellungen → KI-Gehirn misst jedes passende Modell und behält das beste.", model.label())
+                    }).color(COL_MUTED).size(12.0));
+                    ui.label(RichText::new(local_llm::Hardware::detect().summary()).color(COL_MUTED).size(11.5));
                     ui.add_space(8.0);
                     ui.separator();
                     ui.add_space(6.0);
 
                     ui.label(
                         RichText::new(bi(
-                            "🔒 Lokales Chat- & Kontext-Gedächtnis (Opt-In)",
-                            "🔒 Local Chat & Context Memory (Opt-In)",
+                            "🔒 Darf sich dein Begleiter Gespräche und Spiele merken?",
+                            "🔒 May your companion remember chats and play?",
                         ))
                         .strong()
                         .color(COL_TEXT),
@@ -282,8 +237,8 @@ pub fn ui(
                         "• Left-click me: Open chat input",
                     ));
                     ui.label(bi(
-                        "• Doppelklick: Großes Chatfenster mit Qwen 3.5 4B 💬",
-                        "• Double-click: Big chat window with Qwen 3.5 4B 💬",
+                        "• Doppelklick: Großes Chatfenster mit lokaler KI 💬",
+                        "• Double-click: Big chat window with local AI 💬",
                     ));
                     ui.label(bi(
                         "• Ziehen & Werfen: Physikalisch abprallen lassen!",
@@ -341,13 +296,11 @@ pub fn ui(
                         cfg.set_str("pet.user_name", st.user_name.trim());
                     }
                     cfg.set_str("pet.character", &st.char_id);
-                    cfg.set_str("ai.provider", &st.provider);
                     cfg.set_str("season_world.mode", &st.world_mode);
                     cfg.set_str("season_world.theme", &st.season_theme);
-                    cfg.set_bool("privacy.consent_given", st.consent_local_memory);
-                    cfg.set_bool("privacy.save_chats", st.consent_local_memory);
-                    cfg.set_bool("privacy.remember", st.consent_local_memory);
-                    cfg.set_bool("privacy.use_history", st.consent_local_memory);
+                    // Programs, screen and routine stay off: they are opted into separately in Settings.
+                    cfg.set_bool("learning.chat", st.consent_local_memory);
+                    cfg.set_bool("learning.play", st.consent_local_memory);
                     cfg.set_bool("first_run_done", true);
                     cfg.set_bool("autostart", st.autostart);
                     crate::dialogs::settings::set_windows_autostart(st.autostart);

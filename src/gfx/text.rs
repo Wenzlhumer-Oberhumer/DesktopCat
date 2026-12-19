@@ -8,6 +8,7 @@ pub enum FontStyle {
     Bold,
     Black,
     Print,
+    Icon,
 }
 
 pub struct FontManager {
@@ -15,6 +16,7 @@ pub struct FontManager {
     bold: Font,
     black: Font,
     print: Font,
+    icon: Font,
 }
 
 fn load_font_bytes(candidates: &[&str]) -> Option<Font> {
@@ -55,11 +57,17 @@ impl FontManager {
             r"C:\Windows\Fonts\segoeui.ttf",
         ])
         .unwrap_or_else(|| regular.clone());
+        let icon = load_font_bytes(&[
+            r"C:\Windows\Fonts\SegoeIcons.ttf",
+            r"C:\Windows\Fonts\segmdl2.ttf",
+        ])
+        .unwrap_or_else(|| regular.clone());
         Self {
             regular,
             bold,
             black,
             print,
+            icon,
         }
     }
 
@@ -69,6 +77,7 @@ impl FontManager {
             FontStyle::Bold => &self.bold,
             FontStyle::Black => &self.black,
             FontStyle::Print => &self.print,
+            FontStyle::Icon => &self.icon,
         }
     }
 }

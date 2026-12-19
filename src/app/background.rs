@@ -1,11 +1,11 @@
 use super::*;
 
 impl App {
-    /// Results of background threads (AI, weather, updater, model install).
+    /// Results of background threads (AI, weather, updater).
     pub(super) fn handle_background_results(&mut self) {
         let seasons_only = self.seasons_only;
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
-        let App { cfg, store, pet, bubble, update_prompt, dialogs, chat_history, pending_update, current_weather, running, streaming_reply, reminders, bg_rx, .. } = self;
+        let App { cfg, store, pet, bubble, update_prompt, dialogs, pending_update, current_weather, running, streaming_reply, reminders, bg_rx, .. } = self;
         // Background task results (AI, Weather, Auto-updater)
         while let Ok(res) = bg_rx.try_recv() {
             match res {
@@ -22,15 +22,25 @@ impl App {
                         }
                     }
                 }
-                BgResult::ChatReply { reply, user_msg } => {
+                BgResult::Diary { epoch, key, text } => {
+                    if cfg.get_bool("learning.chat", false) && store.memory_epoch() == epoch {
+                        store.set_stat(&key, &text);
+                    }
+                }
+                BgResult::ChatReply { reply, save_epoch } => {
+                    let remember = cfg.get_bool("learning.chat", false) && save_epoch == Some(store.memory_epoch());
                     let (reply, tools) = crate::context::extract_tools(&reply);
                     if cfg.get_bool("voice.tts", true) {
                         crate::voice::speak(&reply);
                     }
                     // Daily diary (#5): written once a day while the model is loaded anyway.
                     let diary_key = format!("diary:{}", chrono::Local::now().format("%Y-%m-%d"));
-                    if store.get_stat(&diary_key).is_none() && crate::local_llm::is_local_ready(&cfg) {
-                        store.set_stat(&diary_key, "…");
+                    if remember {
+                        store.add_message("assistant", &reply, &pet.character_id);
+                    }
+                    if remember && crate::llm::is_ready(cfg) && store.get_stat(&diary_key).is_none() {
+                        let epoch = store.memory_epoch();
+                        let tx = self.bg_tx.clone();
                         let (cfg_bg, store_bg) = (cfg.clone(), Arc::clone(&store));
                         let pet = cfg.get_str("pet.name", "Kylie");
                         std::thread::spawn(move || {
@@ -45,9 +55,8 @@ impl App {
                                 if en { "English" } else { "auf Deutsch" },
                                 log.join(" | ")
                             );
-                            match crate::llm::ask_prompt(&cfg_bg, &prompt, 40.0, 140) {
-                                Ok(t) => store_bg.set_stat(&diary_key, t.trim()),
-                                Err(_) => store_bg.set_stat(&diary_key, ""),
+                            if let Ok(text) = crate::llm::ask_prompt(&cfg_bg, &prompt, 40.0, 140) {
+                                let _ = tx.send(BgResult::Diary { epoch, key: diary_key, text });
                             }
                         });
                     }
@@ -57,35 +66,13 @@ impl App {
                                 reminders.push((Instant::now() + Duration::from_secs(minutes as u64 * 60), text));
                             }
                             crate::context::Tool::Note(n) => {
-                                store.add_fact(&n, None, "note");
+                                if remember {
+                                    store.add_fact(&n, None, "note");
+                                }
                             }
                         }
                     }
                     let was_streaming = std::mem::take(&mut *streaming_reply);
-                    // Long-term memory: let the (still loaded) model distill new facts in the background.
-                    if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.remember", true)
-                        && crate::local_llm::is_local_ready(&cfg)
-                    {
-                        let (cfg_bg, store_bg) = (cfg.clone(), Arc::clone(&store));
-                        let (u, r) = (user_msg.clone(), reply.clone());
-                        std::thread::spawn(move || {
-                            let name = cfg_bg.get_str("pet.user_name", "Boss");
-                            let prompt = crate::chat::fact_extraction_prompt(&name, &u, &r);
-                            if let Ok(ans) = crate::llm::ask_prompt(&cfg_bg, &prompt, 30.0, 90) {
-                                store_bg.add_facts_dedup(&crate::chat::parse_extracted_facts(&ans));
-                            }
-                        });
-                    }
-                    chat_history.push((user_msg, reply.clone()));
-                    if chat_history.len() > 8 {
-                        chat_history.remove(0);
-                    }
-                    if cfg.get_bool("privacy.consent_given", false)
-                        && cfg.get_bool("privacy.save_chats", true)
-                    {
-                        store.add_message("assistant", &reply, &pet.character_id);
-                    }
                     pet.physics.working_until = None;
                     dialogs.push_chat_reply(&reply);
                     if !cat_fullscreen_hidden {
@@ -161,17 +148,6 @@ impl App {
                     update_prompt.hide();
                 }
                 BgResult::UpdateCheck(_) => {}
-                BgResult::ModelInstalled(label) => {
-                    if !cat_fullscreen_hidden {
-                        let (ax, ay) = pet.physics.head_anchor();
-                        let msg = if i18n::lang() == "en" {
-                            format!("🧠 New brain installed: {label}! I'm smarter now 🐾")
-                        } else {
-                            format!("🧠 Neues Gehirn installiert: {label}! Jetzt bin ich schlauer 🐾")
-                        };
-                        bubble.show(&msg, ax, ay, Some(6.0));
-                    }
-                }
             }
         }
     }

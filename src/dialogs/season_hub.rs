@@ -24,6 +24,7 @@ pub fn ui(
     cfg: &Config,
     seasons_only: bool,
     actions: &mut Vec<DialogAction>,
+    _store: &crate::memory_store::MemoryStore,
 ) {
     ui.heading(
         RichText::new(bi("❄ Saison-Welt Zentrale", "❄ Season World Hub"))

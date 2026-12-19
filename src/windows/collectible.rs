@@ -21,9 +21,11 @@ pub fn item_for(theme: ActiveTheme) -> (&'static str, &'static str, &'static str
     match theme {
         ActiveTheme::Spring => ("egg", "Osterei", "Easter egg"),
         ActiveTheme::Summer => ("firefly", "Glühwürmchen", "Firefly"),
-        ActiveTheme::Autumn | ActiveTheme::Halloween => ("leaf", "Goldenes Blatt", "Golden leaf"),
+        ActiveTheme::Autumn => ("leaf", "Goldenes Blatt", "Golden leaf"),
+        ActiveTheme::Halloween => ("pumpkin", "Leuchtkürbis", "Glowing pumpkin"),
         ActiveTheme::Winter => ("snowball", "Glitzer-Schneeball", "Sparkly snowball"),
-        ActiveTheme::NewYear | ActiveTheme::StarryNight => ("star", "Sternschnuppe", "Shooting star"),
+        ActiveTheme::NewYear => ("spark", "Wunschfunke", "Wish spark"),
+        ActiveTheme::StarryNight => ("star", "Sternschnuppe", "Shooting star"),
     }
 }
 
@@ -67,6 +69,12 @@ impl Collectible {
     }
 
     pub fn tick(&mut self, theme: ActiveTheme, enabled: bool) {
+        if theme != self.theme {
+            self.theme = theme;
+            self.born = None;
+            self.win.hide();
+            self.next_spawn = Instant::now() + Duration::from_secs(30);
+        }
         if !enabled {
             if self.born.take().is_some() {
                 self.win.hide();
@@ -80,7 +88,9 @@ impl Collectible {
                 self.theme = theme;
                 self.x = (mon.work.0 + rng.gen_range(80..(mon.work.2 - 80).max(81))) as f32;
                 self.y = (mon.work.1 + rng.gen_range(80..(mon.work.3 / 2).max(81))) as f32;
-                self.vx = rng.gen_range(-0.6..0.6);
+                let center = mon.work.0 + mon.work.2 / 2;
+                let dir = if self.x < center as f32 { 1.0 } else { -1.0 };
+                self.vx = dir * rng.gen_range(0.08..0.3);
                 self.born = Some(Instant::now());
                 self.win.show();
             }
@@ -119,6 +129,23 @@ impl Collectible {
             "leaf" => {
                 c.draw_ellipse_center(28.0, 28.0, 10.0, 16.0, Some(&fill(240, 180, 50)), Some(pen));
                 c.draw_line(28.0, 14.0, 28.0, 46.0, Pen::round(Color::from_rgba8(170, 110, 30, a(255)), 1.4));
+            }
+            "pumpkin" => {
+                c.draw_line(28.0, 15.0, 32.0, 9.0, Pen::round(Color::from_rgba8(78, 136, 74, a(255)), 4.0));
+                for x in [20.0, 36.0, 28.0] {
+                    c.draw_ellipse_center(x, 29.0, 10.0, 14.0, Some(&fill(248, 129, 36)), Some(pen.clone()));
+                }
+                for x in [22.0, 34.0] {
+                    c.draw_ellipse_center(x, 26.0, 3.0, 4.0, Some(&fill(255, 247, 146)), None);
+                }
+            }
+            "spark" => {
+                for i in 0..8 {
+                    let (dy, dx) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                    c.draw_line(28.0 + dx * 7.0, 28.0 + dy * 7.0, 28.0 + dx * 17.0, 28.0 + dy * 17.0,
+                        Pen::round(Color::from_rgba8(255, 116, 73, a(255)), 3.0));
+                }
+                c.draw_ellipse_center(28.0, 28.0, 6.0, 6.0, Some(&fill(255, 241, 130)), Some(pen));
             }
             "snowball" => {
                 c.draw_ellipse_center(28.0, 28.0, 13.0, 13.0, Some(&fill(250, 252, 255)), Some(Pen::round(Color::from_rgba8(160, 190, 220, a(255)), 1.4)));

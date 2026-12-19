@@ -100,10 +100,16 @@ impl App {
             for f in &mut *room {
                 f.tick();
             }
-            collectible.tick(
-                season_world.active_theme,
-                !seasons_only && season_world.effects_visible() && !cat_fullscreen_hidden && cfg.get_bool("fun.minigames", true),
-            );
+        }
+
+        let visible = season_world.collectible_visible();
+        collectible.tick(season_world.active_theme, visible && cfg.get_bool("fun.minigames", true));
+        if seasons_only || !season_world.mode.shows_cat() {
+            if visible {
+                bubble.tick();
+            } else if bubble.visible_until.is_some() {
+                bubble.hide();
+            }
         }
 
         if !paused_fullscreen {

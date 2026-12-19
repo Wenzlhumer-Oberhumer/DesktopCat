@@ -1,6 +1,7 @@
 pub mod character_tree;
 pub mod chat;
 pub mod friendship;
+pub mod life;
 pub mod onboarding;
 pub mod season_hub;
 pub mod settings;
@@ -19,6 +20,7 @@ use crate::sprites::render_preview;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogPage {
+    Life,
     Settings,
     Onboarding,
     CharacterTree,
@@ -152,6 +154,7 @@ impl Drop for DialogHost {
 /// Settings, characters, friendship and season world share one window with a sidebar (#16).
 const HUB_SIZE: [f32; 2] = [940.0, 640.0];
 const HUB_PAGES: &[(DialogPage, &str, &str)] = &[
+    (DialogPage::Life, "★ Kylies Welt", "★ Kylie’s world"),
     (DialogPage::Settings, "⚙ Einstellungen", "⚙ Settings"),
     (DialogPage::CharacterTree, "🌳 Charaktere", "🌳 Characters"),
     (DialogPage::Friendship, "💖 Freundschaft", "💖 Friendship"),
@@ -161,6 +164,7 @@ const HUB_PAGES: &[(DialogPage, &str, &str)] = &[
 fn page_spec(page: DialogPage) -> (&'static str, [f32; 2]) {
     let en = is_en();
     match page {
+        DialogPage::Life => (bi("Kylies Welt", "Kylie’s world"), HUB_SIZE),
         DialogPage::Settings => (
             if en { "Desktop Cat — Settings" } else { "Desktop Cat — Einstellungen" },
             HUB_SIZE,
@@ -511,6 +515,7 @@ struct DialogHostApp {
     onboarding_state: onboarding::OnboardingState,
     tree_state: character_tree::CharacterTreeState,
     chat_state: chat::ChatState,
+    life: life::LifeUi,
 }
 
 impl DialogHostApp {
@@ -540,6 +545,7 @@ impl DialogHostApp {
             onboarding_state,
             tree_state,
             chat_state: chat::ChatState::new(),
+            life: life::LifeUi::new(),
         }
     }
 
@@ -613,7 +619,7 @@ impl eframe::App for DialogHostApp {
                     ui.label(RichText::new("🐾 Desktop Cat").color(COL_ACCENT).strong().size(17.0));
                     ui.add_space(12.0);
                     for (p, de, en) in HUB_PAGES {
-                        let pet_page = matches!(p, DialogPage::CharacterTree | DialogPage::Friendship);
+                        let pet_page = matches!(p, DialogPage::Life | DialogPage::CharacterTree | DialogPage::Friendship);
                         if self.seasons_only && pet_page {
                             continue;
                         }
@@ -641,6 +647,7 @@ impl eframe::App for DialogHostApp {
             .show(ctx, |ui| {
                 ui.set_opacity(opacity);
                 match self.page {
+                    DialogPage::Life => self.life.show(ui, &self.cfg, &self.store, &self.act_tx),
                     DialogPage::Settings => {
                         settings::ui(
                             ui,
@@ -650,6 +657,7 @@ impl eframe::App for DialogHostApp {
                             self.seasons_only,
                             &mut actions,
                             &mut close_now,
+                            &self.store,
                         );
                     }
                     DialogPage::Onboarding => {
@@ -678,14 +686,14 @@ impl eframe::App for DialogHostApp {
                         friendship::ui(ui, &self.cfg, &self.store);
                     }
                     DialogPage::SeasonHub => {
-                        season_hub::ui(ui, &self.cfg, self.seasons_only, &mut actions);
+                        season_hub::ui(ui, &self.cfg, self.seasons_only, &mut actions, &self.store);
                     }
                     DialogPage::Snooze => {
                         snooze::ui(ui, &mut actions, &mut close_now);
                     }
                     DialogPage::Chat => {
                         let name = self.cfg.get_str("pet.name", "Kylie");
-                        chat::ui(ui, ctx, &self.store, &name, &mut self.chat_state, &mut actions);
+                        chat::ui(ui, ctx, &self.cfg, &self.store, &name, &mut self.chat_state, &mut actions);
                     }
                 }
             });
@@ -716,4 +724,37 @@ mod tests {
         assert!(ctx.fonts(|f| f.has_glyphs(&font, "→←↩")), "arrows still missing");
         println!("before fallback: {before}");
     }
+}
+
+/// Per-source learning consent (shared by Settings and Friendship). Switching a source off
+/// asks whether to keep or erase what it already stored.
+pub fn learning_toggles(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) -> bool {
+    let pending_id = egui::Id::new("learning_revoke_pending");
+    let mut changed = false;
+    for (key, de, en) in crate::context::SOURCES {
+        let mut on = cfg.get_bool(key, false);
+        if ui.checkbox(&mut on, bi(de, en)).changed() {
+            cfg.set_bool(key, on);
+            cfg.save();
+            changed = true;
+            ui.ctx().data_mut(|d| if on { d.remove::<&'static str>(pending_id) } else { d.insert_temp(pending_id, key) });
+        }
+    }
+    if let Some(key) = ui.ctx().data(|d| d.get_temp::<&'static str>(pending_id)) {
+        ui.label(RichText::new(bi(
+            "Freigabe entfernt. Was soll mit dem bereits Gelernten passieren?",
+            "Permission removed. What should happen to what was already learned?",
+        )).color(COL_ACCENT));
+        ui.horizontal_wrapped(|ui| {
+            let keep = ui.button(bi("Behalten (wird nicht mehr benutzt)", "Keep (no longer used)")).clicked();
+            let erase = ui.button(bi("🗑 Löschen", "🗑 Delete")).clicked();
+            if erase {
+                let _ = store.erase_learning(Some(key));
+            }
+            if keep || erase {
+                ui.ctx().data_mut(|d| d.remove::<&'static str>(pending_id));
+            }
+        });
+    }
+    changed
 }

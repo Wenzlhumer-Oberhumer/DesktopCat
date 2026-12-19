@@ -43,7 +43,7 @@ impl App {
                 *last_curious_t = Instant::now();
                 let stats_map = store.all_stats();
                 if !icard.is_visible() && should_ask_curious(Local::now(), &stats_map, &cfg) {
-                    let facts = store.facts();
+                    let facts = store.enabled_facts(cfg);
                     let lang = cfg.get_str("language", "de");
                     let en = lang.eq_ignore_ascii_case("en");
                     let card_opt = if rand::thread_rng().gen_bool(0.3) && !facts.is_empty() {
@@ -132,8 +132,8 @@ impl App {
             });
         }
 
-        if cfg.get_bool("context.enabled", true) {
-            ctx_tracker.poll(&season_world.own_hwnds());
+        if cfg.get_bool("learning.apps", false) || cfg.get_bool("learning.screen", false) {
+            ctx_tracker.poll(&season_world.own_hwnds(), cfg);
             if !cat_fullscreen_hidden && !bubble.is_visible() {
                 if let Some(msg) = ctx_tracker.nudge(i18n::lang() == "en") {
                     let (ax, ay) = pet.physics.head_anchor();

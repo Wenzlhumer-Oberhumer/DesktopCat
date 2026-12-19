@@ -60,7 +60,6 @@ fn strings() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
         m.insert("menu.show_bed", ("🛏️ Bett einblenden", "🛏️ Show bed"));
         m.insert("menu.sub_learn", ("💖  Freundschaft & Lernen", "💖  Friendship & Learning"));
         m.insert("tray.pet_hidden_notify", ("{name} macht ein Päuschen! 💤 Klicke auf das Icon in der Taskleiste oder drücke {hotkey}, um sie zurückzuholen.", "{name} is taking a break! 💤 Click the taskbar icon or press {hotkey} to bring them back."));
-        m.insert("menu.enter_key", ("🔑  Gemini-Key eintragen", "🔑  Enter Gemini Key"));
         m.insert("menu.input", ("💬  Befehl eingeben", "💬  Enter Command"));
         m.insert("menu.friendship", ("💖  Freundschaft", "💖  Friendship"));
         m.insert("menu.photo", ("📸  Foto mit {name}", "📸  Photo with {name}"));
@@ -156,17 +155,6 @@ fn strings() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
         m.insert("common.cancel", ("Abbrechen", "Cancel"));
         m.insert("data.btn_wipe_all", ("🧹  Alles vergessen", "🧹  Forget Everything"));
 
-        // -- Gemini API --
-        m.insert("gemini.no_internet", ("Keine Internetverbindung zu Gemini 📡", "No internet connection to Gemini 📡"));
-        m.insert("gemini.invalid_key", ("Mein API-Key ist ungültig – bitte in den Einstellungen neu eintragen 🔑", "My API key is invalid – please re-enter it in settings 🔑"));
-        m.insert("gemini.quota_exceeded", ("Mein Gratis-Kontingent ist gerade aufgebraucht – versuch es gleich nochmal 😿", "My free quota is currently exhausted – please try again shortly 😿"));
-        m.insert("gemini.overloaded", ("Gemini ist gerade überlastet – versuch es gleich nochmal 😿", "Gemini is currently overloaded – please try again shortly 😿"));
-        m.insert("gemini.enter_key_first", ("Bitte zuerst in den Einstellungen deinen Gemini-Key eintragen 🔑", "Please enter your Gemini key in settings first 🔑"));
-        m.insert("gemini.unreachable", ("Gemini ist gerade nicht erreichbar 😿", "Gemini is currently unreachable 😿"));
-        m.insert("gemini.timeout", ("Die KI antwortet nicht (Zeitüberschreitung) ⌛", "The AI is not responding (timeout) ⌛"));
-        m.insert("gemini.blocked", ("Die KI wollte darauf nicht antworten", "The AI chose not to answer this"));
-        m.insert("gemini.error", ("Gemini-Fehler {code}: {msg}", "Gemini error {code}: {msg}"));
-        m.insert("gemini.daily_limit", ("Für heute habe ich genug geplaudert – morgen wieder! 🐾", "I have chatted enough for today – see you tomorrow! 🐾"));
 
         // -- Onboarding --
         m.insert("onboarding.q1_welcome", ("Hiii! 👋 Ich bin {name}, deine neue Desktop-Katze. Ich würde dich gern kennenlernen – ist das okay?", "Hiii! 👋 I am {name}, your new desktop companion. I'd love to get to know you – is that okay?"));
@@ -205,13 +193,6 @@ fn strings() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
         m.insert("onboarding.q9_chip_rare", ("Nur wenn du mich rufst 🤫", "Only when called 🤫"));
         m.insert("onboarding.q10_city", ("In welcher Stadt bist du ungefähr? Dann kann ich dir morgens das Wetter sagen ☀️", "Which city are you in approximately? Then I can tell you the weather in the morning ☀️"));
         m.insert("onboarding.q10_placeholder", ("z. B. Berlin, Wien, Linz...", "e.g. Berlin, Vienna, London..."));
-        m.insert("onboarding.q11_key", ("Wie soll mein kleines Katzen-Gehirn laufen? Am besten direkt lokal mit Qwen 3.5 4B (gratis & privat auf deinem PC) oder per Gemini-Key!", "How should my little cat brain run? Best locally with Qwen 3.5 4B (free & private on your PC) or with a Gemini key!"));
-        m.insert("onboarding.q11_get_key", ("🌐 Gratis-Key holen (Google AI Studio)", "🌐 Get free key (Google AI Studio)"));
-        m.insert("onboarding.q11_placeholder", ("Gemini API-Key einfügen (AIzaSy...)", "Paste Gemini API key (AIzaSy...)"));
-        m.insert("onboarding.q11_btn_check", ("Prüfen & Speichern", "Verify & Save"));
-        m.insert("onboarding.q11_skip", ("Ohne KI weitermachen", "Continue without AI"));
-        m.insert("onboarding.q11_success", ("Juhu! Jetzt bin ich richtig schlau und kann mit dir plaudern! 🧠✨", "Yay! Now I am super smart and ready to chat! 🧠✨"));
-        m.insert("onboarding.q11_invalid", ("Der Schlüssel konnte nicht bestätigt werden 🥺 Bitte prüfe ihn nochmal.", "Could not verify this key 🥺 Please check it again."));
         m.insert("onboarding.q12_character", ("Willst du mich so lassen oder lieber eine andere Figur?", "Would you like to keep me as I am, or choose another character?"));
         m.insert("onboarding.q12_btn_keep", ("Mit dieser Figur weitermachen ▶", "Continue with this character ▶"));
         m.insert("onboarding.q13_privacy", ("Hier noch deine Datenschutzeinstellungen – alles bleibt auf deinem PC:", "Here are your privacy settings – everything stays on your PC:"));
@@ -250,7 +231,6 @@ fn strings() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
         m.insert("say.no_cards", ("Du hast noch keine Lernkarten! 📚", "You don't have any flashcards yet! 📚"));
         m.insert("say.quiz_start", ("Quiz-Runde startet! 📚 ({n} Karten)", "Quiz round starting! 📚 ({n} cards)"));
         m.insert("say.quiz_cancelled", ("Quiz abgebrochen. Wir üben ein andermal weiter! 🐾", "Quiz cancelled. We'll practice another time! 🐾"));
-        m.insert("say.cards_need_key", ("Für automatische KI-Lernkarten trage bitte erst deinen Gemini-Key ein 🔑", "For automatic AI flashcards, please enter your Gemini key first 🔑"));
         m.insert("say.cards_creating", ("Ich erstelle {count} Lernkarten zu „{topic}“ für dich... 🧠📚", "I'm creating {count} flashcards about “{topic}” for you... 🧠📚"));
         m.insert("say.cards_done", ("Fertig! 🎉 {n} Lernkarten im Deck „{deck_name}“ gespeichert.", "Done! 🎉 {n} flashcards saved in the deck “{deck_name}”."));
         m.insert("say.cards_failed", ("Konnte keine Karten erstellen: {err}", "Couldn't create any cards: {err}"));
@@ -270,19 +250,16 @@ fn strings() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
         m.insert("say.note_stuck", ("Haftnotiz angeklebt! 📌", "Sticky note attached! 📌"));
         m.insert("say.done_great", ("Erledigt! Super gemacht! ✨", "Done! Well done! ✨"));
         m.insert("say.select_first", ("Markier erst etwas und drück Strg+C 😺", "Select something first and press Ctrl+C 😺"));
-        m.insert("say.explain_need_key", ("Für Erklärungen brauche ich meinen KI-Modus 🔑", "I need my AI mode for explanations 🔑"));
         m.insert("say.looking", ("Ich schau's mir an... 🐾", "Let me take a look... 🐾"));
         m.insert("say.error", ("Fehler: {err} 😿", "Error: {err} 😿"));
-        m.insert("say.doctor_need_key", ("Für den Fehlermeldungs-Doktor brauche ich meinen Gemini-Key 🔑", "I need my Gemini key for the error doctor 🔑"));
         m.insert("say.doctor_scanning", ("Ich untersuche den Bildschirm... 🩺", "Examining the screen... 🩺"));
         m.insert("say.doctor_error", ("Doktor-Fehler: {err} 😿", "Doctor error: {err} 😿"));
-        m.insert("say.guide_need_key", ("Für die Klick-Anleitung brauche ich meinen Gemini-Key 🔑", "I need my Gemini key for the click guide 🔑"));
         m.insert("say.guide_start", ("IT-Support-Modus aktiviert! 🕶️ Ich zeig's dir Schritt für Schritt.", "IT support mode activated! 🕶️ I'll show you step by step."));
         m.insert("say.guide_step_failed", ("Konnte den nächsten Schritt nicht laden: {err} 😿", "Couldn't load the next step: {err} 😿"));
         m.insert("say.guide_done", ("Geschafft! 🎉", "Done! 🎉"));
         m.insert("say.guide_ended", ("Klick-Anleitung beendet! 🐾", "Click guide finished! 🐾"));
         m.insert("data.wipe_title", ("Alles vergessen", "Forget everything"));
-        m.insert("data.wipe_text", ("Wirklich alles vergessen? Das kann nicht rückgängig gemacht werden.\nAlle Chats, gemerkten Fakten und Statistiken werden unwiderruflich gelöscht.", "Really forget everything? This cannot be undone.\nAll chats, remembered facts and statistics will be permanently deleted."));
+        m.insert("data.wipe_text", ("Wirklich alles vergessen? Das kann nicht rückgängig gemacht werden.\nChats, Tagebuch und Erinnerungen werden gelöscht. Spielstände bleiben erhalten.", "Really forget everything? This cannot be undone.\nChats, diary and memories will be deleted. Game progress is kept."));
         m.insert("data.reset_title", ("Zurückgesetzt", "Reset"));
         m.insert("data.reset_text", ("Alle Daten wurden vollständig gelöscht. 🧹✨", "All data has been completely deleted. 🧹✨"));
         m.insert("common.file_filter_txt", ("Textdateien (*.txt);;Alle Dateien (*.*)", "Text files (*.txt);;All files (*.*)"));
@@ -291,7 +268,6 @@ fn strings() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
         m.insert("common.error_title", ("Fehler", "Error"));
         m.insert("onboarding.none", ("Keine", "None"));
         m.insert("onboarding.privacy_ack", ("Datenschutz bestätigt ✓", "Privacy confirmed ✓"));
-        m.insert("onboarding.key_entered", ("🔑 [API-Key eingegeben]", "🔑 [API key entered]"));
 
         // -- Saison-Welt & Events --
         m.insert("menu.season_world", ("✨  Saison-Welt & Events", "✨  Season World & Events"));
@@ -319,11 +295,6 @@ fn strings() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
         m.insert("season_world.prop_done_newyear", ("Frohes Neues! 🎆✨ (+3 FP)", "Happy New Year! 🎆✨ (+3 FP)"));
         m.insert("season_world.prop_done_starry", ("Mach dir einen Wunsch! 🌠✨ (+3 FP)", "Make a wish! 🌠✨ (+3 FP)"));
 
-        // -- Lokales Qwen 3.5 4B Gehirn --
-        m.insert("local_ai.title", ("🧠 Lokales Qwen 3.5 4B Katzen-Gehirn", "🧠 Local Qwen 3.5 4B Cat Brain"));
-        m.insert("local_ai.download_btn", ("⬇️ Qwen 3.5 4B + Vulkan-Engine laden (~2,8 GB)", "⬇️ Download Qwen 3.5 4B + Vulkan Engine (~2.8 GB)"));
-        m.insert("local_ai.ready", ("🟢 Qwen 3.5 4B bereit (100% lokal & unbegrenzt)", "🟢 Qwen 3.5 4B ready (100% local & unlimited)"));
-        m.insert("local_ai.running", ("🟢 Qwen 3.5 4B aktiv im Arbeitsspeicher/GPU", "🟢 Qwen 3.5 4B running in RAM/GPU"));
         m.insert("local_ai.missing", ("⚪ Noch nicht heruntergeladen", "⚪ Not downloaded yet"));
 
         m

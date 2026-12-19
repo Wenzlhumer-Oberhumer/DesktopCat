@@ -1,7 +1,6 @@
 pub mod accessories;
 pub mod achievements;
 pub mod app;
-pub mod auth;
 pub mod chat;
 pub mod config;
 pub mod context;
@@ -11,7 +10,6 @@ pub mod voice;
 pub mod daily;
 pub mod dialogs;
 pub mod fun;
-pub mod gemini;
 pub mod gfx;
 pub mod i18n;
 pub mod llm;

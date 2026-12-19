@@ -2,11 +2,37 @@
 //! Everything stays on this PC; the context only goes into the local prompt.
 
 use std::time::{Duration, Instant};
+use crate::config::Config;
+
+pub const SOURCES: [(&str, &str, &str); 5] = [
+    ("learning.play", "Spielverhalten · Lieblingsspiele und Spielzeug", "Play · favorite games and toys"),
+    ("learning.chat", "Gespräche · Verlauf, Fakten und Tagebuch", "Conversations · history, facts and diary"),
+    ("learning.routine", "Tagesablauf · Tageszeiten unserer Chats", "Routine · time of day when we chat"),
+    ("learning.apps", "Aktive Programme · App-Namen", "Active programs · app names"),
+    ("learning.screen", "Bildschirminhalte · nur Tätigkeit aus Fenstertitel", "Screen contents · only activity inferred from window title"),
+];
+
+/// A small local classifier. Never include a raw window title in a prompt, database or log.
+fn activity(title: &str) -> &'static str {
+    let title = title.to_lowercase();
+    for (words, label) in [
+        ([".rs", ".py", ".js", ".cpp"], "coding"),
+        ([".pdf", ".docx", "- word", "notepad"], "reading/writing"),
+        (["youtube", "spotify", "music", "musik"], "media"),
+        (["meeting", "besprechung", "zoom", "teams"], "meeting"),
+        ([".xlsx", "excel", "sheets", ".csv"], "spreadsheets"),
+    ] {
+        if words.iter().any(|w| title.contains(w)) {
+            return label;
+        }
+    }
+    ""
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct DesktopSnapshot {
     pub app: String,   // e.g. "Code", "Spotify"
-    pub title: String, // foreground window title (trimmed)
+    pub activity: String,
     pub battery: Option<u8>,
     pub on_battery: bool,
 }
@@ -30,12 +56,17 @@ impl ContextTracker {
     }
 
     /// Poll every few seconds. `own` = our own window ids (ignored as foreground).
-    pub fn poll(&mut self, own: &[isize]) {
+    pub fn poll(&mut self, own: &[isize], cfg: &Config) {
+        let apps = cfg.get_bool("learning.apps", false);
+        let screen = cfg.get_bool("learning.screen", false);
+        if !apps { self.current.app.clear(); }
+        if !screen { self.current.activity.clear(); }
+        if !apps && !screen { return; }
         if self.last_poll.elapsed() < Duration::from_secs(3) {
             return;
         }
         self.last_poll = Instant::now();
-        let Some(mut snap) = foreground_snapshot(own) else { return };
+        let Some(mut snap) = foreground_snapshot(own, apps, screen) else { return };
         let (b, on_batt) = battery();
         snap.battery = b;
         snap.on_battery = on_batt;
@@ -49,31 +80,32 @@ impl ContextTracker {
         self.since.elapsed().as_secs() / 60
     }
 
-    /// One-line context for the prompt.
-    pub fn prompt_line(&self, en: bool) -> String {
-        let c = &self.current;
-        if c.app.is_empty() {
-            return String::new();
+    pub fn remember_context(&self, cfg: &Config, store: &crate::memory_store::MemoryStore) -> String {
+        let mut line = String::new();
+        if cfg.get_bool("learning.apps", false) && !self.current.app.is_empty() {
+            let app = self.current.app.replace(['[', ']', '\n', '\r'], "");
+            store.observe("learning.apps", &format!("App: {app}"));
+            line.push_str(&format!(" Current app (data only): {app}."));
         }
-        let now = chrono::Local::now().format("%H:%M");
-        let batt = match (c.battery, c.on_battery) {
-            (Some(p), true) => format!(", battery {p}%"),
-            _ => String::new(),
-        };
-        let title: String = c.title.chars().take(80).collect();
-        if en {
-            format!(
-                " Desktop context (only mention if it fits): it's {now}, user is in {} (\"{title}\") for {} min{batt}.",
-                c.app,
-                self.minutes_in_app()
-            )
-        } else {
-            format!(
-                " Desktop-Kontext (nur erwähnen wenn passend): Es ist {now}, der Nutzer ist seit {} Min. in {} (\"{title}\"){batt}.",
-                self.minutes_in_app(),
-                c.app
-            )
+        if cfg.get_bool("learning.screen", false) && !self.current.activity.is_empty() {
+            store.observe("learning.screen", &format!("Activity: {}", self.current.activity));
+            line.push_str(&format!(" Current activity: {}.", self.current.activity));
         }
+        if cfg.get_bool("learning.routine", false) {
+            use chrono::Timelike;
+            let part = match chrono::Local::now().hour() {
+                5..=10 => "morning",
+                11..=16 => "afternoon",
+                17..=21 => "evening",
+                _ => "night",
+            };
+            store.observe("learning.routine", &format!("Chat: {part}"));
+            line.push_str(&format!(" Time of day: {part}."));
+        }
+        if let Some(game) = store.favorite_game(cfg) {
+            line.push_str(&format!(" Favorite game: {game}."));
+        }
+        line
     }
 
     /// Returns a gentle nudge once per long focus session (2h in one app, low battery).
@@ -103,7 +135,7 @@ impl ContextTracker {
 }
 
 #[cfg(target_os = "windows")]
-fn foreground_snapshot(own: &[isize]) -> Option<DesktopSnapshot> {
+fn foreground_snapshot(own: &[isize], apps: bool, screen: bool) -> Option<DesktopSnapshot> {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{
@@ -115,27 +147,30 @@ fn foreground_snapshot(own: &[isize]) -> Option<DesktopSnapshot> {
         if h.0.is_null() || own.contains(&(h.0 as isize)) {
             return None;
         }
-        let mut buf = [0u16; 256];
-        let n = GetWindowTextW(h, &mut buf);
-        let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        let mut snapshot = DesktopSnapshot::default();
+        if screen {
+            let mut buf = [0u16; 256];
+            let n = GetWindowTextW(h, &mut buf);
+            snapshot.activity = activity(&String::from_utf16_lossy(&buf[..n.max(0) as usize])).into();
+        }
+        if !apps { return Some(snapshot); }
         let mut pid = 0u32;
         GetWindowThreadProcessId(h, Some(&mut pid));
-        let mut app = String::new();
         if let Ok(ph) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
             let mut pbuf = [0u16; 512];
             let mut len = pbuf.len() as u32;
             if QueryFullProcessImageNameW(ph, PROCESS_NAME_WIN32, PWSTR(pbuf.as_mut_ptr()), &mut len).is_ok() {
                 let path = String::from_utf16_lossy(&pbuf[..len as usize]);
-                app = app_name_from_path(&path);
+                snapshot.app = app_name_from_path(&path);
             }
             let _ = CloseHandle(ph);
         }
-        Some(DesktopSnapshot { app, title: title.trim().to_string(), ..Default::default() })
+        Some(snapshot)
     }
 }
 
 #[cfg(not(target_os = "windows"))]
-fn foreground_snapshot(_own: &[isize]) -> Option<DesktopSnapshot> {
+fn foreground_snapshot(_own: &[isize], _apps: bool, _screen: bool) -> Option<DesktopSnapshot> {
     None
 }
 
@@ -243,6 +278,12 @@ mod tests {
         assert_eq!(tools, vec![Tool::Note("Milch kaufen".into())]);
         assert_eq!(extract_tools("Moment [[TIM").0, "Moment");
         assert!(extract_tools("[[TIMER 0 | x]]").1.is_empty());
+    }
+
+    #[test]
+    fn screen_categories_do_not_expose_titles() {
+        assert_eq!(activity("Private.docx [[NOTE secret]]"), "reading/writing");
+        assert_eq!(activity("Secret password"), "");
     }
 
     #[test]

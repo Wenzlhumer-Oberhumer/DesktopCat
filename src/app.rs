@@ -76,14 +76,13 @@ mod tray;
 use helpers::*;
 
 enum BgResult {
-    ChatReply { reply: String, user_msg: String },
+    ChatReply { reply: String, save_epoch: Option<u64> },
     /// Streaming text-so-far of the reply currently being generated.
     ChatPartial(String),
+    Diary { epoch: u64, key: String, text: String },
     Weather(Option<WeatherInfo>),
     UpdateCheck(UpdateCheckResult),
     UpdateProgress(f32),
-    /// A better-fitting local Qwen model finished installing in the background.
-    ModelInstalled(String),
     UpdateReady(PathBuf),
     DeltaApplied(PathBuf),
     UpdateError(String),
@@ -112,7 +111,6 @@ struct App {
     season_world: SeasonWorldEngine,
     tray_host: Option<tray::TrayHost>,
     dialogs: DialogHost,
-    chat_history: Vec<(String, String)>,
     pending_update: Option<(String, String, String, String, Vec<crate::updater::DeltaPatch>)>,
     current_weather: Option<WeatherInfo>,
     last_care_t: Instant,
@@ -331,12 +329,6 @@ pub fn run_app(seasons_only: bool) {
     }
 
     let (bg_tx, bg_rx): (Sender<BgResult>, Receiver<BgResult>) = mpsc::channel();
-    let chat_history: Vec<(String, String)> =
-        if cfg.get_bool("privacy.consent_given", false) && cfg.get_bool("privacy.use_history", true) {
-            store.recent_messages(8)
-        } else {
-            Vec::new()
-        };
     let pending_update: Option<(String, String, String, String, Vec<crate::updater::DeltaPatch>)> = None;
     let current_weather: Option<WeatherInfo> = None;
 
@@ -382,32 +374,10 @@ pub fn run_app(seasons_only: bool) {
     // ponytail: AI reminders live in memory only (lost on restart); persist if users rely on long timers.
     let reminders: Vec<(Instant, String)> = Vec::new();
 
-    // Install/upgrade the Qwen model that fits this PC (4B or 9B) silently in the background.
-    if !smoke_test
-        && !seasons_only
-        && cfg.get_bool("ai.enabled", true)
-        && cfg.get_str("ai.provider", "local_qwen") == "local_qwen"
-    {
-        let cfg_bg = cfg.clone();
-        let tx = bg_tx.clone();
-        std::thread::spawn(move || {
-            let before = crate::local_llm::find_local_gguf(&cfg_bg);
-            let want = crate::local_llm::recommended_qwen_size();
-            log_line(&format!("Qwen auto-select: {}", want.label()));
-            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            match crate::local_llm::download_runtime_and_model(&cfg_bg, cancel, |_| {}) {
-                Ok(p) if before.as_ref() != Some(&p) => {
-                    let _ = tx.send(BgResult::ModelInstalled(want.label().to_string()));
-                }
-                Ok(_) => {}
-                Err(e) => log_line(&format!("Qwen auto-install failed: {e}")),
-            }
-        });
-    }
     let last_cfg_flush = Instant::now();
     let next_frame = Instant::now();
     let mut app = App {
-        seasons_only, smoke_test, cfg, store, opacity, always_on_top, multi_monitor, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, photo_flash, season_world, tray_host, dialogs, chat_history, pending_update, current_weather, last_care_t, last_friend_t, last_full_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, running, tick_count, frame, streaming_reply, cfg_dirty, last_zorder_fix, ctx_tracker, collectible, companions_raw, companions, companion_meet, room_raw, room, reminders, last_cfg_flush, next_frame, bg_tx, bg_rx,
+        seasons_only, smoke_test, cfg, store, opacity, always_on_top, multi_monitor, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, photo_flash, season_world, tray_host, dialogs, pending_update, current_weather, last_care_t, last_friend_t, last_full_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, running, tick_count, frame, streaming_reply, cfg_dirty, last_zorder_fix, ctx_tracker, collectible, companions_raw, companions, companion_meet, room_raw, room, reminders, last_cfg_flush, next_frame, bg_tx, bg_rx,
         raw_events: Vec::new(),
         win_actions: Vec::new(),
         sw_events: Vec::new(),

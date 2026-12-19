@@ -118,7 +118,9 @@ impl App {
                     cfg.save();
                 }
                 DialogAction::WipeAllMemory => {
-                    store.wipe_everything();
+                    if let Err(e) = store.erase_learning(None) {
+                        log_line(&format!("Could not clear local memories: {e}"));
+                    }
                 }
                 DialogAction::FeedPet => {
                     let (stats, _) = feed_pet(&cfg, Some(&store));

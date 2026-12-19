@@ -9,6 +9,7 @@ use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use crate::gfx::{Brush, Canvas, CurvePath, Pen, RectF};
 use crate::season_world::surfaces::{SurfaceTracker, WindowLedge, BIN_PX};
 use crate::season_world::{ActiveTheme, Intensity};
+use crate::season_world::snow::{SnowProfile, SnowTransition};
 
 #[derive(Debug, Clone)]
 struct Particle {
@@ -62,6 +63,7 @@ struct PatrolClearer {
 struct Frame {
     mon: MonitorRect,
     theme: ActiveTheme,
+    snow: SnowProfile,
     ledges_enabled: bool,
     lights_enabled: bool,
     particles_enabled: bool,
@@ -134,6 +136,7 @@ fn fail_gpu(stage: &str) {
 }
 
 pub struct OverlayRenderer {
+    transition: SnowTransition,
     windows: Vec<MonitorOverlay>,
     always_on_top: bool,
     particles: Vec<Particle>,
@@ -149,8 +152,9 @@ pub struct OverlayRenderer {
 }
 
 impl OverlayRenderer {
-    pub fn new(always_on_top: bool) -> Self {
+    pub fn new(always_on_top: bool, snow: SnowProfile) -> Self {
         Self {
+            transition: SnowTransition::new(snow),
             windows: Vec::new(),
             always_on_top,
             particles: Vec::with_capacity(260),
@@ -167,6 +171,10 @@ impl OverlayRenderer {
 
     pub fn hwnds(&self) -> Vec<isize> {
         self.windows.iter().map(|m| m.win.id()).collect()
+    }
+
+    pub fn is_primary(&self, index: usize) -> bool {
+        self.windows.get(index).map_or(true, |w| w.mon.is_primary)
     }
 
     pub fn reset_particles(&mut self) {
@@ -354,8 +362,8 @@ impl OverlayRenderer {
                 !fs_rects.iter().any(|&r| point_in_rect(cx, cy, r))
             })
             .max_by(|a, b| {
-                let sa: f32 = a.heightfield.iter().sum();
-                let sb: f32 = b.heightfield.iter().sum();
+                let sa = visible_fill(a);
+                let sb = visible_fill(b);
                 sa.partial_cmp(&sb).unwrap_or(std::cmp::Ordering::Equal)
             });
 
@@ -406,6 +414,7 @@ impl OverlayRenderer {
         &mut self,
         theme: ActiveTheme,
         intensity: Intensity,
+        profile: SnowProfile,
         particles_enabled: bool,
         ledges_enabled: bool,
         lights_enabled: bool,
@@ -461,6 +470,13 @@ impl OverlayRenderer {
         self.light_phase += dt * 1.5;
 
         let mult = intensity.scale_factor();
+        let winter = theme == ActiveTheme::Winter;
+        let snow = self.transition.step(profile, dt);
+        if winter && ledges_enabled {
+            for ledge in &mut surfaces.ledges {
+                snow.advance_bank(ledge, dt);
+            }
+        }
         let target_count = if particles_enabled {
             let base = match theme {
                 ActiveTheme::StarryNight => 88.0,
@@ -468,7 +484,8 @@ impl OverlayRenderer {
                 ActiveTheme::Spring => 105.0,
                 _ => 115.0,
             };
-            (base * mult).round() as usize
+            let density = if winter { snow.density / 100.0 } else { mult };
+            (base * density).round() as usize
         } else {
             0
         };
@@ -477,6 +494,17 @@ impl OverlayRenderer {
         // Maintain ambient particles ONLY across non-fullscreen monitors when enabled
         if particles_enabled {
             let active_ambient = self.particles.iter().filter(|p| p.depth < 2).count();
+            if active_ambient > target_count {
+                let mut excess = active_ambient - target_count;
+                self.particles.retain(|p| {
+                    if p.depth < 2 && excess > 0 {
+                        excess -= 1;
+                        false
+                    } else {
+                        true
+                    }
+                });
+            }
             if active_ambient < target_count {
                 let spawn_n = (target_count - active_ambient).min(6);
                 for _ in 0..spawn_n {
@@ -491,9 +519,10 @@ impl OverlayRenderer {
         }
 
         // Periodic patrol clearer (stays alive even when falling animations are disabled!)
-        if patrol_enabled {
+        if patrol_enabled || self.patrol.is_some() {
             if let Some(mut pat) = self.patrol.take() {
-                pat.x += pat.dir * pat.speed * dt;
+                let speed = if winter { snow.plow_speed / 100.0 } else { 1.0 };
+                pat.x += pat.dir * pat.speed * speed * dt;
                 let s = pat.dpi_scale;
                 if pat.hwnd != 0 {
                     if let Some(l) = surfaces.ledges.iter_mut().find(|l| l.hwnd == pat.hwnd) {
@@ -531,7 +560,8 @@ impl OverlayRenderer {
             } else {
                 // Snow piles up over time; the plow only comes once a ledge is really full.
                 self.patrol_cooldown -= dt;
-                if self.patrol_cooldown <= 0.0 && needs_plow(&surfaces.ledges) {
+                let threshold = if winter { snow.plow_at / 100.0 } else { PLOW_FILL };
+                if ledges_enabled && self.patrol_cooldown <= 0.0 && needs_plow(&surfaces.ledges, threshold) {
                     self.spawn_patrol(surfaces, monitors, fullscreen_monitors);
                     self.patrol_cooldown = 6.0;
                 }
@@ -578,9 +608,11 @@ impl OverlayRenderer {
         });
 
         // Advance particles + segment-crossing ledge accumulation
-        let dep_amount = 0.03 * mult; // ponytail: ~a few minutes to fill a ledge; tune here
+        let dep_amount = 0.03 * mult;
         for p in &mut self.particles {
-            p.life += dt;
+            let flake = winter && p.depth < 2;
+            let speed = if flake { snow.speed / 100.0 } else { 1.0 };
+            p.life += dt * speed;
             let prev_y = p.y;
             if p.depth == 2 && theme != ActiveTheme::StarryNight {
                 p.vy += 320.0 * dt;
@@ -592,8 +624,11 @@ impl OverlayRenderer {
             } else if theme == ActiveTheme::Summer && p.depth == 1 {
                 p.vx += ((self.light_phase * 1.4 + p.rot).cos()) * 18.0 * dt;
             }
-            p.x += p.vx * dt;
-            p.y += p.vy * dt;
+            let wind = if flake {
+                snow.wind * (1.0 + 0.25 * (self.light_phase * 1.8 + p.y * 0.003).sin())
+            } else { 0.0 };
+            p.x += (p.vx + wind) * dt;
+            p.y += p.vy * speed * dt;
             p.rot += p.vrot * dt;
 
             if ledges_enabled
@@ -610,7 +645,10 @@ impl OverlayRenderer {
                             .iter()
                             .any(|&(sa, sb)| p.x >= sa as f32 && p.x <= sb as f32);
                         if visible {
-                            l.deposit(p.x, dep_amount);
+                            // Winter bank growth runs on its own clock above.
+                            if !winter {
+                                l.deposit(p.x, dep_amount);
+                            }
                             p.life = p.max_life;
                             break;
                         }
@@ -618,10 +656,6 @@ impl OverlayRenderer {
                 }
             }
         }
-
-        // Super gentle decay ONLY when falling animations are active so snowbanks/leaf piles
-        // build up visibly and stay cozy until cleared by the patrol clearer!
-        // No melting: snow only grows until the plow clears it.
 
         // Remove expired, fullscreen-monitor, or out-of-bounds particles
         self.particles.retain(|p| {
@@ -654,6 +688,7 @@ impl OverlayRenderer {
             let frame = Frame {
                 mon: ov.mon,
                 theme,
+                snow,
                 ledges_enabled,
                 lights_enabled,
                 particles_enabled,
@@ -676,12 +711,21 @@ impl OverlayRenderer {
 /// A ledge is "too full" when its average snow height passes PLOW_FILL.
 pub const PLOW_FILL: f32 = 0.7;
 
-fn needs_plow(ledges: &[WindowLedge]) -> bool {
-    ledges.iter().any(|l| {
-        !l.visible_spans.is_empty()
-            && !l.heightfield.is_empty()
-            && l.heightfield.iter().sum::<f32>() / l.heightfield.len() as f32 >= PLOW_FILL
-    })
+fn visible_fill(l: &WindowLedge) -> f32 {
+    let mut total = 0.0;
+    let mut count = 0;
+    for (i, &height) in l.heightfield.iter().enumerate() {
+        let x = l.rect.0 + i as i32 * BIN_PX + BIN_PX / 2;
+        if l.visible_spans.iter().any(|&(a, b)| a <= x && x < b) {
+            total += height;
+            count += 1;
+        }
+    }
+    total / count.max(1) as f32
+}
+
+fn needs_plow(ledges: &[WindowLedge], threshold: f32) -> bool {
+    ledges.iter().any(|l| visible_fill(l) >= threshold)
 }
 
 fn point_in_rect(x: f32, y: f32, r: (i32, i32, i32, i32)) -> bool {
@@ -922,6 +966,7 @@ fn draw_scene(c: &mut Canvas, f: &Frame) {
     let Frame {
         mon,
         theme,
+        snow,
         ledges_enabled,
         lights_enabled,
         particles_enabled,
@@ -971,7 +1016,7 @@ fn draw_scene(c: &mut Canvas, f: &Frame) {
             if ly < -36.0 * s || ly > mhf + 32.0 * s {
                 continue;
             }
-            draw_heightfield_ledge(c, theme, ledge, ox, oy, mwf, mhf, s, phase);
+            draw_heightfield_ledge(c, theme, ledge, ox, oy, mwf, mhf, s, phase, snow);
         }
     }
 
@@ -1012,7 +1057,8 @@ fn draw_scene(c: &mut Canvas, f: &Frame) {
         if px < -36.0 * s || px > mwf + 36.0 * s || py < -36.0 * s || py > mhf + 36.0 * s {
             continue;
         }
-        draw_particle(c, theme, p, px, py, s, phase);
+        let scale = if theme == ActiveTheme::Winter && p.depth < 2 { s * snow.size / 100.0 } else { s };
+        draw_particle(c, theme, p, px, py, scale, phase);
     }
 
 }
@@ -1383,16 +1429,11 @@ fn draw_heightfield_ledge(
     _mhf: f32,
     s: f32,
     phase: f32,
+    snow: SnowProfile,
 ) {
     let base_y = ledge.rect.1 as f32 - oy;
     let max_h = match theme {
-        ActiveTheme::Winter => {
-            if ledge.is_taskbar {
-                26.0 * s
-            } else {
-                18.0 * s
-            }
-        }
+        ActiveTheme::Winter => snow.bank_height(ledge.is_taskbar) * s,
         ActiveTheme::Spring | ActiveTheme::Summer | ActiveTheme::Autumn => {
             if ledge.is_taskbar {
                 20.0 * s
@@ -2821,10 +2862,11 @@ mod plow_tests {
     fn plow_only_when_a_ledge_is_full() {
         let mut l = WindowLedge::new(1, (0, 100, 400, 300), false);
         l.heightfield.fill(0.3);
-        assert!(!needs_plow(std::slice::from_ref(&l)));
+        assert!(!needs_plow(std::slice::from_ref(&l), PLOW_FILL));
+        assert!(needs_plow(std::slice::from_ref(&l), 0.2));
         l.heightfield.fill(0.8);
-        assert!(needs_plow(std::slice::from_ref(&l)));
+        assert!(needs_plow(std::slice::from_ref(&l), PLOW_FILL));
         l.clear_span(0.0, 400.0);
-        assert!(!needs_plow(std::slice::from_ref(&l)));
+        assert!(!needs_plow(std::slice::from_ref(&l), PLOW_FILL));
     }
 }

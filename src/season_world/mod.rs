@@ -1,6 +1,8 @@
 pub mod desktop_theme;
 pub mod overlay;
 pub mod props;
+pub mod snow;
+pub mod stories;
 pub mod surfaces;
 
 use std::time::{Duration, Instant};
@@ -18,6 +20,7 @@ pub struct SeasonWorldConfig {
     pub mode: String,
     pub theme: String,
     pub intensity: String,
+    pub snow: snow::SnowProfile,
     pub particles: bool,
     pub window_ledges: bool,
     pub string_lights: bool,
@@ -45,6 +48,10 @@ impl SeasonWorldConfig {
             mode: get_str("mode", "cat_and_world"),
             theme: get_str("theme", "auto"),
             intensity: get_str("intensity", "normal"),
+            snow: snow::SnowProfile::read(
+                sw.and_then(|o| o.get("snow")),
+                Intensity::from_str(&get_str("intensity", "normal")),
+            ),
             particles: get_bool("particles", true),
             window_ledges: get_bool("snow_pileup", true),
             string_lights: get_bool("window_lights", true),
@@ -261,6 +268,7 @@ pub struct SeasonWorldEngine {
     pub theme_setting: SeasonTheme,
     pub active_theme: ActiveTheme,
     pub intensity: Intensity,
+    snow: snow::SnowProfile,
     pub particles_enabled: bool,
     pub ledges_enabled: bool,
     pub lights_enabled: bool,
@@ -291,6 +299,7 @@ impl SeasonWorldEngine {
             theme_setting,
             active_theme,
             intensity,
+            snow: cfg.snow,
             particles_enabled: cfg.particles,
             ledges_enabled: cfg.window_ledges,
             lights_enabled: cfg.string_lights,
@@ -301,7 +310,7 @@ impl SeasonWorldEngine {
             fullscreen_monitors: Vec::new(),
             last_fs_check: crate::ago(Duration::from_secs(1)),
             surfaces: SurfaceTracker::new(),
-            overlay: OverlayRenderer::new(always_on_top),
+            overlay: OverlayRenderer::new(always_on_top, cfg.snow),
             props: PropManager::new(always_on_top),
             starter_spawned: false,
             lmb_was_down: false,
@@ -319,13 +328,8 @@ impl SeasonWorldEngine {
         self.mode = WorldMode::from_str(&cfg.mode);
         self.effects_enabled = cfg.effects;
         self.theme_setting = SeasonTheme::from_str(&cfg.theme);
-        let new_active = self.theme_setting.resolve_now();
-        if new_active != self.active_theme {
-            self.active_theme = new_active;
-            self.surfaces.clear_all_heights();
-            self.overlay.reset_particles();
-            self.props.sync_starter_theme(new_active.prop_kind());
-        }
+        self.refresh_theme();
+        self.snow = cfg.snow;
         self.intensity = Intensity::from_str(&cfg.intensity);
         self.particles_enabled = cfg.particles;
         if !self.particles_enabled {
@@ -338,7 +342,8 @@ impl SeasonWorldEngine {
         self.always_on_top = always_on_top;
         self.overlay.set_topmost(always_on_top);
         self.props.set_topmost(always_on_top);
-        if !self.effects_visible() {
+        if !self.effects_visible() || self.paused_fullscreen {
+            self.rolling = None;
             self.overlay.hide();
             self.props.hide_all();
         } else if !self.props_enabled {
@@ -367,6 +372,12 @@ impl SeasonWorldEngine {
         &self.fullscreen_monitors
     }
 
+    pub fn collectible_visible(&self) -> bool {
+        self.effects_visible() && !self.paused_fullscreen && !self.fullscreen_monitors.iter().any(|&i| {
+            self.overlay.is_primary(i)
+        })
+    }
+
     pub fn set_fullscreen_paused(&mut self, paused: bool) {
         self.paused_fullscreen = paused;
         if paused || !self.effects_visible() {
@@ -377,8 +388,22 @@ impl SeasonWorldEngine {
         }
     }
 
+    pub fn refresh_theme(&mut self) {
+        let next = self.theme_setting.resolve_now();
+        if next != self.active_theme {
+            self.active_theme = next;
+            self.rolling = None;
+            self.surfaces.clear_all_heights();
+            self.overlay.reset_particles();
+            self.props.sync_starter_theme(next.prop_kind());
+        }
+    }
+
     pub fn trigger_special_event(&mut self) -> SeasonWorldEvent {
-        self.active_theme = self.theme_setting.resolve_now();
+        self.refresh_theme();
+        if !self.effects_visible() || self.paused_fullscreen {
+            return SeasonWorldEvent::PatrolClearerSpawned(self.active_theme);
+        }
         let monitors = all_monitors();
         self.overlay.trigger_event(
             self.active_theme,
@@ -468,7 +493,7 @@ impl SeasonWorldEngine {
         self.surfaces.ledges.iter().any(|l| {
             let top = l.rect.1 as f32;
             let fy = cy as f32;
-            if fy < top - 40.0 * s || fy > top + 2.0 * s || !l.visible_spans.iter().any(|&(a, b)| cx >= a && cx <= b) {
+            if fy < top - 62.0 * s || fy > top + 2.0 * s || !l.visible_spans.iter().any(|&(a, b)| cx >= a && cx <= b) {
                 return false;
             }
             let bin = ((cx - l.rect.0) / BIN_PX_I).max(0) as usize;
@@ -481,7 +506,7 @@ impl SeasonWorldEngine {
         let mut got = 0.0;
         for l in &mut self.surfaces.ledges {
             let top = l.rect.1 as f32;
-            if fy < top - 40.0 * s - r || fy > top + 12.0 * s + r {
+            if fy < top - 62.0 * s - r || fy > top + 12.0 * s + r {
                 continue;
             }
             if !l.visible_spans.iter().any(|&(a, b)| cx >= a && cx <= b) {
@@ -504,6 +529,7 @@ impl SeasonWorldEngine {
         }
 
         if !self.effects_visible() || self.paused_fullscreen {
+            self.rolling = None;
             self.overlay.hide();
             self.props.hide_all();
             return;
@@ -516,17 +542,21 @@ impl SeasonWorldEngine {
             .filter_map(|&idx| monitors.get(idx).map(|m| m.full))
             .collect();
 
+        self.surfaces.seed_new = self.active_theme != ActiveTheme::Winter || self.snow.growth > 0.0;
         self.surfaces.maybe_scan(&ignore, &excluded_rects);
         if self.surfaces.track_positions() {
             self.overlay.force_render = true;
         }
-        if self.ledges_enabled && self.active_theme == ActiveTheme::Winter {
+        if self.props_enabled && self.ledges_enabled && self.active_theme == ActiveTheme::Winter {
             self.poll_snow_scoop(events);
+        } else {
+            self.rolling = None;
         }
 
         self.overlay.tick(
             self.active_theme,
             self.intensity,
+            self.snow,
             self.particles_enabled,
             self.ledges_enabled,
             self.lights_enabled,

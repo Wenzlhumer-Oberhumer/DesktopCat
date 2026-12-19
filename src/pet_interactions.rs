@@ -556,11 +556,11 @@ pub fn save_answer(
             trimmed.to_string()
         }
     };
-    let consent = cfg.get_bool("privacy.consent_given", false);
-    if consent && cfg.get_bool("privacy.remember", true) && item.remember {
+    let consent = cfg.get_bool("learning.chat", false);
+    if consent && item.remember {
         store.add_fact(&format!("{} → {}", item.question, text), None, "fact");
     }
-    if consent && cfg.get_bool("privacy.save_chats", true) {
+    if consent {
         store.add_message("assistant", &item.question, character);
         store.add_message("user", &text, character);
         store.add_message("assistant", reply, character);

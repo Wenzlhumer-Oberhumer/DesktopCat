@@ -1,0 +1,128 @@
+use super::tray::MenuCmd::{self, *};
+use crate::dialogs::bi;
+use crate::season_world::SeasonWorldConfig;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Page { Home, Care, Ai, Behavior, World, Themes, Effects }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Target { Run(MenuCmd), Go(Page), Back, Close }
+
+pub(super) struct Item {
+    pub label: &'static str,
+    pub symbol: char, // Segoe MDL2 Assets
+    pub target: Target,
+    pub check: Option<bool>,
+}
+
+impl Item {
+    fn new(label: &'static str, symbol: char, target: Target) -> Self {
+        Self { label, symbol, target, check: None }
+    }
+
+    fn checked(mut self, checked: bool) -> Self {
+        self.check = Some(checked);
+        self
+    }
+}
+
+pub(super) struct State {
+    pub seasons_only: bool,
+    pub sleeping: bool,
+    pub ghost: bool,
+    pub bed: bool,
+    pub world: SeasonWorldConfig,
+}
+
+impl State {
+    pub fn root(&self) -> Page {
+        if self.seasons_only { Page::World } else { Page::Home }
+    }
+
+    pub fn rows(&self, page: Page) -> Vec<Item> {
+        use Item as I;
+        use Page::*;
+        use Target::*;
+        let sw = &self.world;
+        match page {
+            Home => vec![
+                I::new(bi("Kylies Welt","Kylie’s world"), '\u{E80F}', Run(OpenLife)),
+                I::new(bi("Chat öffnen","Open chat"), '\u{E8BD}', Run(OpenChat)),
+                I::new(bi("Pflege & Spielen","Care & play"), '\u{E7FC}', Go(Care)),
+                I::new(bi("Rätsel & Geschichten","Riddles & stories"), '\u{E82D}', Go(Ai)),
+                I::new(bi("Charaktere & Accessoires","Characters & accessories"), '\u{E77B}', Run(OpenTree)),
+                I::new(bi("Freundschaft & Erinnerungen","Friendship & memories"), '\u{EB51}', Run(OpenFriendship)),
+                I::new(bi("Verhalten","Behavior"), '\u{E9D2}', Go(Behavior)),
+                I::new(bi("Saison-Welt","Season world"), '\u{E774}', Go(World)),
+                I::new(bi("Einstellungen","Settings"), '\u{E713}', Run(OpenSettings)),
+                I::new(bi("Nach Updates suchen","Check for updates"), '\u{E895}', Run(CheckUpdate)),
+                I::new(bi("Beenden","Quit"), '\u{E7E8}', Run(Quit)),
+            ],
+            Care => vec![
+                I::new(bi("Füttern","Feed"), '\u{E7EE}', Run(Feed)),
+                I::new(bi("Streicheln & Spielen","Pet & play"), '\u{E76E}', Run(MenuCmd::Play)),
+                I::new(bi("Wollknäuel werfen","Throw yarn"), '\u{E735}', Run(Yarn)),
+                I::new(bi("Laserpointer","Laser pointer"), '\u{E7C9}', Run(Laser)),
+                I::new(bi("Polaroid aufnehmen","Take a Polaroid"), '\u{E722}', Run(Photo)),
+            ],
+            Ai => vec![
+                I::new(bi("KI-Rätsel","AI riddle"), '\u{E897}', Run(AiRiddle)),
+                I::new(bi("Kurzgeschichte","Short story"), '\u{E82D}', Run(AiStory)),
+                I::new(bi("Aufmunterung","Cheer me up"), '\u{EB51}', Run(AiBoost)),
+            ],
+            Behavior => vec![
+                I::new(bi("Schlafmodus","Sleep mode"), '\u{E708}', Run(ToggleSleep)).checked(self.sleeping),
+                I::new(bi("Durchklicken","Click through pet"), '\u{E7C9}', Run(ToggleGhost)).checked(self.ghost),
+                I::new(bi("Körbchen anzeigen","Show bed"), '\u{E80F}', Run(ToggleBed)).checked(self.bed),
+                I::new(bi("Schlummer-Timer","Snooze timer"), '\u{E916}', Run(OpenSnooze)),
+            ],
+            World => {
+                let mut items = vec![
+                    I::new(bi("Saison-Zentrale","Season hub"), '\u{E774}', Run(OpenSeasonHub)),
+                    I::new(bi("Jahreszeit & Thema","Season & theme"), '\u{E790}', Go(Themes)),
+                    I::new(bi("Effekte & Desktop","Effects & desktop"), '\u{E771}', Go(Effects)),
+                ];
+                if !self.seasons_only {
+                    for (label, mode) in [
+                        (bi("Katze und Welt","Cat and world"), "cat_and_world"),
+                        (bi("Nur Saison-Welt","Season world only"), "world_only"),
+                        (bi("Nur Katze","Cat only"), "cat_only"),
+                    ] {
+                        items.push(I::new(label, '\u{E7F4}', Run(SetWorldMode(mode))).checked(sw.mode == mode));
+                    }
+                }
+                items.extend([
+                    I::new(bi("Ereignis auslösen","Trigger event"), '\u{E768}', Run(TriggerSeasonEvent)),
+                    I::new(bi("Objekt platzieren","Spawn prop"), '\u{E710}', Run(SpawnSeasonProp)),
+                    I::new(bi("Ablagerungen räumen","Clear deposits"), '\u{E74D}', Run(ClearSeasonLedges)),
+                    I::new(bi("Desktop wiederherstellen","Restore desktop"), '\u{E7A7}', Run(RestoreDesktopTheme)),
+                ]);
+                if self.seasons_only {
+                    items.push(I::new(bi("Nach Updates suchen","Check for updates"), '\u{E895}', Run(CheckUpdate)));
+                    items.push(I::new(bi("Beenden","Quit"), '\u{E7E8}', Run(Quit)));
+                }
+                items
+            }
+            Themes => [
+                (bi("Automatisch","Automatic"), "auto", '\u{E787}'),
+                ("Winter", "winter", '\u{E9C8}'),
+                (bi("Frühling","Spring"), "spring", '\u{E81E}'),
+                (bi("Sommer","Summer"), "summer", '\u{E706}'),
+                (bi("Herbst","Autumn"), "autumn", '\u{E81E}'),
+                ("Halloween", "halloween", '\u{E708}'),
+                (bi("Silvester","New Year’s Eve"), "new_year", '\u{E735}'),
+                (bi("Sternennacht","Starry night"), "starry_night", '\u{E734}'),
+            ].into_iter().map(|(label,key,glyph)| I::new(label, glyph, Run(SetTheme(key))).checked(sw.theme == key)).collect(),
+            Effects => vec![
+                I::new(bi("Schnee & Laub","Snow & leaves"), '\u{E9C8}', Run(ToggleParticles)).checked(sw.particles),
+                I::new(bi("Lichterketten","String lights"), '\u{E793}', Run(ToggleLights)).checked(sw.string_lights),
+                I::new(bi("Ablagerungen","Deposits"), '\u{E8FD}', Run(TogglePileup)).checked(sw.window_ledges),
+                I::new(bi("Räum-Events","Clearing events"), '\u{E804}', Run(TogglePatrol)).checked(sw.patrol_clearer),
+                I::new(bi("Interaktive Objekte","Interactive props"), '\u{E7C9}', Run(ToggleProps)).checked(sw.interactive_props),
+                I::new(bi("Saison-Hintergrund","Season wallpaper"), '\u{E91B}', Run(ToggleWallpaper)).checked(sw.desktop_wallpaper),
+                I::new(bi("Windows-Akzentfarben","Windows accent colors"), '\u{E790}', Run(ToggleWinColors)).checked(sw.windows_colors),
+            ],
+        }
+    }
+}
+

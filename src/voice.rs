@@ -1,6 +1,5 @@
-//! Voice (#4): text-to-speech via the built-in Windows SAPI voice and push-to-talk
-//! speech recognition via Windows.Media.SpeechRecognition. Both offline, no downloads.
-//! ponytail: OS voices instead of Whisper/neural TTS; swap in whisper.cpp if recognition is too weak.
+//! Local speech output using the built-in Windows SAPI voice.
+//! WinRT free-form dictation may require online recognition, so no microphone is opened.
 
 use std::sync::mpsc::{channel, Sender};
 use std::sync::OnceLock;
@@ -51,32 +50,6 @@ fn tts_worker(rx: std::sync::mpsc::Receiver<String>) {
 
 #[cfg(not(target_os = "windows"))]
 fn tts_worker(_rx: std::sync::mpsc::Receiver<String>) {}
-
-/// Blocking: listens once via the microphone and returns the recognized sentence.
-#[cfg(target_os = "windows")]
-pub fn listen() -> Result<String, String> {
-    use windows::Media::SpeechRecognition::{SpeechRecognitionResultStatus, SpeechRecognizer};
-    let err = |e: windows::core::Error| {
-        format!("Spracherkennung nicht verfügbar ({}). Mikrofon-Zugriff für Desktop-Apps in den Windows-Datenschutzeinstellungen erlauben.", e.message())
-    };
-    let rec = SpeechRecognizer::new().map_err(err)?;
-    rec.CompileConstraintsAsync().map_err(err)?.get().map_err(err)?;
-    let res = rec.RecognizeAsync().map_err(err)?.get().map_err(err)?;
-    if res.Status().map_err(err)? != SpeechRecognitionResultStatus::Success {
-        return Err("Nichts verstanden 🙉".into());
-    }
-    let text = res.Text().map_err(err)?.to_string();
-    if text.trim().is_empty() {
-        Err("Nichts verstanden 🙉".into())
-    } else {
-        Ok(text)
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-pub fn listen() -> Result<String, String> {
-    Err("unsupported".into())
-}
 
 #[cfg(test)]
 mod tests {

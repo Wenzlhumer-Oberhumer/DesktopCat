@@ -14,6 +14,30 @@ impl App {
         sw_events.clear();
 
         for ev in raw_events.iter() {
+            let with_pet = !seasons_only && season_world.mode.shows_cat();
+            if !with_pet {
+                bubble.handle_event(ev, &mut *win_actions);
+            }
+            if season_world.collectible_visible() {
+                if let Some(theme) = collectible.handle_event(ev) {
+                    let (id, de, en) = crate::windows::collectible::item_for(theme);
+                    let n = store.increment_stat(&format!("collect:{id}"), 1);
+                    let english = i18n::lang() == "en";
+                    let mut msg = format!("{} · {n}", if english { en } else { de });
+                    if with_pet {
+                        store.increment_stat("treats", 3);
+                        let _ = crate::quests::record(&store, "collect");
+                        msg.push_str(" · +3 🍪");
+                    }
+                    if (1..=3).contains(&n) {
+                        let story = crate::season_world::stories::story(theme, english);
+                        msg.push_str(&format!("\n{} {n}/3\n{}", story[0], story[n as usize]));
+                    }
+                    play_sound("chime", Some(&cfg));
+                    let (ax, ay) = if with_pet { pet.physics.head_anchor() } else { cursor_pos() };
+                    bubble.show(&msg, ax, ay, Some(5.0));
+                }
+            }
             if !seasons_only && season_world.mode.shows_cat() {
                 pet.handle_event(ev, &mut *win_actions);
                 bed.handle_event(ev, &mut *win_actions);
@@ -22,21 +46,6 @@ impl App {
                 input_bar.handle_event(ev, &mut *win_actions);
                 icard.handle_event(ev, &mut *win_actions);
                 update_prompt.handle_event(ev, &mut *win_actions);
-                if let Some(theme) = collectible.handle_event(ev) {
-                    let (id, de, en) = crate::windows::collectible::item_for(theme);
-                    let n = store.increment_stat(&format!("collect:{id}"), 1);
-                    store.increment_stat("treats", 3);
-                    let _ = crate::quests::record(&store, "collect");
-                    play_sound("meow", Some(&cfg));
-                    let (ax, ay) = pet.physics.head_anchor();
-                    let name = if i18n::lang() == "en" { en } else { de };
-                    let msg = if i18n::lang() == "en" {
-                        format!("✨ Caught a {name}! (+3🍪, collection: {n})")
-                    } else {
-                        format!("✨ {name} gefangen! (+3🍪, Sammlung: {n})")
-                    };
-                    bubble.show(&msg, ax, ay, Some(5.0));
-                }
                 for c in &mut *companions {
                     let mut ignored = Vec::new(); // companions are drag-only; clicks stay with the main pet
                     c.handle_event(ev, &mut ignored);

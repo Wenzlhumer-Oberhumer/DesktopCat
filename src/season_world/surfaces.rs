@@ -111,7 +111,7 @@ impl WindowLedge {
 
     pub fn decay(&mut self, factor: f32) {
         for h in &mut self.heightfield {
-            if *h > 0.001 {
+            if *h > 0.0 {
                 *h = (*h - factor).max(0.0);
             }
         }
@@ -182,6 +182,7 @@ pub fn subtract_occlusion(
 
 pub struct SurfaceTracker {
     pub ledges: Vec<WindowLedge>,
+    pub seed_new: bool,
     heights_cache: HashMap<isize, Vec<f32>>,
     last_scan: Instant,
 }
@@ -190,6 +191,7 @@ impl SurfaceTracker {
     pub fn new() -> Self {
         Self {
             ledges: Vec::new(),
+            seed_new: true,
             heights_cache: HashMap::new(),
             last_scan: crate::ago(Duration::from_secs(5)),
         }
@@ -249,7 +251,7 @@ impl SurfaceTracker {
             if let Some(old) = self.heights_cache.get(&hwnd) {
                 let n = old.len().min(ledge.heightfield.len());
                 ledge.heightfield[..n].copy_from_slice(&old[..n]);
-            } else {
+            } else if self.seed_new {
                 ledge.seed_starter_drift();
             }
             ledge.visible_spans = visible_spans;
