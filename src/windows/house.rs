@@ -78,6 +78,8 @@ pub struct House {
     pub floor: String,
     pub lamp: bool,
     pub furniture: Vec<Placed>,
+    /// Kylie only: cfg "room.items" as last taken over, so new treat-shop buys get placed once.
+    pub legacy_seen: String,
 }
 
 impl House {
@@ -98,7 +100,7 @@ impl House {
                     .collect()
             })
             .unwrap_or_default();
-        House { wallpaper: s("wallpaper", "stripes"), floor: s("floor", "planks"), lamp: v["lamp"].as_bool().unwrap_or(true), furniture }
+        House { wallpaper: s("wallpaper", "stripes"), floor: s("floor", "planks"), lamp: v["lamp"].as_bool().unwrap_or(true), furniture, legacy_seen: s("legacy_seen", "") }
     }
 
     pub fn to_json(&self) -> Value {
@@ -111,7 +113,30 @@ impl House {
             })
             .collect();
         // "migrated" marks that Kylie's legacy room.items were taken over (once, even if she later clears her house).
-        json!({"wallpaper": self.wallpaper, "floor": self.floor, "lamp": self.lamp, "furniture": furniture, "migrated": true})
+        json!({"wallpaper": self.wallpaper, "floor": self.floor, "lamp": self.lamp, "furniture": furniture, "legacy_seen": self.legacy_seen, "migrated": true})
+    }
+
+    /// Places treat-shop pieces bought since the last look (the 6.x shop still writes cfg "room.items"),
+    /// once each: putting one away later does not bring it back.
+    pub fn sync_legacy(&mut self, room_items: &str) -> bool {
+        if self.legacy_seen == room_items {
+            return false;
+        }
+        let count = |raw: &str| {
+            let mut m: BTreeMap<String, i64> = BTreeMap::new();
+            for (k, _) in furniture::parse_items(raw) {
+                *m.entry(k).or_default() += 1;
+            }
+            m
+        };
+        let old = count(&self.legacy_seen);
+        for (kind, n) in count(room_items) {
+            for _ in old.get(&kind).copied().unwrap_or(0)..n {
+                self.furniture.push(Placed { kind: kind.clone(), pos: None });
+            }
+        }
+        self.legacy_seen = room_items.to_string();
+        true
     }
 
     pub fn placed(&self, kind: &str) -> i64 {
@@ -136,6 +161,7 @@ pub fn resolve(pet_id: i64, stored: &Value, legacy_room: &str) -> House {
     let mut h = House::from_json(stored);
     if pet_id == 1 && stored.get("migrated").is_none() {
         h.furniture = furniture::parse_items(legacy_room).into_iter().map(|(kind, pos)| Placed { kind, pos }).collect();
+        h.legacy_seen = legacy_room.to_string();
     }
     h
 }
@@ -156,11 +182,12 @@ fn write(store: &MemoryStore, pet_id: i64, h: &House) {
     let _ = store.with_db(|db| db.execute("UPDATE pets SET house=?2 WHERE id=?1", rusqlite::params![pet_id, h.to_json().to_string()]));
 }
 
-/// Fresh read (migrating Kylie's legacy room once).
+/// Fresh read (migrating Kylie's legacy room once, then placing new treat-shop buys).
 pub fn load(cfg: &Config, store: &MemoryStore, pet_id: i64) -> House {
     let stored = read_json(store, pet_id);
-    let h = resolve(pet_id, &stored, &cfg.get_str("room.items", ""));
-    if pet_id == 1 && stored.get("migrated").is_none() {
+    let legacy = cfg.get_str("room.items", "");
+    let mut h = resolve(pet_id, &stored, &legacy);
+    if pet_id == 1 && (h.sync_legacy(&legacy) || stored.get("migrated").is_none()) {
         write(store, pet_id, &h);
     }
     h
@@ -251,7 +278,8 @@ pub fn parse_chat_intent(msg: &str) -> Option<bool> {
         "gleich", "später", "later", "morgen", "tomorrow", "ist", "is", "es", "it", "wie", "how", "wann", "when", "warum", "why", "was", "what"]) {
         return None;
     }
-    let go = has(&["geh", "gehen", "geht", "komm", "kommt", "lauf", "ab", "go", "come", "get", "head", "run", "reingehen", "rausgehen"]);
+    // Imperatives only: "die Sonne kommt raus" / "der Hund geht raus" are statements.
+    let go = has(&["geh", "komm", "lauf", "ab", "go", "come", "get", "head", "run", "reingehen", "rausgehen"]);
     let pair = |a: &[&str], b: &[&str]| has(a) && has(b);
     let inside = has(&["rein", "hinein", "herein", "inside", "indoors", "drinnen", "reingehen"])
         || pair(&["ins"], &["haus", "warme"])
@@ -563,7 +591,8 @@ pub fn tick_scene(cfg: &Config, store: &MemoryStore, show: bool, theme: ActiveTh
         let fall = fall_for(theme, weather);
         let (fx, fy, fw, fh) = window_frame(ww as f32);
         let (mw, mh) = ((fw - 2.0 * GLASS_INSET) as i32, (fh - 2.0 * GLASS_INSET) as i32);
-        let mini_due = s.last_mini.is_none_or(|t| t.elapsed().as_millis() > if fall == Fall::None { 20_000 } else { 100 });
+        let still = cfg.get_bool("ui.reduced_motion", false);
+        let mini_due = s.last_mini.is_none_or(|t| t.elapsed().as_millis() > if fall == Fall::None || still { 20_000 } else { 100 });
         let Some(base) = s.base.as_ref() else { return };
         if moving || fresh || !s.strip.is_visible() {
             s.strip.show();
@@ -572,7 +601,8 @@ pub fn tick_scene(cfg: &Config, store: &MemoryStore, show: bool, theme: ActiveTh
         }
         if moving || mini_due || !s.mini.is_visible() {
             if let Some(mut pm) = Pixmap::new(mw as u32, mh as u32) {
-                let t = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()) % 10_000.0) as f32;
+                // Reduced motion: a still picture of the weather (refreshed slowly), no falling flakes.
+                let t = if still { 3.0 } else { (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()) % 10_000.0) as f32 };
                 let mut c = Canvas::new(&mut pm);
                 draw_outside(&mut c, mw as f32, mh as f32, theme, fall, night, t);
                 s.mini.show();
@@ -601,6 +631,7 @@ mod tests {
             floor: "tiles".into(),
             lamp: false,
             furniture: vec![Placed { kind: "home:plant".into(), pos: Some((10, 20)) }, Placed { kind: "lamp".into(), pos: None }],
+            legacy_seen: "lamp".into(),
         };
         let v = h.to_json();
         assert_eq!(House::from_json(&v), h);
@@ -627,6 +658,11 @@ mod tests {
         assert_eq!(load(&cfg, &store, 1).furniture, vec![Placed { kind: "toy_box".into(), pos: None }]);
         assert_eq!(cfg.get_str("room.items", ""), "plant:10:20,toy_box", "kept for downgrades");
         assert_eq!(owned(&cfg, &store, 1), vec![("plant".into(), 1), ("toy_box".into(), 1)]);
+        // A later treat-shop buy is placed once; putting it away sticks.
+        cfg.set_str("room.items", "plant:10:20,toy_box,lamp");
+        assert_eq!(load(&cfg, &store, 1).placed("lamp"), 1);
+        update(&cfg, &store, 1, |h| h.furniture.retain(|f| f.kind != "lamp"));
+        assert_eq!(load(&cfg, &store, 1).placed("lamp"), 0);
     }
 
     #[test]
@@ -648,6 +684,7 @@ mod tests {
             "ich geh raus", "ich gehe gleich raus", "wie komme ich hier raus?", "geh nicht raus", "I want to go outside",
             "es ist schön draußen", "was ist draußen", "Verein", "rein", "draußen", "heute war ich lange draußen spazieren mit dem Hund",
             "erzähl mir eine Geschichte über ein Haus", "go inside and outside", "geh rein?", "voraus", "herein",
+            "die Sonne kommt raus", "der Hund geht raus",
         ] {
             assert_eq!(parse_chat_intent(m), None, "{m}");
         }
