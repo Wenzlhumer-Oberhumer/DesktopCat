@@ -178,8 +178,9 @@ fn read_json(store: &MemoryStore, pet_id: i64) -> Value {
 /// Writes only the house column, so the sim's stats are never clobbered from here.
 /// ponytail: `game::save_pet` writes every column, so a sim tick holding an older copy can undo a
 /// house edit made in the same instant; a per-column save there would close that gap.
-fn write(store: &MemoryStore, pet_id: i64, h: &House) {
-    let _ = store.with_db(|db| db.execute("UPDATE pets SET house=?2 WHERE id=?1", rusqlite::params![pet_id, h.to_json().to_string()]));
+/// True when the row was saved.
+fn write(store: &MemoryStore, pet_id: i64, h: &House) -> bool {
+    store.with_db(|db| db.execute("UPDATE pets SET house=?2 WHERE id=?1", rusqlite::params![pet_id, h.to_json().to_string()])).is_ok_and(|n| n == 1)
 }
 
 /// Fresh read (migrating Kylie's legacy room once, then placing new treat-shop buys).
@@ -188,7 +189,7 @@ pub fn load(cfg: &Config, store: &MemoryStore, pet_id: i64) -> House {
     let legacy = cfg.get_str("room.items", "");
     let mut h = resolve(pet_id, &stored, &legacy);
     if pet_id == 1 && (h.sync_legacy(&legacy) || stored.get("migrated").is_none()) {
-        write(store, pet_id, &h);
+        let _ = write(store, pet_id, &h);
     }
     h
 }
@@ -197,7 +198,7 @@ pub fn load(cfg: &Config, store: &MemoryStore, pet_id: i64) -> House {
 pub fn update(cfg: &Config, store: &MemoryStore, pet_id: i64, f: impl FnOnce(&mut House)) {
     let mut h = load(cfg, store, pet_id);
     f(&mut h);
-    write(store, pet_id, &h);
+    let _ = write(store, pet_id, &h);
     cfg.set_i64("game.house_rev", cfg.get_i64("game.house_rev", 0) + 1);
     cfg.save();
 }
@@ -217,9 +218,8 @@ pub fn owned(cfg: &Config, store: &MemoryStore, pet_id: i64) -> Vec<(String, i64
         for (kind, _) in furniture::parse_items(&cfg.get_str("room.items", "")) {
             *m.entry(kind).or_default() += 1;
         }
-        let st = crate::story::Story::new(store, crate::story::profile(cfg));
         for (id, ..) in STORY_PIECES {
-            if st.get(&format!("item:{id}")).is_some() {
+            if owns_piece(store, id) {
                 m.insert(id.to_string(), 1);
             }
         }
@@ -236,20 +236,49 @@ pub const STORY_PIECES: [(&str, &str, &str); 4] = [
     ("presse", "📰 Druckerpresse", "📰 Printing press"),
 ];
 
+/// Kylie's room is one room for every mode (pets.house has no profile), so a story piece earned
+/// in either story profile is hers; a mode switch never clamps it out of the room.
+fn owns_piece(store: &MemoryStore, id: &str) -> bool {
+    ["main", "sandbox"].iter().any(|p| crate::story::Story::new(store, *p).get(&format!("item:{id}")).is_some())
+}
+
 /// Door, Porto and press arrive by themselves, once each, in Kylie's room (the towel is the
-/// player's own H02 placing). Putting one away later does not bring it back.
+/// player's own H02 placing). Putting one away later does not bring it back. The house is
+/// written first (and checked); the profile-free claim follows, so a crash in between only
+/// means the next tick finds the piece already there and just claims it.
 pub fn arrive_story_pieces(cfg: &Config, store: &MemoryStore) {
-    let st = crate::story::Story::new(store, crate::story::profile(cfg));
+    // ponytail: the claim lives in the "main" profile for both modes; the room has no profile.
+    let main = crate::story::Story::new(store, "main");
     for id in ["posttuer", "porto", "presse"] {
-        if st.get(&format!("item:{id}")).is_some() && st.claim(&format!("placed:{id}")) {
-            update(cfg, store, 1, |h| h.furniture.push(Placed { kind: id.to_string(), pos: None }));
+        if !owns_piece(store, id) || main.get(&format!("claim:placed:{id}")).is_some() {
+            continue;
         }
+        let mut h = load(cfg, store, 1);
+        if !h.furniture.iter().any(|f| f.kind == id) {
+            h.furniture.push(Placed { kind: id.to_string(), pos: None });
+            if !write(store, 1, &h) {
+                continue; // not saved: try again on the next tick
+            }
+            cfg.set_i64("game.house_rev", cfg.get_i64("game.house_rev", 0) + 1);
+            cfg.save();
+        }
+        main.claim(&format!("placed:{id}"));
     }
 }
 
 /// Porto's bark switch (story key; no hunger, wallet or growth).
 pub fn porto_barks(cfg: &Config, store: &MemoryStore) -> bool {
     crate::story::Story::new(store, crate::story::profile(cfg)).get("porto:bark").as_deref() == Some("1")
+}
+
+/// SF18 "Er darf erst mal einen behalten": Porto guards Milla's letter (a paper corner shows).
+pub fn porto_keeps_letter(cfg: &Config, store: &MemoryStore) -> bool {
+    crate::story::Story::new(store, crate::story::profile(cfg)).get("sf18_ende").as_deref() == Some("behalten")
+}
+
+/// Stamps the press can print: the collected stamp ids, in collection order.
+pub fn press_motifs(cfg: &Config, store: &MemoryStore) -> Vec<String> {
+    crate::story::Story::new(store, crate::story::profile(cfg)).keys_with_prefix("stamp:").into_iter().map(|(k, _)| k[6..].to_string()).collect()
 }
 
 /// Clicking a story piece (also the House tab buttons). Returns a bubble line, None = nothing to do.
@@ -261,18 +290,30 @@ pub fn use_piece(cfg: &Config, store: &MemoryStore, kind: &str) -> Option<String
             let on = !porto_barks(cfg, store);
             st.set("porto:bark", if on { "1" } else { "0" });
             crate::sound::play_sound(if on { "squeak" } else { "pop" }, Some(cfg));
-            Some(if on { bi("Porto: Wuff! (Bellen an)", "Porto: Woof! (bark on)") } else { bi("Porto ist jetzt still. (Bellen aus)", "Porto is quiet now. (bark off)") }.to_string())
+            let mut line = if on { bi("Porto: Wuff! (Bellen an)", "Porto: Woof! (bark on)") } else { bi("Porto ist jetzt still. (Bellen aus)", "Porto is quiet now. (bark off)") }.to_string();
+            // ponytail: "gelegentlich" = every third tap, no RNG needed.
+            if porto_keeps_letter(cfg, store) && st.inc("porto:taps") % 3 == 0 {
+                line.push_str(bi(" Eine Ecke Papier schaut aus seinem Maul.", " A corner of paper peeks out of his mouth."));
+            }
+            Some(line)
         }
         "presse" => {
             let today = chrono::Local::now().format("%Y-%m-%d").to_string();
             if !st.keys_with_prefix(&format!("item:druck_{today}_")).is_empty() {
                 return Some(bi("Die Presse ruht bis morgen – heute ist schon gedruckt.", "The press rests until tomorrow – today’s print is done.").to_string());
             }
-            // Motif: one of the collected stamps, a different one each day; Kylie before the first.
-            let stamps: Vec<String> = st.keys_with_prefix("stamp:").into_iter().map(|(k, _)| k[6..].to_string()).collect();
+            // Motif: the one the player picked in the House tab ("presse:motif"); else one of the
+            // collected stamps, a different one each day; Kylie before the first.
+            let stamps = press_motifs(cfg, store);
             let day = chrono::Datelike::ordinal(&chrono::Local::now()) as usize;
-            let motif = stamps.get(day % stamps.len().max(1)).cloned().unwrap_or_else(|| "kylie".into());
-            st.reward(&format!("druck_{today}_{motif}"), "album");
+            let motif = st
+                .get("presse:motif")
+                .filter(|m| stamps.contains(m))
+                .or_else(|| stamps.get(day % stamps.len().max(1)).cloned())
+                .unwrap_or_else(|| "kylie".into());
+            if !st.reward(&format!("druck_{today}_{motif}"), "album") {
+                return Some(bi("Der Druck konnte nicht gespeichert werden.", "The print could not be saved.").to_string());
+            }
             crate::sound::play_sound("chime", Some(cfg));
             Some(bi("Ratsch-klack! Ein frischer Druck liegt im Album.", "Clack-clunk! A fresh print is in the album.").to_string())
         }
@@ -302,7 +343,7 @@ pub fn desktop_room(cfg: &Config, store: &MemoryStore) -> Vec<Placed> {
 pub fn save_positions(cfg: &Config, store: &MemoryStore, room: &[Furniture]) {
     let mut h = load(cfg, store, 1);
     h.furniture = room.iter().map(|f| Placed { kind: f.kind.clone(), pos: Some((f.x, f.y)) }).collect();
-    write(store, 1, &h);
+    let _ = write(store, 1, &h);
 }
 
 pub fn indoors(cfg: &Config) -> bool {
@@ -685,6 +726,26 @@ pub fn tick_scene(cfg: &Config, store: &MemoryStore, show: bool, theme: ActiveTh
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Story pieces arrive once in the one room, whichever profile earned them, and a sandbox
+    /// switch never clamps them out.
+    #[test]
+    fn story_pieces_arrive_once_across_profiles() {
+        let store = crate::game::test_store("house_pieces");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        let count = || load(&cfg, &store, 1).furniture.iter().filter(|f| f.kind == "posttuer").count();
+        crate::story::Story::new(&store, "main").set("item:posttuer", "furniture");
+        arrive_story_pieces(&cfg, &store);
+        arrive_story_pieces(&cfg, &store);
+        assert_eq!(count(), 1);
+        crate::story::Story::new(&store, "sandbox").set("item:posttuer", "furniture");
+        cfg.set_str("game.mode", "sandbox");
+        arrive_story_pieces(&cfg, &store);
+        assert_eq!(count(), 1, "the sandbox reaching H12 adds no second door");
+        assert!(owned(&cfg, &store, 1).iter().any(|(k, _)| k == "posttuer"));
+        assert!(desktop_room(&cfg, &store).iter().any(|f| f.kind == "posttuer"), "not clamped out in sandbox");
+    }
 
     #[test]
     fn house_json_roundtrip_and_legacy_migration() {

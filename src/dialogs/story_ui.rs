@@ -143,6 +143,8 @@ struct Play {
     env: Vec<(String, String)>,
     reply: Vec<Step>,
     may_choose: Option<String>,
+    /// Story profile it was opened under; a mode switch (story ↔ sandbox) closes it.
+    profile: String,
 }
 
 /// Puzzle widget state; reset whenever another puzzle opens.
@@ -190,6 +192,8 @@ pub struct StoryUi {
     door: bool,
     /// `pet_facts`, refreshed with `pets`.
     facts: Vec<(String, String)>,
+    /// A live scene just finished: the pets at home grow (needs `cfg`, so `player` does it).
+    grow_due: bool,
 }
 
 impl Default for StoryUi {
@@ -217,6 +221,7 @@ impl StoryUi {
             ai_up: (None, false),
             door: false,
             facts: Vec::new(),
+            grow_due: false,
         }
     }
 
@@ -408,7 +413,7 @@ impl StoryUi {
     // ---------- player ----------
 
     fn start(&mut self, st: &Story, s: &Scene, replay: bool, env: Vec<(String, String)>, may_choose: Option<String>) {
-        let mut p = Play { scene: s.clone(), idx: 0, replay, finished: false, env, reply: Vec::new(), may_choose };
+        let mut p = Play { scene: s.clone(), idx: 0, replay, finished: false, env, reply: Vec::new(), may_choose, profile: st.profile.clone() };
         if replay {
             let mut st2 = Story::new(st.store, st.profile.clone());
             st2.env = st.env.clone();
@@ -449,18 +454,64 @@ impl StoryUi {
     /// The only way the story moves: a confirmed click on step `i`.
     fn advance(&mut self, st: &Story, s: &Scene, i: usize) {
         let Some(p) = self.play.as_mut() else { return };
+        // A story adventure finished live counts as a success (day scenes are small moments).
+        let fresh = !p.replay && s.thread != "days" && !st.done(&s.id);
         let next = if p.replay { next_visible(st, s, i + 1) } else { st.confirm(s, i) };
         match next {
             Some(n) => p.idx = n,
             None => {
                 p.finished = true;
                 let replay = p.replay;
+                self.grow_due |= fresh && st.done(&s.id);
                 self.finished(st, s, replay);
             }
         }
     }
 
+    /// A picked option. Live: saved. Replay: kept in the play's env only (never saved, except
+    /// the one `may_choose` key), so later `when` steps of this replay see it (G11–G13).
+    fn pick(&mut self, st: &Story, s: &Scene, i: usize, k: &str, o: &Opt) {
+        let Some(play) = self.play.clone() else { return };
+        let mut st2 = Story::new(st.store, st.profile.clone());
+        st2.env = st.env.clone();
+        if !play.replay {
+            st.choose(k, &o.v);
+            if k == "d07_antwort" {
+                visit_answer(st, &self.pets, o.v == "gern");
+            }
+        } else {
+            if play.may_choose.as_deref() == Some(k) {
+                // The one deliberate replay write (H01 gesture after a skipped intro).
+                st.saved().set(k, &o.v);
+            }
+            st2.env.insert(k.to_string(), o.v.clone());
+            if let Some(p) = self.play.as_mut() {
+                p.env.retain(|(x, _)| x != k);
+                p.env.push((k.to_string(), o.v.clone()));
+            }
+        }
+        let reply: Vec<Step> = o.reply.iter().filter(|r| r.when.as_deref().is_none_or(|c| st2.cond(c))).cloned().collect();
+        self.advance(&st2, s, i);
+        if let Some(p) = self.play.as_mut() {
+            p.reply = reply;
+        }
+    }
+
     fn player(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
+        if self.play.as_ref().is_some_and(|p| p.profile != st.profile) {
+            // Opened under the other story profile: never write into this one.
+            self.play = None;
+            self.pz = Pz::default();
+            self.revealed = None;
+            return;
+        }
+        self.play_scene(ui, st, cfg);
+        if std::mem::take(&mut self.grow_due) && st.env.get("edition").map(String::as_str) != Some("seasons") {
+            game::goals::grow_home(st.store, cfg, chrono::Local::now().timestamp() as f64);
+        }
+    }
+
+    fn play_scene(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
         let Some(play) = self.play.clone() else { return };
         let s = &play.scene;
         let en = is_en();
@@ -557,25 +608,13 @@ impl StoryUi {
                     return;
                 }
                 if let Some(o) = picked {
-                    if !play.replay {
-                        st.choose(k, &o.v);
-                        if k == "d07_antwort" {
-                            visit_answer(st, &self.pets, o.v == "gern");
-                        }
-                    } else if play.may_choose.as_deref() == Some(k.as_str()) {
-                        // The one deliberate replay write (H01 gesture after a skipped intro).
-                        st.saved().set(k, &o.v);
-                    }
-                    let reply: Vec<Step> = o.reply.iter().filter(|r| r.when.as_deref().is_none_or(|c| st.cond(c))).cloned().collect();
-                    self.advance(st, s, i);
-                    if let Some(p) = self.play.as_mut() {
-                        p.reply = reply;
-                    }
+                    self.pick(st, s, i, k, &o);
                 }
             }
             StepKind::Action { id, label: l, event, done, secret } => {
-                // Already done in the game (e.g. the pillow was really moved): no second press needed.
-                if event.as_deref().is_some_and(|e| st.event_seen(e)) {
+                // Done in the game since this step came up (e.g. the pillow was really moved): no
+                // second press needed. An event from before the step does not count.
+                if event.is_some() && st.action_done(s, i) {
                     if let Some(d) = done {
                         ui.label(RichText::new(d.get(en)).italics().color(COL_MUTED()));
                     }
@@ -616,7 +655,12 @@ impl StoryUi {
                     });
                 } else if let Some(p) = story::book().puzzle(id) {
                     if let Some(how) = self.puzzle(ui, st, p) {
-                        st.mark_solved(id, how);
+                        if play.replay {
+                            // A replay saves no solve: solving just walks on (no soft-lock).
+                            self.advance(st, s, i);
+                        } else {
+                            st.mark_solved(id, how);
+                        }
                         self.pz.practice = false;
                     }
                 } else {
@@ -811,6 +855,7 @@ impl StoryUi {
         });
         if solved.is_some() && p.hard.kind == "balance" {
             st.del(&format!("puzzle:{}:heavy", p.id));
+            st.del(&format!("puzzle:{}:weighed", p.id));
         }
         if solved.is_some() {
             self.pz.msg = None;
@@ -1045,6 +1090,12 @@ impl StoryUi {
                 let max = d["weighings"].as_u64().unwrap_or(2) as usize;
                 // Fixed for the whole attempt, also across restarts.
                 let heavy = puzzles::balance_heavy(st, &p.id, n);
+                // The weighings belong to the attempt too: a restart or another puzzle in between
+                // never refills the budget.
+                let wkey = format!("puzzle:{}:weighed", p.id);
+                if pz.weighed.is_empty() {
+                    pz.weighed = st.get(&wkey).map(|v| v.lines().map(String::from).collect()).unwrap_or_default();
+                }
                 pz.pans.resize(n, 0);
                 ui.label(RichText::new(bi("Lege Päckchen links oder rechts auf die Waage:", "Put parcels on the left or right pan:")).color(COL_MUTED()));
                 egui::Grid::new(("pz_pans", &p.id)).num_columns(4).show(ui, |ui| {
@@ -1060,7 +1111,8 @@ impl StoryUi {
                 });
                 let left: Vec<usize> = (0..n).filter(|&i| pz.pans[i] == -1).collect();
                 let right: Vec<usize> = (0..n).filter(|&i| pz.pans[i] == 1).collect();
-                let can = pz.weighed.len() < max && !left.is_empty() && !right.is_empty();
+                let even = left.len() == right.len();
+                let can = pz.weighed.len() < max && !left.is_empty() && even;
                 ui.horizontal(|ui| {
                     if ui.add_enabled(can, egui::Button::new(format!("⚖ {} ({}/{max})", bi("Wiegen", "Weigh"), pz.weighed.len()))).clicked() {
                         let res = match puzzles::weigh(&left, &right, heavy) {
@@ -1070,12 +1122,17 @@ impl StoryUi {
                         };
                         let fmt = |v: &[usize]| v.iter().map(|i| (i + 1).to_string()).collect::<Vec<_>>().join(",");
                         pz.weighed.push(format!("{} | {} → {res}", fmt(&left), fmt(&right)));
+                        st.set(&wkey, &pz.weighed.join("\n"));
                     }
                     if ui.button(bi("Neu aufstellen", "Set up again")).on_hover_text(bi("Neuer Versuch, das schwere Päckchen liegt dann woanders.", "New attempt, the heavy parcel moves.")).clicked() {
                         st.del(&format!("puzzle:{}:heavy", p.id));
+                        st.del(&wkey);
                         *pz = Pz { id: p.id.clone(), hard: true, ..Default::default() };
                     }
                 });
+                if !even && !left.is_empty() && !right.is_empty() {
+                    ui.label(RichText::new(bi("Auf beide Seiten gleich viele Päckchen legen.", "Put the same number of parcels on both pans.")).color(COL_MUTED()));
+                }
                 for w in &pz.weighed {
                     ui.label(format!("⚖ {w}"));
                 }
@@ -1121,7 +1178,7 @@ impl StoryUi {
                         for (i, c) in cards.iter().enumerate() {
                             if ui.add_enabled(!pz.order.contains(&i), egui::Button::new(c)).clicked() {
                                 pz.order.push(i);
-                                pz.text = pz.order.iter().filter_map(|&j| cards.get(j).cloned()).collect::<Vec<_>>().join(" ");
+                                pz.text = card_sentence(&d["cards"], &pz.order);
                             }
                         }
                         if ui.small_button("↺").clicked() {
@@ -1220,7 +1277,8 @@ impl StoryUi {
                             visit_answer(st, &self.pets, false);
                         }
                         st.del(&format!("daypost:{id}"));
-                        st.dismiss_day(&id);
+                        // Not "played": only today's card goes (D12 may come back another evening).
+                        st.del(&format!("queued:{id}"));
                     }
                 });
             });
@@ -1232,6 +1290,13 @@ impl StoryUi {
         if st.has_news() {
             status_badge(ui, bi("✉ Neue Post ist da", "✉ New post has arrived"), COL_ACCENT_TEXT(), COL_PANEL());
             ui.add_space(6.0);
+        }
+        // A queued letter whose text is not loaded: say so, it stays in the post.
+        for t in st.letters_in_transit() {
+            section_card(ui, |ui| {
+                ui.label(RichText::new(format!("✉ {} · {t}", bi("Ein Brief ist noch unterwegs", "A letter is still on its way"))).strong().color(COL_TEXT()));
+                ui.label(RichText::new(bi("Er kommt an, sobald sein Text wieder da ist.", "It arrives as soon as its text is back.")).color(COL_MUTED()));
+            });
         }
         // A chapter that has not begun waits right here (on a fresh profile: the egg), so the
         // first open of the post never lands on an empty box.
@@ -1585,7 +1650,7 @@ impl StoryUi {
                 if end || i + 3 < a || i > a + 3 {
                     return;
                 }
-                let moved = i > a || st.event_seen("cushion_moved") && i == a;
+                let moved = i > a || i == a && st.action_done(s, a);
                 self.cushion(ui, cfg, moved, true);
             }
             "H12" => {
@@ -1811,6 +1876,16 @@ fn receipt(st: &Story) -> String {
     out.trim_end().to_string()
 }
 
+/// The H13 word cards in the order laid, as the German sentence the check expects: the English
+/// labels carry glosses ("Du (you)"), so the answer is built from `de`, whatever the language.
+fn card_sentence(cards: &Value, order: &[usize]) -> String {
+    let de: Vec<String> = cards
+        .as_array()
+        .map(|a| a.iter().map(|c| c.as_str().map(String::from).unwrap_or_else(|| c["de"].as_str().unwrap_or_default().to_string())).collect())
+        .unwrap_or_default();
+    order.iter().filter_map(|&j| de.get(j).cloned()).collect::<Vec<_>>().join(" ")
+}
+
 /// Next step a replay shows: visible, not silent. Never writes.
 fn next_visible(st: &Story, s: &Scene, from: usize) -> Option<usize> {
     (from..s.steps.len()).find(|&i| st.visible_step(s, i) && !matches!(s.steps[i].kind, StepKind::Set { .. } | StepKind::Inc { .. }))
@@ -1844,19 +1919,20 @@ fn pet_facts(cfg: &Config, store: &MemoryStore, pets: &[Pet]) -> Vec<(String, St
             out.push((format!("adopted:{}", c.name.to_lowercase()), "1".into()));
         }
     }
-    let kylie_adult = pets.iter().find(|p| p.species == "cat_mochi").is_none_or(|p| p.stage(speed).0.is_adult());
-    if kylie_adult {
+    if story::kylie_adult(pets, speed) {
         out.push(("kylie_adult".into(), "1".into()));
     }
     if let Some(m) = pets.iter().find(|p| p.id == 1) {
         out.push(("companion".into(), m.species.clone()));
         out.push(("stage".into(), format!("{:?}", m.stage(speed).0).to_lowercase()));
+        // What the shop would really sell from the purse: food is cash only, at today's price,
+        // and only what this pet's age and the finds unlock (season included).
         let fav = game::shop::favorite_food(m).map(|i| i.id);
-        let money = game::money::balance(store, "bank") + game::money::balance(store, &m.cash_account());
-        let month = chrono::Datelike::month(&chrono::Local::now());
-        let alt = game::shop::CATALOG
-            .iter()
-            .any(|i| i.kind == game::shop::Kind::Food && Some(i.id) != fav && (i.months.is_empty() || i.months.contains(&month)) && i.price <= money);
+        let purse = game::money::balance(store, &m.cash_account());
+        let (stage, finds) = (m.stage(speed).0, game::discoveries(store));
+        let alt = game::shop::CATALOG.iter().any(|i| {
+            i.kind == game::shop::Kind::Food && Some(i.id) != fav && game::shop::unlocked(i, stage, finds) && game::shop::price(cfg, i) <= purse
+        });
         if alt {
             out.push(("affordable_alt".into(), "1".into()));
         }
@@ -1952,6 +2028,7 @@ mod tests {
                 ui.advance(&st, &s, p.idx);
             }
             assert!(st.done("X1") && st.has_stamp("x_stamp") && st.get("x_set").is_some());
+            assert!(std::mem::take(&mut ui.grow_due), "a live finish is a success");
         }
         // Replay: whole walk, nothing written.
         let before = snapshot(&store);
@@ -1962,6 +2039,7 @@ mod tests {
                 ui.advance(&st, &s, p.idx);
             }
         }
+        assert!(!ui.grow_due, "a replay grows nobody");
         render(&mut ui, &cfg, &store, |u, ui, st, c| u.player(ui, st, c));
         assert_eq!(snapshot(&store), before, "replay is read-only");
     }
@@ -1975,7 +2053,7 @@ mod tests {
         let s = scene(SCENE);
         let mut u = StoryUi::new();
         for i in 0..s.steps.len() {
-            u.play = Some(Play { scene: s.clone(), idx: i, replay: false, finished: false, env: Vec::new(), reply: Vec::new(), may_choose: None });
+            u.play = Some(Play { scene: s.clone(), idx: i, replay: false, finished: false, env: Vec::new(), reply: Vec::new(), may_choose: None, profile: "main".into() });
             let before = snapshot(&store);
             render(&mut u, &cfg, &store, |u, ui, st, c| u.player(ui, st, c));
             if !matches!(s.steps[i].kind, StepKind::Set { .. }) {
@@ -2034,7 +2112,7 @@ mod tests {
                 if matches!(s.steps[i].kind, StepKind::Set { .. } | StepKind::Inc { .. }) {
                     continue;
                 }
-                u.play = Some(Play { scene: s.clone(), idx: i, replay: true, finished: false, env: Vec::new(), reply: Vec::new(), may_choose: None });
+                u.play = Some(Play { scene: s.clone(), idx: i, replay: true, finished: false, env: Vec::new(), reply: Vec::new(), may_choose: None, profile: "main".into() });
                 // The M02 attempt's heavy parcel ("puzzle:…") is attempt state, not progress.
                 let progress = || snapshot(&store).into_iter().filter(|(k, _)| !k.starts_with("puzzle:")).collect::<Vec<_>>();
                 let before = progress();
@@ -2088,7 +2166,7 @@ mod tests {
         drop(st);
         u.pets_at = None;
         let s = scene(SCENE);
-        u.play = Some(Play { scene: s, idx: 0, replay: true, finished: false, env: Vec::new(), reply: Vec::new(), may_choose: None });
+        u.play = Some(Play { scene: s, idx: 0, replay: true, finished: false, env: Vec::new(), reply: Vec::new(), may_choose: None, profile: "main".into() });
         let st = u.story(&cfg, &store, false);
         assert!(st.cond("has_photo") && st.cond("replay"));
     }
@@ -2098,6 +2176,75 @@ mod tests {
         assert_eq!(edge_icon("Mond"), edge_icon("Moon"));
         assert_eq!(edge_icon("glatt"), edge_icon("smooth"));
         assert_ne!(edge_icon("Stern"), edge_icon("Blatt"));
+    }
+
+    /// The word cards solve H13 in English too: the sentence is built from `de`.
+    #[test]
+    fn h13_cards_solve_in_english() {
+        let p = story::book().puzzle("H13CODE").expect("H13CODE");
+        let n = p.hard.data["cards"].as_array().map_or(0, Vec::len);
+        let text = card_sentence(&p.hard.data["cards"], &(0..n).collect::<Vec<_>>());
+        let knocks = p.hard.data["knock"].as_u64().unwrap() as usize;
+        assert!(puzzles::check(p, &Answer::Phrase { knocks, text: text.clone() }, true), "{text}");
+        assert_eq!(card_sentence(&serde_json::json!(["Du", "bist"]), &[1, 0]), "bist Du");
+    }
+
+    /// "Anderes Schlussbild ansehen – B": picking "warten" in the replay reaches G11's action,
+    /// and nothing but the find is saved.
+    #[test]
+    fn replay_pick_reaches_g11() {
+        let store = crate::game::test_store("story_ui_g11");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        let h12 = story::book().scene("H12").unwrap().clone();
+        let mut u = StoryUi::new();
+        {
+            let st = u.story(&cfg, &store, false);
+            u.start(&st, &h12, true, vec![("h10_fest".into(), "B".into())], None);
+        }
+        let before = snapshot(&store);
+        let mut reached = false;
+        for _ in 0..h12.steps.len() {
+            let Some(p) = u.play.clone().filter(|p| !p.finished) else { break };
+            let st = u.story(&cfg, &store, false);
+            match &h12.steps[p.idx].kind {
+                StepKind::Choice { key, opts, .. } => {
+                    let want = if key == "h10_fest" { "B" } else { "warten" };
+                    let o = opts.iter().find(|o| o.v == want).unwrap_or(&opts[0]).clone();
+                    u.pick(&st, &h12, p.idx, key, &o);
+                }
+                StepKind::Action { id, .. } => {
+                    reached |= id == "h12_g11";
+                    u.advance(&st, &h12, p.idx);
+                }
+                _ => u.advance(&st, &h12, p.idx),
+            }
+        }
+        assert!(reached, "the knock on the basket is offered");
+        assert_eq!(snapshot(&store), before, "a replay pick is never saved");
+    }
+
+    /// A player opened under "main" is closed after switching to sandbox, before it can write.
+    #[test]
+    fn mode_switch_closes_the_player() {
+        let store = crate::game::test_store("story_ui_mode");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        let s = scene(SCENE);
+        let mut u = StoryUi::new();
+        {
+            let st = u.story(&cfg, &store, false);
+            u.start(&st, &s, false, Vec::new(), None);
+        }
+        cfg.set_str("game.mode", "sandbox");
+        let before = snapshot(&store);
+        render(&mut u, &cfg, &store, |u, ui, st, c| u.player(ui, st, c));
+        assert!(u.play.is_none());
+        assert_eq!(snapshot(&store), before);
+        // The engine refuses too: an unstarted scene is never confirmed.
+        let sand = Story::new(&store, "sandbox");
+        assert_eq!(sand.confirm(&s, 0), Some(0));
+        assert!(!sand.started("X1"));
     }
 
     #[test]

@@ -72,20 +72,37 @@ pub fn grow(store: &MemoryStore, cfg: &Config, pet_id: i64, day: NaiveDate) -> O
     Some(line)
 }
 
+/// A success every pet at home took part in (a reached goal, a finished story adventure): one
+/// active day each, capped by `grow` at one per calendar day.
+pub fn grow_home(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
+    let day = local_day(now);
+    pets(store).iter().filter(|p| !is_away(p, now)).filter_map(|p| grow(store, cfg, p.id, day)).collect()
+}
+
 /// Daily and weekly tasks are claimed in `crate::quests` (`qdone:` / `wdone:` keys). Each one
 /// seen here for the first time is a reached goal for every pet at home (they all took part).
-/// Yesterday is scanned too, for a task finished just before midnight.
+/// Every unseen key counts, whatever its date, so a task claimed just before quitting is not
+/// lost when the app reopens days later.
 fn settle_quests(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
     let day = local_day(now);
+    // Once: keys from before 7.0 (older than yesterday / this week) count as seen, so the update
+    // does not fire the whole quest history at once.
+    if claim(store, "quests_seen_v7") {
+        let _ = store.with_db(|db| {
+            db.execute(
+                "INSERT OR IGNORE INTO stats(key, value) SELECT 'seen:' || key, '1' FROM stats
+                 WHERE (key LIKE 'qdone:%' AND key < ?1) OR (key LIKE 'wdone:%' AND key < ?2)",
+                params![format!("qdone:{}:", (day - Duration::days(1)).format("%Y-%m-%d")), format!("wdone:{}:", crate::quests::week_key(day))],
+            )
+        });
+    }
     let keys: Vec<String> = store
         .with_db(|db| {
-            let mut st = db.prepare("SELECT key FROM stats WHERE key LIKE ?1 OR key LIKE ?2 OR key LIKE ?3")?;
-            let pats = [
-                format!("qdone:{}:%", day.format("%Y-%m-%d")),
-                format!("qdone:{}:%", (day - Duration::days(1)).format("%Y-%m-%d")),
-                format!("wdone:{}:%", crate::quests::week_key(day)),
-            ];
-            let rows = st.query_map(pats, |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>();
+            let mut st = db.prepare(
+                "SELECT key FROM stats s WHERE (key LIKE 'qdone:%' OR key LIKE 'wdone:%')
+                 AND NOT EXISTS (SELECT 1 FROM stats t WHERE t.key = 'seen:' || s.key) ORDER BY key",
+            )?;
+            let rows = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>();
             rows
         })
         .unwrap_or_default();
@@ -93,9 +110,7 @@ fn settle_quests(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
     for k in keys {
         if claim(store, &format!("seen:{k}")) {
             crate::story::fire(store, cfg, "goal_done");
-            for p in pets(store).iter().filter(|p| !is_away(p, now)) {
-                lines.extend(grow(store, cfg, p.id, day));
-            }
+            lines.extend(grow_home(store, cfg, now));
         }
     }
     lines
@@ -537,6 +552,23 @@ mod tests {
         tick(&store, &cfg, t);
         assert!(seen(&store, "return_after_absence"));
         assert!(store.get_stat("absence_return").is_none());
+    }
+
+    /// A task claimed just before quitting still counts when the app reopens two days later; a
+    /// finished story adventure grows every pet at home once per day.
+    #[test]
+    fn late_quests_count_and_story_growth_is_daily() {
+        let (store, cfg, luna) = setup("late_quests");
+        let now = chrono::Local::now().timestamp() as f64;
+        tick(&store, &cfg, now); // first tick after the update: history marked seen
+        assert!(claim(&store, &format!("qdone:{}:pet", (local_day(now) - Duration::days(2)).format("%Y-%m-%d"))));
+        tick(&store, &cfg, now + 60.0);
+        assert!(seen(&store, "goal_done"));
+        assert_eq!((active(&store, 1), active(&store, luna)), (1, 1));
+        let (store, cfg, luna) = setup("story_growth");
+        grow_home(&store, &cfg, now);
+        grow_home(&store, &cfg, now);
+        assert_eq!((active(&store, 1), active(&store, luna)), (1, 1), "two scenes, one day");
     }
 
     #[test]

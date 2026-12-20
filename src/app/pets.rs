@@ -117,6 +117,7 @@ impl App {
                         let (x, y) = p.pos.unwrap_or_else(|| crate::windows::furniture::Furniture::default_pos(i));
                         let mut f = crate::windows::furniture::Furniture::new(&p.kind, x, y, top);
                         f.on = p.kind == "porto" && crate::windows::house::porto_barks(&cfg, &store);
+                        f.letter = p.kind == "porto" && crate::windows::house::porto_keeps_letter(&cfg, &store);
                         room.push(f);
                     }
                 }

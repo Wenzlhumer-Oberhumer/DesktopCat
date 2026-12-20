@@ -1306,7 +1306,7 @@
   },
   {
    "id": "G14",
-   "when": "done:T11.3",
+   "when": "done:T11.3 & night",
    "hint": {
     "de": "Ein Laden, der gar nichts kostet.",
     "en": "A shop that costs nothing at all."

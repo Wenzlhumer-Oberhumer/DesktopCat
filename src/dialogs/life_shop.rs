@@ -147,15 +147,15 @@ impl LifeUi {
                 let total = price * *q;
                 let n = *q;
                 if self.buyer == "bank" && cash_only {
-                    // The bank can't pay this: offer cash from the selected pet's purse instead.
-                    self.withdraw_button(ui, total);
+                    // The bank can't pay this: offer cash from a purse whose pet may buy it.
+                    self.withdraw_button(ui, total, Some((it, gate.1, Speed::from_cfg(cfg))));
                     return;
                 }
                 if ui.button(bi("Kaufen", "Buy")).clicked() {
                     self.pending = Some(Pending::Buy { account: self.buyer.clone(), item: it.id, n });
                 }
                 if self.buyer != "bank" && self.balance_of(&self.buyer) < total {
-                    self.withdraw_button(ui, total);
+                    self.withdraw_button(ui, total, None);
                 }
             });
         });
@@ -163,8 +163,21 @@ impl LifeUi {
 
     /// "🏧 Abheben": bank → purse for what's missing, confirmed in the usual modal. The purse then
     /// becomes the payer so the next click buys.
-    fn withdraw_button(&mut self, ui: &mut egui::Ui, total: i64) {
-        let pet = if self.buyer == "bank" { self.selected().filter(|p| p.active).map_or(1, |p| p.id) } else { self.buyer.strip_prefix("cash:").and_then(|s| s.parse().ok()).unwrap_or(1) };
+    /// `bank_item`: paying from the bank for (item, discoveries, speed): the purse goes to the
+    /// selected pet if its age unlocks the item, else to the first active pet whose age does.
+    fn withdraw_button(&mut self, ui: &mut egui::Ui, total: i64, bank_item: Option<(&shop::Item, usize, Speed)>) {
+        let pet = if self.buyer == "bank" {
+            let ok = |p: &Pet| p.active && bank_item.is_none_or(|(it, finds, speed)| shop::unlocked(it, p.stage(speed).0, finds));
+            match self.selected().filter(|p| ok(p)).or_else(|| self.snap.pets.iter().find(|p| ok(p)).cloned()) {
+                Some(p) => p.id,
+                None => {
+                    ui.label(RichText::new(bi("🔒 Kein Tier darf das schon kaufen", "🔒 No pet may buy this yet")).color(COL_MUTED()).size(12.5));
+                    return;
+                }
+            }
+        } else {
+            self.buyer.strip_prefix("cash:").and_then(|s| s.parse().ok()).unwrap_or(1)
+        };
         let purse = format!("cash:{pet}");
         let need = total - self.balance_of(&purse);
         if need <= 0 {

@@ -31,6 +31,8 @@ pub struct Furniture {
     pub clicked: bool,
     /// Porto's bark switch, drawn on the toy.
     pub on: bool,
+    /// Porto keeps Milla's letter (SF18 "behalten"): a paper corner in his mouth.
+    pub letter: bool,
 }
 
 impl Furniture {
@@ -38,7 +40,7 @@ impl Furniture {
         let mut win = LayeredWindow::new("DesktopCatFurniture", topmost, false, true);
         win.set_cursor(CursorShape::Hand);
         win.show();
-        Self { kind: kind.to_string(), win, x, y, drag: None, press: None, dirty: true, clicked: false, on: false }
+        Self { kind: kind.to_string(), win, x, y, drag: None, press: None, dirty: true, clicked: false, on: false, letter: false }
     }
 
     pub fn set_on(&mut self, on: bool) {
@@ -102,13 +104,13 @@ impl Furniture {
             return;
         }
         let Some(mut pm) = Pixmap::new(W as u32, H as u32) else { return };
-        draw_kind(&mut Canvas::new(&mut pm), &self.kind, self.on);
+        draw_kind(&mut Canvas::new(&mut pm), &self.kind, self.on, self.letter);
         self.win.present(&pm, self.x, self.y, 1.0);
     }
 }
 
 /// One furniture piece in its 96×120 box (also used for `home:*` shop items).
-fn draw_kind(c: &mut Canvas, kind: &str, on: bool) {
+fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
     let rgb = |r, g, b| Color::from_rgba8(r, g, b, 255);
     let solid = |r, g, b| Brush::Solid(rgb(r, g, b));
     let outline = Pen::round(Color::from_rgba8(60, 40, 40, 200), 1.4);
@@ -178,6 +180,9 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool) {
             let (sw, sy) = if on { (rgb(110, 190, 120), 84.0) } else { (rgb(150, 150, 160), 90.0) };
             c.draw_rounded_rect(RectF::new(38.0, 82.0, 10.0, 12.0), 3.0, 3.0, Some(&solid(240, 236, 228)), Some(outline.clone()));
             c.draw_rounded_rect(RectF::new(40.0, sy, 6.0, 4.0), 1.5, 1.5, Some(&Brush::Solid(sw)), None);
+            if letter {
+                c.draw_rounded_rect(RectF::new(80.0, 75.0, 9.0, 6.0), 1.0, 1.0, Some(&solid(252, 248, 238)), Some(outline.clone()));
+            }
             if on {
                 c.draw_line(88.0, 64.0, 93.0, 60.0, Pen::round(rgb(90, 90, 100), 1.5));
                 c.draw_line(89.0, 70.0, 94.0, 70.0, Pen::round(rgb(90, 90, 100), 1.5));

@@ -1196,3 +1196,59 @@ fn fired_events_queue_every_day_scene() {
         assert!(queued.contains(&format!("D{i:02}")), "D{i:02} not queued by its event: {queued:?}");
     }
 }
+
+#[test]
+fn m02_heavy_parcel_reaches_every_position_on_100ns_clocks() {
+    // Windows SystemTime ticks in 100 ns: every seed is a multiple of 100.
+    let mut seen = [false; 8];
+    for k in 0..400u128 {
+        seen[super::puzzles::heavy_from(1_700_000_000_000_000_000 + k * 100, 8)] = true;
+    }
+    assert!(seen.iter().all(|&x| x), "{seen:?}");
+    // Unequal pans tip to the fuller side, whatever the heavy parcel does.
+    assert_eq!(super::puzzles::weigh(&[0, 1, 2], &[3], 5), -1);
+    assert_eq!(super::puzzles::weigh(&[5], &[0, 1, 2], 5), 1);
+}
+
+#[test]
+fn t05_accepts_any_minus_sign() {
+    let p = b().puzzle("T05").expect("T05");
+    let Some(ans) = p.hard.data["answers"][0].as_array() else { panic!("T05 answers") };
+    let ans: Vec<String> = ans.iter().map(|v| v.as_str().unwrap().to_string()).collect();
+    for sign in ["", "-", "\u{2212}", "+"] {
+        let typed: Vec<String> = ans.iter().enumerate().map(|(i, a)| if i == 1 { format!("{sign}{a}") } else { a.clone() }).collect();
+        assert!(check(p, &Answer::Numbers(typed.clone()), false), "{typed:?}");
+    }
+}
+
+/// An event that happened before the action step became current never skips it.
+#[test]
+fn event_actions_need_a_fresh_event() {
+    let s = store("act_fresh");
+    let cfg = Config::load(s.path.with_file_name("config.json"));
+    crate::game::ensure_kylie(&cfg, &s);
+    let st = Story::new(&s, "main");
+    fire(&s, &cfg, "goal_done");
+    let h01 = b().scene("H01").unwrap();
+    let wobble = h01.steps.iter().position(|x| matches!(&x.kind, StepKind::Action { id, .. } if id == "h01_wackeln")).unwrap();
+    assert!(play(&st, "H01", &[], Some("h01_wackeln")) == false);
+    assert_eq!(st.pos("H01"), wobble);
+    assert!(!st.action_done(h01, wobble), "the old goal does not count");
+    fire(&s, &cfg, "goal_done");
+    assert!(st.action_done(h01, wobble), "a goal reached now does");
+}
+
+/// A day scene whose unlock fails leaves its event unseen, so `fire_first` tries again.
+#[test]
+fn locked_day_scene_keeps_its_event_open() {
+    let s = store("ev_locked");
+    let cfg = Config::load(s.path.with_file_name("config.json"));
+    let st = Story::new(&s, "main");
+    st.event("first_shift_paid"); // no env kylie_adult: D03 is locked
+    assert!(!st.event_seen("first_shift_paid") && st.queued_days().is_empty());
+    crate::game::ensure_kylie(&cfg, &s);
+    crate::game::fire_first(&s, &cfg, "first_shift_paid");
+    assert!(st.event_seen("first_shift_paid") && st.queued_days().contains(&"D03".to_string()));
+    st.event("goal_done"); // no day scene locks it
+    assert!(st.event_seen("goal_done"));
+}

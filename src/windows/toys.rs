@@ -81,6 +81,11 @@ impl YarnBallWindow {
         self.win.set_topmost(topmost);
     }
 
+    /// The ball hangs from the cursor (its velocity is zero then, but it is not at rest).
+    pub fn is_held(&self) -> bool {
+        self.dragging
+    }
+
     pub fn handle_event(&mut self, ev: &WinEvent) {
         if ev.hwnd != self.win.id() {
             return;

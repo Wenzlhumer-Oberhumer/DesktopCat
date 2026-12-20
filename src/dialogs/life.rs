@@ -553,6 +553,10 @@ impl LifeUi {
                 let mut active = p.active;
                 if ui.checkbox(&mut active, bi("Aktiv (im Ruhestand ruht alles: kein Hunger, kein Wachstum)", "Active (retired pets rest: no hunger, no growth)")).changed() {
                     if let Some(mut fresh) = game::pet(store, p.id) {
+                        if active && !fresh.active {
+                            // Retired time is rest, not absence: no catch-up, no "welcome back".
+                            fresh.care_ts = chrono::Local::now().timestamp() as f64;
+                        }
                         fresh.active = active;
                         game::save_pet(store, &fresh);
                     }

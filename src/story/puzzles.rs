@@ -43,10 +43,14 @@ fn strs(v: &Value) -> Vec<String> {
     v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
 }
 
+/// The field label carries the sign (T05 "Zweite Drehung (−)"), so a typed '+', '-' or '−' is
+/// accepted and ignored on both sides.
 fn same_field(a: &str, b: &str) -> bool {
-    match (a.trim().parse::<i64>(), b.trim().parse::<i64>()) {
+    let unsign = |s: &str| s.trim().trim_start_matches(['+', '-', '\u{2212}']).trim().to_string();
+    let (a, b) = (unsign(a), unsign(b));
+    match (a.parse::<i64>(), b.parse::<i64>()) {
         (Ok(x), Ok(y)) => x == y,
-        _ => norm(a) == norm(b),
+        _ => norm(&a) == norm(&b),
     }
 }
 
@@ -167,14 +171,27 @@ pub fn balance_heavy(story: &super::Story, id: &str, n: usize) -> usize {
     if let Some(v) = story.get(&key).and_then(|v| v.parse::<usize>().ok()) {
         return v.min(n.saturating_sub(1));
     }
-    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(7);
-    let h = seed as usize % n.max(1);
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(7);
+    let h = heavy_from(seed, n);
     story.set(&key, &h.to_string());
     h
 }
 
-/// Result of one weighing: -1 left heavier, 0 equal, 1 right heavier.
+/// Windows clocks tick in 100 ns, so raw nanos mod 8 only ever gave 0 or 4: mix the bits first
+/// (splitmix64 finaliser).
+pub fn heavy_from(seed: u128, n: usize) -> usize {
+    let mut z = (seed as u64 ^ (seed >> 64) as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((z ^ (z >> 31)) % n.max(1) as u64) as usize
+}
+
+/// Result of one weighing: -1 left heavier, 0 equal, 1 right heavier. Unequal counts tip to the
+/// side with more parcels (the UI only weighs equal counts).
 pub fn weigh(left: &[usize], right: &[usize], heavy: usize) -> i32 {
+    if left.len() != right.len() {
+        return if left.len() > right.len() { -1 } else { 1 };
+    }
     match (left.contains(&heavy), right.contains(&heavy)) {
         (true, false) => -1,
         (false, true) => 1,

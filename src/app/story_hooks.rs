@@ -48,7 +48,7 @@ impl App {
             return;
         }
         self.last_story_t = Instant::now();
-        let App { cfg, store, bed, yarn, room, season_world, post_signal, .. } = self;
+        let App { cfg, store, bed, yarn, room, season_world, post_signal, bubble, .. } = self;
         let st = Story::new(store, story::profile(cfg));
 
         // The season the desktop is showing counts as "seen" (S1–S7 unlock).
@@ -60,31 +60,42 @@ impl App {
         crate::windows::house::arrive_story_pieces(cfg, store);
         post_signal.news = post_news(store, cfg);
 
+        // SF18 "abgeben": Porto carries the first new post to the cushion edge, once per letter.
+        if st.get("sf18_ende").as_deref() == Some("abgeben") {
+            if let (Some(f), Some((k, _))) = (room.iter().find(|f| f.kind == "porto"), st.keys_with_prefix("pending_letter:").first()) {
+                if st.claim(&format!("porto:{k}")) {
+                    let line = crate::dialogs::bi("Porto rollt heran und bringt die neue Post bis an den Rand des Kissens.", "Porto rolls over and carries the new post to the edge of the cushion.");
+                    bubble.show(line, f.x + crate::windows::furniture::W / 2, f.y + 20, Some(5.0));
+                }
+            }
+        }
+
         let now = Local::now();
-        // D12: the first evening after the finale, once per day.
-        if now.hour() >= 18 && st.done("H12") {
+        // D12: the first evening after the finale, until it was played once.
+        // ponytail: no opt-in for recurring evening rituals; add the setting if they are wanted.
+        if now.hour() >= 18 && st.done("H12") && st.get("dayplayed:D12").is_none() {
             fire_daily(store, cfg, "evening_after_h12");
         }
         // D09: a blizzard while the pet is outdoors.
         if visible && season_world.active_theme == ActiveTheme::Winter && !crate::windows::house::indoors(cfg) && crate::season_world::snow::SnowProfile::from_cfg(cfg).storm {
             fire_daily(store, cfg, "snowstorm_outdoors");
         }
-        // D11: an adult and a baby on screen together (Kylie plus the two companions shown).
+        // D11: after a confirmed visit, the visitor and the host are one adult and one baby.
         let speed = crate::game::Speed::from_cfg(cfg);
         let ts = now.timestamp() as f64;
         let pets = crate::game::pets(store);
-        let shown: Vec<crate::game::Stage> = pets
-            .iter()
-            .filter(|p| p.id == 1 || (p.active && !crate::game::goals::is_away(p, ts)))
-            .take(3)
-            .map(|p| p.stage(speed).0)
-            .collect();
-        if visible && shown.iter().any(|s| s.is_adult()) && shown.iter().any(|s| *s == crate::game::Stage::Baby) {
-            fire_daily(store, cfg, "adult_meets_baby");
+        let stage = |id: i64| pets.iter().find(|p| p.id == id).map(|p| p.stage(speed).0);
+        if let Some((vid, _)) = crate::game::goals::visitor(store, ts) {
+            if let (Some(a), Some(b)) = (stage(1), stage(vid)) {
+                use crate::game::Stage::Baby;
+                if visible && vid != 1 && ((a.is_adult() && b == Baby) || (b.is_adult() && a == Baby)) {
+                    fire_daily(store, cfg, "adult_meets_baby");
+                }
+            }
         }
         // D08: the yarn ball came to rest under a piece of furniture or the bed.
         // ponytail: horizontal overlap near the floor line, no real collision; enough for a toy.
-        if visible && yarn.visible_enabled && yarn.vx.abs() + yarn.vy.abs() < 1.0 {
+        if visible && yarn.visible_enabled && !yarn.is_held() && yarn.vx.abs() + yarn.vy.abs() < 1.0 {
             use crate::windows::{furniture, toys::YARN_SIZE};
             let (yx, yb) = (yarn.x as i32 + YARN_SIZE / 2, yarn.y as i32 + YARN_SIZE);
             let under = |x: i32, w: i32, bottom: i32| (x..x + w).contains(&yx) && (yb - bottom).abs() < 30;

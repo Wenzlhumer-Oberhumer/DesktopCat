@@ -335,12 +335,17 @@ pub fn profile(cfg: &Config) -> String {
 /// event-completed actions). Cheap; never blocks on UI.
 pub fn fire(store: &MemoryStore, cfg: &Config, name: &str) {
     let mut st = Story::new(store, profile(cfg));
-    // D03/D05 unlock on this env key; derived like the UI does (no Kylie counts as grown up).
-    let speed = crate::game::Speed::from_cfg(cfg);
-    if crate::game::pets(store).iter().find(|p| p.species == "cat_mochi").is_none_or(|p| p.stage(speed).0.is_adult()) {
+    // D03/D05 unlock on this env key; the same rule as the UI and the callers.
+    if kylie_adult(&crate::game::pets(store), crate::game::Speed::from_cfg(cfg)) {
         st.env.insert("kylie_adult".into(), "1".into());
     }
     st.event(name);
+}
+
+/// The main pet (id 1, Kylie's place) is grown up; no main pet counts as grown up. The one rule
+/// for env `kylie_adult` everywhere (career and depot callers check pet 1 too).
+pub fn kylie_adult(pets: &[crate::game::Pet], speed: crate::game::Speed) -> bool {
+    pets.iter().find(|p| p.id == 1).is_none_or(|p| p.stage(speed).0.is_adult())
 }
 
 #[cfg(test)]
@@ -575,6 +580,10 @@ impl<'a> Story<'a> {
                 continue;
             }
             self.w_set(&key, &i.to_string())?;
+            if let StepKind::Action { event: Some(e), .. } = &st.kind {
+                // Only an event after this step became current completes it (see `action_done`).
+                self.w_set(&format!("actwait:{}:{i}", s.id), &self.num(&format!("evn:{e}")).to_string())?;
+            }
             return Ok(Some(i));
         }
         self.w_set(&key, "done")?;
@@ -596,7 +605,8 @@ impl<'a> Story<'a> {
                 return Ok(None);
             }
             let at = t.pos(&s.id);
-            if at != i {
+            // A stale player (e.g. opened under the other profile) never plays an unstarted scene.
+            if at != i || !t.started(&s.id) {
                 return Ok(Some(at));
             }
             if let Some(st) = s.steps.get(i) {
@@ -793,12 +803,23 @@ impl<'a> Story<'a> {
     pub fn event(&self, name: &str) {
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         self.tx(|t| {
-            t.w_set(&format!("ev:{name}"), "1")?;
+            t.w_inc(&format!("evn:{name}"))?;
+            let (mut days, mut open) = (0, 0);
             for s in book().scenes.iter().filter(|s| s.thread == "days" && s.trigger.as_deref() == Some(name)) {
-                if s.unlock.as_deref().is_none_or(|c| t.cond(c)) && t.get(&format!("dayseen:{}", s.id)).as_deref() != Some(today.as_str()) {
+                days += 1;
+                if !s.unlock.as_deref().is_none_or(|c| t.cond(c)) {
+                    continue;
+                }
+                open += 1;
+                if t.get(&format!("dayseen:{}", s.id)).as_deref() != Some(today.as_str()) {
                     t.w_set(&format!("dayseen:{}", s.id), &today)?;
                     t.w_set(&format!("queued:{}", s.id), "1")?;
                 }
+            }
+            // All of its day scenes still locked (D03/D05 before Kylie is grown): not "seen" yet,
+            // so `fire_first` tries again next time.
+            if days == 0 || open > 0 {
+                t.w_set(&format!("ev:{name}"), "1")?;
             }
             Ok(())
         });
@@ -806,6 +827,13 @@ impl<'a> Story<'a> {
 
     pub fn event_seen(&self, name: &str) -> bool {
         self.get(&format!("ev:{name}")).is_some()
+    }
+
+    /// Event-bound action step `i` of `s` is done: its event fired after the step became current
+    /// (an old event from before never skips it).
+    pub fn action_done(&self, s: &Scene, i: usize) -> bool {
+        let Some(StepKind::Action { event: Some(e), .. }) = s.steps.get(i).map(|x| &x.kind) else { return false };
+        self.num(&format!("evn:{e}")) > self.num(&format!("actwait:{}:{i}", s.id))
     }
 
     /// Day scenes waiting to be shown, oldest first.

@@ -115,6 +115,28 @@ impl LifeUi {
                             "presse" => bi("📰 Heute drucken", "📰 Print today"),
                             _ => continue,
                         };
+                        if kind == "presse" {
+                            // The player picks the motif; the desktop click prints the same one.
+                            let st = crate::story::Story::new(store, crate::story::profile(cfg));
+                            let motifs = house::press_motifs(cfg, store);
+                            let cur = st.get("presse:motif").filter(|m| motifs.contains(m));
+                            let show = |m: &str| crate::sprites::CHARACTERS.get(m.strip_prefix('T').and_then(|n| n.parse::<usize>().ok()).unwrap_or(0).wrapping_sub(1)).map_or_else(|| m.to_string(), |c| c.name.to_string());
+                            let mut pick = cur.clone();
+                            egui::ComboBox::from_id_salt("press_motif")
+                                .selected_text(cur.as_deref().map_or_else(|| bi("Motiv: Tageswahl", "Motif: day’s pick").to_string(), |m| format!("{} {}", bi("Motiv:", "Motif:"), show(m))))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut pick, None, bi("Tageswahl", "Day’s pick"));
+                                    for m in &motifs {
+                                        ui.selectable_value(&mut pick, Some(m.clone()), show(m));
+                                    }
+                                });
+                            if pick != cur {
+                                match &pick {
+                                    Some(m) => st.set("presse:motif", m),
+                                    None => st.del("presse:motif"),
+                                }
+                            }
+                        }
                         if ui.button(text).clicked() {
                             if let Some(line) = house::use_piece(cfg, store, kind) {
                                 self.say(line, true);
