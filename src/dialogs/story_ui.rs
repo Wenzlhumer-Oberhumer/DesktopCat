@@ -629,7 +629,7 @@ impl StoryUi {
             StepKind::Set { .. } | StepKind::Inc { .. } => self.advance(st, s, i),
         }
         if let Some(sec) = self.revealed.clone() {
-            self.secret_reveal(ui, cfg, &sec);
+            self.secret_reveal(ui, st, cfg, &sec);
         }
     }
 
@@ -680,12 +680,12 @@ impl StoryUi {
         });
     }
 
-    fn secret_reveal(&mut self, ui: &mut egui::Ui, cfg: &Config, id: &str) {
+    fn secret_reveal(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config, id: &str) {
         let Some(sec) = story::book().secrets.iter().find(|s| s.id == id) else { return };
         section_card(ui, |ui| {
             Self::heading(ui, &format!("✨ {}", bi("Entdeckt!", "Discovered!")));
-            for st in &sec.reveal {
-                self.line(ui, cfg, st, None);
+            for x in sec.reveal.iter().filter(|x| x.when.as_deref().is_none_or(|c| st.cond(c))) {
+                self.line(ui, cfg, x, None);
             }
             if ui.button(bi("Schließen", "Close")).clicked() {
                 self.revealed = None;
@@ -1161,7 +1161,7 @@ impl StoryUi {
             return;
         }
         if let Some(sec) = self.revealed.clone() {
-            self.secret_reveal(ui, cfg, &sec);
+            self.secret_reveal(ui, &st, cfg, &sec);
         }
         self.day_cards(ui, &st, false);
         ui.horizontal_wrapped(|ui| {
@@ -1317,7 +1317,7 @@ impl StoryUi {
             self.next_chapter(ui, st, cfg);
             if !st.started("H01") && !st.done("H02") && !main.is_empty() {
                 if ui.button(bi("⏭ Einführung überspringen", "⏭ Skip the introduction")).on_hover_text(bi("Kapitel 1 und 2 bleiben im Album nachlesbar.", "Chapters 1 and 2 stay readable in the album.")).clicked() {
-                    skip_intro(st);
+                    st.skip_intro();
                 }
             }
             if st.get("intro_skipped").is_some() && !st.done("H03") {
@@ -1471,7 +1471,7 @@ impl StoryUi {
             for sec in &b.secrets {
                 if st.found(&sec.id) {
                     egui::CollapsingHeader::new(format!("✨ {} · {}", sec.id, sec.hint.get(en))).id_salt(("secret", &sec.id)).show(ui, |ui| {
-                        for x in &sec.reveal {
+                        for x in sec.reveal.iter().filter(|x| x.when.as_deref().is_none_or(|c| st.cond(c))) {
                             self.line(ui, cfg, x, None);
                         }
                     });
@@ -1873,25 +1873,6 @@ fn pet_facts(cfg: &Config, store: &MemoryStore, pets: &[Pet]) -> Vec<(String, St
         out.push(("has_photo".into(), "1".into()));
     }
     out
-}
-
-/// "Einführung überspringen" (same as the engine's `Story::skip_intro`): the gesture defaults to
-/// "platz" if unset, every H01/H02 reward is paid (the free towel included), both count as done.
-/// ponytail: shim until the engine branch lands `Story::skip_intro`; then call `st.skip_intro()`.
-fn skip_intro(st: &Story) {
-    st.set("intro_skipped", "1");
-    if st.get("h01_geste").is_none() {
-        st.set("h01_geste", "platz");
-    }
-    for id in ["H01", "H02"] {
-        let Some(s) = story::book().scene(id) else { continue };
-        for x in s.steps.iter().filter(|x| x.when.as_deref().is_none_or(|c| st.cond(c))) {
-            if let StepKind::Reward { id, kind, .. } = &x.kind {
-                st.reward(id, kind);
-            }
-        }
-        st.set(&format!("scene:{id}"), "done");
-    }
 }
 
 impl Story<'_> {
