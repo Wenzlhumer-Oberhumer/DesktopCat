@@ -179,6 +179,8 @@ pub struct StoryUi {
     ai_lines: HashMap<(String, usize), String>,
     ai_up: (Option<Instant>, bool),
     door: bool,
+    /// `pet_facts`, refreshed with `pets`.
+    facts: Vec<(String, String)>,
 }
 
 impl Default for StoryUi {
@@ -205,6 +207,7 @@ impl StoryUi {
             ai_lines: HashMap::new(),
             ai_up: (None, false),
             door: false,
+            facts: Vec::new(),
         }
     }
 
@@ -229,22 +232,20 @@ impl StoryUi {
         if !seasons_only && self.pets_at.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
             self.pets = game::pets(store);
             self.pets_at = Some(Instant::now());
+            self.facts = pet_facts(cfg, store, &self.pets);
         }
         let mut st = Story::for_cfg(store, cfg, seasons_only);
-        for p in &self.pets {
-            st.env.insert(format!("adopted:{}", p.species), "1".into());
-            if let Some(c) = CHARACTERS.iter().find(|c| c.id == p.species) {
-                st.env.insert(format!("adopted:{}", c.name.to_lowercase()), "1".into());
-            }
+        if crate::theme::reduced_motion() {
+            st.env.insert("reduced_motion".into(), "1".into());
         }
-        if let Some(m) = self.main_pet() {
-            st.env.insert("companion".into(), m.species.clone());
-        }
-        if !seasons_only && self.stage_of("cat_mochi", cfg).is_adult() {
-            st.env.insert("kylie_adult".into(), "1".into());
+        if !seasons_only {
+            st.env.extend(self.facts.iter().cloned());
         }
         if let Some(p) = &self.play {
             st.env.extend(p.env.iter().cloned());
+            if p.replay {
+                st.env.insert("replay".into(), "1".into());
+            }
         }
         st
     }
@@ -403,6 +404,7 @@ impl StoryUi {
             let mut st2 = Story::new(st.store, st.profile.clone());
             st2.env = st.env.clone();
             st2.env.extend(p.env.iter().cloned());
+            st2.env.insert("replay".into(), "1".into());
             match next_visible(&st2, s, 0) {
                 Some(i) => p.idx = i,
                 None => p.finished = true,
@@ -431,7 +433,7 @@ impl StoryUi {
             st.dismiss_day(&s.id);
         }
         if self.play.as_ref().is_some_and(|p| p.may_choose.is_some()) {
-            st.set("h01_viewed", "1");
+            st.saved().set("h01_viewed", "1");
         }
     }
 
@@ -541,8 +543,11 @@ impl StoryUi {
                     return;
                 }
                 if let Some(o) = picked {
-                    if !play.replay || play.may_choose.as_deref() == Some(k.as_str()) {
+                    if !play.replay {
                         st.choose(k, &o.v);
+                    } else if play.may_choose.as_deref() == Some(k.as_str()) {
+                        // The one deliberate replay write (H01 gesture after a skipped intro).
+                        st.saved().set(k, &o.v);
                     }
                     let reply: Vec<Step> = o.reply.iter().filter(|r| r.when.as_deref().is_none_or(|c| st.cond(c))).cloned().collect();
                     self.advance(st, s, i);
@@ -620,7 +625,8 @@ impl StoryUi {
                 if saved.as_deref() == Some(v.as_str()) {
                     ui.label(RichText::new(bi("Das ist dein gespeichertes Schlussbild.", "This is your saved final picture.")).color(COL_MUTED()));
                 } else if ui.button(bi("💾 Als Schlussbild speichern", "💾 Save as final picture")).clicked() {
-                    st.choose("h10_fest", v);
+                    // Explicit save: the only way a replay changes the main ending.
+                    st.saved().set("h10_fest", v);
                 }
             }
             if accent_button(ui, bi("Zurück zur Post", "Back to the post")).clicked() {
@@ -1259,7 +1265,7 @@ impl StoryUi {
                     skip_intro(st);
                 }
             }
-            if st.get("skipped_intro").is_some() && !st.done("H03") {
+            if st.get("intro_skipped").is_some() && !st.done("H03") {
                 Self::paper(ui, |ui| {
                     ui.label(RichText::new(bi("Postregeln", "Post rules")).strong());
                     ui.label(bi(
@@ -1269,20 +1275,6 @@ impl StoryUi {
                 });
             }
         });
-        // H10: the festival draft stays changeable until breakfast is opened in H12.
-        if st.done("H10") && fest_open(st) {
-            section_card(ui, |ui| {
-                Self::heading(ui, bi("🎉 Festvorbereitung", "🎉 Festival preparation"));
-                let cur = st.get("h10_fest");
-                ui.horizontal_wrapped(|ui| {
-                    for o in choice_opts("H10", "h10_fest") {
-                        if ui.radio(cur.as_deref() == Some(o.v.as_str()), opt_label(&o)).clicked() {
-                            st.choose("h10_fest", &o.v);
-                        }
-                    }
-                });
-            });
-        }
     }
 
     fn station(&mut self, ui: &mut egui::Ui, st: &Story) {
@@ -1401,7 +1393,7 @@ impl StoryUi {
         // Watch again (read-only).
         section_card(ui, |ui| {
             Self::heading(ui, bi("🔁 Noch einmal ansehen", "🔁 Watch again"));
-            let first_h01 = st.get("skipped_intro").is_some() && st.get("h01_viewed").is_none();
+            let first_h01 = st.get("intro_skipped").is_some() && st.get("h01_viewed").is_none();
             for s in b.scenes.iter().filter(|s| s.thread != "days" && st.done(&s.id)) {
                 ui.horizontal_wrapped(|ui| {
                     if ui.button(format!("▶ {} · {}", s.id, s.title.get(en))).clicked() {
@@ -1511,50 +1503,68 @@ fn next_visible(st: &Story, s: &Scene, from: usize) -> Option<usize> {
     (from..s.steps.len()).find(|&i| st.visible_step(s, i) && !matches!(s.steps[i].kind, StepKind::Set { .. } | StepKind::Inc { .. }))
 }
 
-/// H10's draft may change until the H12 breakfast is opened.
-fn fest_open(st: &Story) -> bool {
-    if st.done("H12") {
-        return false;
-    }
-    if !st.started("H12") {
-        return true;
-    }
-    let open_at = story::book()
-        .scene("H12")
-        .and_then(|s| s.steps.iter().position(|x| matches!(&x.kind, StepKind::Action { id, .. } if id == "h12_eroeffnen")));
-    open_at.is_none_or(|i| st.pos("H12") <= i)
-}
-
-/// "Einführung überspringen": defaults first, then everything H01/H02 would pay, then done.
-fn skip_intro(st: &Story) {
-    st.choose("h01_geste", "platz");
-    for id in ["H01", "H02"] {
-        let Some(s) = story::book().scene(id) else { continue };
-        for x in &s.steps {
-            if x.when.as_deref().is_some_and(|c| !st.cond(c)) {
-                continue;
-            }
-            match &x.kind {
-                StepKind::Reward { id, kind, .. } => {
-                    st.reward(id, kind);
-                }
-                StepKind::Set { key, v } if st.get(key).is_none() => st.set(key, v),
-                StepKind::Inc { key } => {
-                    st.inc(key);
-                }
-                _ => {}
-            }
+/// Game facts the content conditions read (refreshed with the pet list, once a second):
+/// adopted:<species>, companion, kylie_adult, stage, affordable_alt, fed, has_photo.
+fn pet_facts(cfg: &Config, store: &MemoryStore, pets: &[Pet]) -> Vec<(String, String)> {
+    let speed = Speed::from_cfg(cfg);
+    let mut out: Vec<(String, String)> = Vec::new();
+    for p in pets {
+        out.push((format!("adopted:{}", p.species), "1".into()));
+        if let Some(c) = CHARACTERS.iter().find(|c| c.id == p.species) {
+            out.push((format!("adopted:{}", c.name.to_lowercase()), "1".into()));
         }
     }
-    st.set("skipped_intro", "1");
+    let kylie_adult = pets.iter().find(|p| p.species == "cat_mochi").is_none_or(|p| p.stage(speed).0.is_adult());
+    if kylie_adult {
+        out.push(("kylie_adult".into(), "1".into()));
+    }
+    if let Some(m) = pets.iter().find(|p| p.id == 1) {
+        out.push(("companion".into(), m.species.clone()));
+        out.push(("stage".into(), format!("{:?}", m.stage(speed).0).to_lowercase()));
+        let fav = game::shop::favorite_food(m).map(|i| i.id);
+        let money = game::money::balance(store, "bank") + game::money::balance(store, &m.cash_account());
+        let alt = game::shop::CATALOG
+            .iter()
+            .any(|i| i.kind == game::shop::Kind::Food && Some(i.id) != fav && game::shop::available(i) && i.price <= money);
+        if alt {
+            out.push(("affordable_alt".into(), "1".into()));
+        }
+        let midnight = chrono::Local::now().date_naive().and_hms_opt(0, 0, 0).and_then(|t| t.and_local_timezone(chrono::Local).single()).map_or(0, |t| t.timestamp());
+        let fed = store
+            .with_db(|db| db.query_row("SELECT COUNT(*) FROM events WHERE pet_id=?1 AND kind='eat' AND ts>=?2", rusqlite::params![m.id, midnight], |r| r.get::<_, i64>(0)))
+            .is_ok_and(|n| n > 0);
+        if fed {
+            out.push(("fed".into(), "1".into()));
+        }
+    }
+    let photo = Story::new(store, story::profile(cfg)).keys_with_prefix("item:").iter().any(|(_, kind)| kind == "album");
+    if photo {
+        out.push(("has_photo".into(), "1".into()));
+    }
+    out
+}
+
+/// "Einführung überspringen" (contract of `Story::skip_intro`, see story::mod): the gesture
+/// defaults to "platz" if unset, the free towel is paid, H01 and H02 count as done.
+/// ponytail: shim until the engine branch lands `Story::skip_intro`; then call that instead.
+fn skip_intro(st: &Story) {
+    st.set("intro_skipped", "1");
+    if st.get("h01_geste").is_none() {
+        st.set("h01_geste", "platz");
+    }
+    st.reward("handtuch", "furniture");
     st.set("scene:H01", "done");
     st.set("scene:H02", "done");
 }
 
 impl Story<'_> {
+    /// The same profile without env overrides (no preview picture, no replay flag).
+    fn saved(&self) -> Story<'_> {
+        Story::new(self.store, self.profile.clone())
+    }
     /// The saved value, ignoring env overrides (e.g. a final picture being previewed).
     fn store_get(&self, key: &str) -> Option<String> {
-        Story::new(self.store, self.profile.clone()).get(key)
+        self.saved().get(key)
     }
 }
 
