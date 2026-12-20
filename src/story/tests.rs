@@ -535,6 +535,46 @@ fn restart_between_the_two_deliveries() {
 }
 
 #[test]
+/// Fast flow check (puzzles via mark_solved); the real-answer run is below.
+fn fast_path_one_pet_no_ai_reaches_h13_and_locker_in_both_orders() {
+    for (variant, order_h13_first) in [("A", true), ("B", false), ("C", true)] {
+        let s = store(&format!("full{variant}"));
+        let st = Story::new(&s, "main");
+        for i in 1..=12 {
+            let h = format!("H{i:02}");
+            assert!(st.available(b().scene(&h).unwrap()), "{h} should be open");
+            assert!(play(&st, &h, &[("h10_fest", variant), ("h01_geste", "platz")], None), "{h}");
+        }
+        for t in 1..=17 {
+            for k in 1..=3 {
+                let id = format!("T{t:02}.{k}");
+                assert!(st.available(b().scene(&id).unwrap()), "{id} open");
+                assert!(play(&st, &id, &[], None), "{id}");
+            }
+        }
+        assert_eq!(st.open_post().len(), 17, "17 letters on the next post opening");
+        for i in 1..=7 {
+            for sc in scene_ids(&format!("S{i}")) {
+                st.set(&format!("season:{}", ["Winter", "Spring", "Summer", "Autumn", "Halloween", "NewYear", "StarryNight"][i - 1]), "1");
+                assert!(play(&st, &sc, &[], None), "{sc}");
+            }
+        }
+        assert!(st.h13_ready());
+        let order: Vec<String> = if order_h13_first {
+            scene_ids("h13").into_iter().chain(scene_ids("sf18")).collect()
+        } else {
+            scene_ids("sf18").into_iter().chain(scene_ids("h13")).collect()
+        };
+        for id in order {
+            assert!(st.available(b().scene(&id).unwrap()), "{id} open ({variant})");
+            assert!(play(&st, &id, &[], None), "{id}");
+        }
+        assert!(st.get("item:presse").is_some() && st.get("item:porto").is_some());
+        assert!(!st.reward("presse", "furniture"), "no second press");
+    }
+}
+
+#[test]
 fn absence_never_moves_the_story() {
     let s = store("absence");
     let cfg = Config::load(s.path.with_file_name("config.json"));
@@ -643,6 +683,8 @@ fn right(st: &Story, p: &Puzzle) -> Answer {
         "grid" => Answer::Path(grid_paths(d).into_iter().find(|path| check(p, &Answer::Path(path.clone()), false)).expect("grid path")),
         "balance" => {
             let n = d["n"].as_u64().unwrap() as usize;
+            // ponytail: the 3-3-2 strategy only covers M02's eight parcels; generalise if another
+            // balance puzzle appears (the assert says so).
             assert_eq!(n, 8, "3-3-2 strategy is for eight parcels");
             let heavy = super::puzzles::balance_heavy(st, &p.id, n);
             let group: Vec<usize> = match super::puzzles::weigh(&[0, 1, 2], &[3, 4, 5], heavy) {
@@ -815,6 +857,7 @@ fn missing_letter_text_stays_queued_and_arrives_exactly_once() {
     let without: Vec<Letter> = b().letters.iter().filter(|l| l.id != "B06").cloned().collect();
     assert!(st.deliver(&without).is_empty(), "nothing to show without the text");
     assert_eq!(st.pending_letters(), ["T06"], "the letter stays in the post");
+    assert_eq!(st.stuck(&without), ["T06"], "the UI can say a letter is on its way");
     assert!(st.letters_in_transit().is_empty(), "with real content B06 is not stuck");
     // Content is back.
     assert_eq!(st.open_post(), ["B06"]);
@@ -1021,7 +1064,7 @@ fn prompts_never_carry_spoilers() {
     for w in ROLES {
         assert!(b().role(w).is_some(), "role card {w} missing");
     }
-    let later = ["Druckerpresse", "Schließfach", "DUBISTHIERZUHAUSE", "ZWEIMAL", "Porto", "Fäustling", "Bitte zustellen, wenn Luna", "Lösung"];
+    let later = ["Druckerpresse", "Schließfach", "DUBISTHIERZUHAUSE", "ZWEIMAL", "Porto", "Fäustling", "Bitte zustellen, wenn Luna", "Lösung", "printing press", "locker"];
     let mut built = 0;
     for id in ["H01", "H02", "H03", "H04", "H05", "T01.1"] {
         for st in &b().scene(id).unwrap().steps {
@@ -1136,4 +1179,20 @@ fn every_condition_key_and_event_has_a_source() {
     assert!(orphans.is_empty(), "condition keys nobody sets: {orphans:?}");
     let unknown: Vec<&&str> = events.iter().filter(|e| !EVENTS.contains(e)).collect();
     assert!(unknown.is_empty(), "undocumented events: {unknown:?}");
+}
+
+#[test]
+fn fired_events_queue_every_day_scene() {
+    let s = store("days");
+    let cfg = Config::load(s.path.with_file_name("config.json"));
+    crate::game::ensure_kylie(&cfg, &s);
+    let st = Story::new(&s, "main");
+    st.set("scene:H12", "done");
+    for d in b().thread("days") {
+        fire(&s, &cfg, d.trigger.as_deref().unwrap());
+    }
+    let queued = st.queued_days();
+    for i in 1..=12 {
+        assert!(queued.contains(&format!("D{i:02}")), "D{i:02} not queued by its event: {queued:?}");
+    }
 }

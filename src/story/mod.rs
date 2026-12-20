@@ -322,6 +322,8 @@ pub struct Story<'a> {
     /// Set inside `tx`: every read and write goes through this open transaction.
     db: Option<&'a Connection>,
     /// A nested `tx` failed: the enclosing transaction must roll back too.
+    // ponytail: one poison flag instead of SAVEPOINTs; add savepoints if a caller ever needs
+    // to recover from a failed inner step and still commit the rest.
     broken: Cell<bool>,
 }
 
@@ -332,7 +334,13 @@ pub fn profile(cfg: &Config) -> String {
 /// Single entry point for game code: report a confirmed game event to the story (day scenes,
 /// event-completed actions). Cheap; never blocks on UI.
 pub fn fire(store: &MemoryStore, cfg: &Config, name: &str) {
-    Story::new(store, profile(cfg)).event(name);
+    let mut st = Story::new(store, profile(cfg));
+    // D03/D05 unlock on this env key; derived like the UI does (no Kylie counts as grown up).
+    let speed = crate::game::Speed::from_cfg(cfg);
+    if crate::game::pets(store).iter().find(|p| p.species == "cat_mochi").is_none_or(|p| p.stage(speed).0.is_adult()) {
+        st.env.insert("kylie_adult".into(), "1".into());
+    }
+    st.event(name);
 }
 
 #[cfg(test)]
@@ -686,6 +694,8 @@ impl<'a> Story<'a> {
     /// "Einführung überspringen": H01 and H02 count as played, with the gesture default (only if
     /// none was picked) and every reward the two scenes pay – the free towel included – so
     /// nothing needed later is lost. T01.1–T13.1 open right after.
+    // ponytail: pays every H01/H02 reward, not just the towel the contract names; claims keep it
+    // idempotent, so a half-played intro never pays twice.
     pub fn skip_intro(&self) -> bool {
         !self.replaying()
             && self
@@ -738,7 +748,11 @@ impl<'a> Story<'a> {
     /// Episodes whose letter is queued but whose text is missing: the UI says "Ein Brief ist
     /// noch unterwegs"; it arrives once the content is back.
     pub fn letters_in_transit(&self) -> Vec<String> {
-        self.pending_letters().into_iter().filter(|t| !book().letters.iter().any(|l| &l.after == t)).collect()
+        self.stuck(&book().letters)
+    }
+
+    fn stuck(&self, letters: &[Letter]) -> Vec<String> {
+        self.pending_letters().into_iter().filter(|t| !letters.iter().any(|l| &l.after == t)).collect()
     }
 
     fn pending_letters(&self) -> Vec<String> {
@@ -746,9 +760,6 @@ impl<'a> Story<'a> {
     }
 
     fn deliver(&self, letters: &[Letter]) -> Vec<String> {
-        if self.replaying() {
-            return Vec::new();
-        }
         self.tx(|t| {
             let mut out = Vec::new();
             for thread in t.pending_letters() {
