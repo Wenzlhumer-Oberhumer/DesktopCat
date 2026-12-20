@@ -150,7 +150,8 @@ impl App {
                 }
             }
         }
-        if let Some(i) = reminders.iter().position(|(at, _)| Instant::now() >= *at) {
+        // Held (not dropped) while hidden: shown once the pet is back.
+        if let Some(i) = reminders.iter().position(|(at, _)| Instant::now() >= *at).filter(|_| !cat_fullscreen_hidden) {
             let (_, text) = reminders.remove(i);
             play_sound("meow", Some(&cfg));
             let (ax, ay) = pet.physics.head_anchor();

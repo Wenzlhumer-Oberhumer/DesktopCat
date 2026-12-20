@@ -108,7 +108,7 @@ impl Popup {
 
     fn present(&mut self) {
         let Some(start) = self.transition else { return };
-        let t = (start.elapsed().as_secs_f32()/0.16).min(1.0);
+        let t = if crate::theme::reduced_motion() {1.0} else {(start.elapsed().as_secs_f32()/0.16).min(1.0)};
         let ease = (1.0-t).powi(3);
         let (x,y) = self.origin;
         self.win.present(&self.frame,x,y-(6.0*ease*self.scale).round() as i32,1.0-0.8*ease);

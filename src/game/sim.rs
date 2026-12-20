@@ -3,7 +3,8 @@
 
 use super::money;
 use super::shop;
-use super::{log_event, pets, save_pet, Pet, Speed};
+use super::{log_event, pets, Pet, Speed};
+use rusqlite::params;
 use crate::config::Config;
 use crate::memory_store::MemoryStore;
 use chrono::Local;
@@ -29,8 +30,8 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Report {
         if !p.active {
             continue;
         }
-        if p.id == 1 {
-            let c = crate::pet_care::get_care_stats_at(cfg, now);
+        let kylie_care = (p.id == 1).then(|| crate::pet_care::get_care_stats_at(cfg, now));
+        if let Some(c) = kylie_care {
             p.hunger = c.hunger as f64;
             p.happiness = c.happiness as f64;
         }
@@ -61,15 +62,25 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Report {
                 }
             }
         }
-        if p.id == 1 {
-            crate::pet_care::set_care(cfg, p.hunger, p.happiness);
+        // Only write Kylie's care back when the sim changed it (floor, absence meal): set_care
+        // resets care.last_updated, and a minute of decay always rounds back to the same integer.
+        if let Some(c) = kylie_care {
+            if p.hunger != c.hunger as f64 || p.happiness != c.happiness as f64 {
+                crate::pet_care::set_care(cfg, p.hunger, p.happiness);
+            }
         }
         p.care_ts = now;
         // One active day per calendar day the app runs: that is what life stages count.
-        if p.last_active_day.as_deref() != Some(today.as_str()) {
+        // Forward only (ISO dates compare as strings): setting the clock back must not pay
+        // income or grow pets again.
+        let mut new_days = 0;
+        if p.last_active_day.as_deref().is_none_or(|d| today.as_str() > d) {
             let before = p.stage(speed).0;
-            if p.last_active_day.is_some() && !cfg.get_bool("game.growth_paused", false) {
-                p.days += 1.0;
+            if p.last_active_day.is_some() {
+                new_days = 1;
+                if !cfg.get_bool("game.growth_paused", false) {
+                    p.days += 1.0;
+                }
             }
             p.last_active_day = Some(today.clone());
             let after = p.stage(speed).0;
@@ -86,10 +97,22 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Report {
         if let Some(line) = super::career::settle(cfg, store, &mut p) {
             rep.lines.push(line);
         }
-        save_pet(store, &p);
+        save_sim(store, &p, new_days);
     }
     rep.lines.dedup();
     rep
+}
+
+/// Writes only the columns the sim owns: a full-row save would undo UI edits (expedition, shift,
+/// traits, rename) made on the dialog thread while this tick was running.
+fn save_sim(store: &MemoryStore, p: &Pet, new_days: i64) {
+    let _ = store.with_db(|db| {
+        db.execute(
+            "UPDATE pets SET hunger=?2, happiness=?3, energy=?4, care_ts=?5, progress=?6, last_active_day=?7,
+             active_days=active_days+?8 WHERE id=?1",
+            params![p.id, p.hunger, p.happiness, p.energy, p.care_ts, p.days, p.last_active_day, new_days],
+        )
+    });
 }
 
 /// Stock → own cash → bank reserve → emergency ration. Never a trade: the player enabled it.
@@ -156,5 +179,40 @@ mod tests {
             tick(&store, &cfg, t0 + k as f64 * 24.0 * 3600.0);
         }
         assert!(money::balance(&store, "bank") >= 0 && money::balance(&store, &format!("cash:{id}")) >= 0);
+    }
+
+    #[test]
+    fn day_rollover_forward_only_kylie_decays_live_and_ui_columns_survive() {
+        let store = crate::game::test_store("sim_day");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        ensure_kylie(&cfg, &store);
+        let active = |id: i64| store.with_db(|db| db.query_row("SELECT active_days FROM pets WHERE id=?1", [id], |r| r.get::<_, i64>(0))).unwrap();
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        // Yesterday → today: one day, once.
+        let mut k = pet(&store, 1).unwrap();
+        k.last_active_day = Some("2000-01-01".into());
+        crate::game::save_pet(&store, &k);
+        let d0 = k.days;
+        let now = Local::now().timestamp() as f64;
+        tick(&store, &cfg, now);
+        tick(&store, &cfg, now);
+        assert_eq!((pet(&store, 1).unwrap().days, active(1)), (d0 + 1.0, 1));
+        // Clock set back: no extra day, date stays.
+        store.with_db(|db| db.execute("UPDATE pets SET last_active_day='2999-01-01' WHERE id=1", [])).unwrap();
+        tick(&store, &cfg, now);
+        let k = pet(&store, 1).unwrap();
+        assert_eq!((k.days, active(1), k.last_active_day.as_deref()), (d0 + 1.0, 1, Some("2999-01-01")));
+        assert_ne!(k.last_active_day.as_deref(), Some(today.as_str()));
+        // Kylie: minute ticks must not reset the decay clock.
+        cfg.set_f64("care.hunger", 80.0);
+        cfg.set_f64("care.last_updated", now - 1800.0);
+        tick(&store, &cfg, now);
+        assert_eq!(cfg.get_f64("care.last_updated", 0.0), now - 1800.0);
+        assert_eq!(crate::pet_care::get_care_stats_at(&cfg, now + 1800.0).hunger, 75);
+        // A UI write (rename) between ticks is not undone by the sim.
+        store.with_db(|db| db.execute("UPDATE pets SET name='Mira', habits='{\"x\":1}' WHERE id=1", [])).unwrap();
+        tick(&store, &cfg, now + 7200.0);
+        let k = pet(&store, 1).unwrap();
+        assert_eq!((k.name.as_str(), k.habits["x"].as_i64()), ("Mira", Some(1)));
     }
 }

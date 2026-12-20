@@ -40,11 +40,16 @@ impl App {
                     }
                     // One attempt per day and run: a failed or in-flight diary is not retried on every reply.
                     static DIARY_TRIED: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-                    let first_try = {
+                    // The day's slot is only claimed when an attempt can really start.
+                    let can_try = remember
+                        && crate::llm::is_ready(cfg)
+                        && !crate::local_llm::BENCH_BUSY.load(std::sync::atomic::Ordering::Relaxed)
+                        && store.get_stat(&diary_key).is_none();
+                    let first_try = can_try && {
                         let mut tried = DIARY_TRIED.lock().unwrap();
                         std::mem::replace(&mut *tried, diary_key.clone()) != diary_key
                     };
-                    if remember && first_try && crate::llm::is_ready(cfg) && store.get_stat(&diary_key).is_none() {
+                    if first_try {
                         let epoch = store.memory_epoch();
                         let tx = self.bg_tx.clone();
                         let (cfg_bg, store_bg) = (cfg.clone(), Arc::clone(&store));
@@ -156,7 +161,7 @@ impl App {
                 BgResult::UpdateCheck(_) => {}
                 BgResult::Brain(msg) => {
                     log_line(&msg);
-                    if !seasons_only {
+                    if !seasons_only && !cat_fullscreen_hidden {
                         let (ax, ay) = pet.physics.head_anchor();
                         bubble.show(&msg, ax, ay, Some(12.0));
                     }

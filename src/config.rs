@@ -118,7 +118,9 @@ fn clean_migrated_ai(data: &mut Value) {
     // routine were never asked for individually, so they stay off until the user opts in.
     if let Some(obj) = data.as_object_mut() {
         if let Some(old) = obj.remove("privacy") {
-            let chat = old["consent_given"].as_bool() == Some(true) && old["remember"].as_bool() != Some(false);
+            // 6.x also had separate opt-outs for storing chats and re-using history: honour them.
+            let chat = old["consent_given"].as_bool() == Some(true)
+                && ["remember", "save_chats", "use_history"].iter().all(|k| old[*k].as_bool() != Some(false));
             if chat {
                 obj.entry("learning").or_insert_with(|| json!({}))["chat"] = json!(true);
             }
@@ -384,6 +386,9 @@ mod tests {
         assert!(old.get_bool("learning.chat", false));
         assert!(!old.get_bool("learning.apps", true) && !old.get_bool("learning.screen", true));
         assert!(old.get_value("privacy").is_none());
+        // …but not when 6.x chat saving was switched off.
+        std::fs::write(&path, r#"{"privacy":{"consent_given":true,"remember":true,"save_chats":false}}"#).unwrap();
+        assert!(!Config::load(&path).get_bool("learning.chat", false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

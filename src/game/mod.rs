@@ -286,13 +286,23 @@ pub fn ensure_kylie(cfg: &Config, store: &MemoryStore) {
     let name = cfg.get_str("pet.name", "Kylie");
     let species = cfg.get_str("pet.character", "cat_mochi");
     let _ = store.with_db(|db| {
-        db.execute(
+        let tx = db.transaction()?;
+        tx.execute(
             "INSERT INTO pets(id, name, species, progress, born, care_ts) VALUES (1, ?1, ?2, ?3, strftime('%s','now'), strftime('%s','now'))",
             params![name, species, speed.days_for(Stage::Adult, 0.0)],
         )?;
-        // After a full wipe the accounts may be gone too.
-        db.execute("INSERT OR IGNORE INTO accounts VALUES('cash:1', 25)", [])?;
-        db.execute("INSERT OR IGNORE INTO accounts VALUES('bank', 50)", [])
+        // After a full wipe the accounts, ledger and pantry are gone too (the v1 migration that
+        // seeded them does not run again): re-seed them so balances match the ledger.
+        for (acc, start) in [("cash:1", 25), ("bank", 50)] {
+            if tx.execute("INSERT OR IGNORE INTO accounts VALUES(?1, ?2)", params![acc, start])? == 1 {
+                tx.execute(
+                    "INSERT INTO ledger(ts, account, delta, balance, memo) VALUES (strftime('%s','now'), ?1, ?2, ?2, 'Start 7.0')",
+                    params![acc, start],
+                )?;
+            }
+        }
+        tx.execute("INSERT OR IGNORE INTO inventory VALUES('shared', 'food:kibble', 6)", [])?;
+        tx.commit()
     });
 }
 
@@ -408,6 +418,21 @@ mod tests {
         assert_eq!(pet(&store, id).unwrap().stage(Speed::Normal).0, Stage::Kitten);
         assert_eq!(pet(&store, id).unwrap().trait_value("playful"), 80);
         assert_eq!(money::balance(&store, &format!("cash:{id}")), 25);
+    }
+
+    #[test]
+    fn kylie_after_wipe_has_ledger_and_kibble() {
+        let store = test_store("wipe");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        store.wipe_everything();
+        ensure_kylie(&cfg, &store);
+        for acc in ["cash:1", "bank"] {
+            let sum: i64 = store
+                .with_db(|db| db.query_row("SELECT COALESCE(SUM(delta), 0) FROM ledger WHERE account=?1", [acc], |r| r.get(0)))
+                .unwrap();
+            assert_eq!(sum, money::balance(&store, acc), "{acc}");
+        }
+        assert_eq!(money::qty(&store, "shared", "food:kibble"), 6);
     }
 
     #[test]

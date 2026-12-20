@@ -9,6 +9,7 @@ impl App {
     pub(super) fn handle_tray_menu(&mut self) {
         let seasons_only = self.seasons_only;
         let bed_fullscreen_hidden = self.bed_fullscreen_hidden;
+        let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
         let App {
             running,
             cfg,
@@ -118,8 +119,10 @@ impl App {
                 }
                 tray::MenuCmd::ToggleIndoors => {
                     let reply = crate::windows::house::go(&cfg, !crate::windows::house::indoors(&cfg));
-                    let (ax, ay) = pet.physics.head_anchor();
-                    bubble.show(reply, ax, ay, Some(4.0));
+                    if !cat_fullscreen_hidden {
+                        let (ax, ay) = pet.physics.head_anchor();
+                        bubble.show(reply, ax, ay, Some(4.0));
+                    }
                 }
                 tray::MenuCmd::OpenTree => dialogs.open(DialogPage::CharacterTree),
                 tray::MenuCmd::OpenFriendship => dialogs.open(DialogPage::Friendship),
