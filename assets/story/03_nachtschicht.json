@@ -45,14 +45,17 @@
         {"t": "choice", "key": "t06_geste",
          "prompt": {"de": "Du kannst die Umarmung annehmen oder ihm einfach zunicken.", "en": "You can accept the hug or simply give him a nod."},
          "opts": [
-           {"v": "umarmen", "de": "Die Umarmung annehmen", "en": "Accept the hug"},
-           {"v": "nicken", "de": "Ihm zunicken", "en": "Give him a nod"}
+           {"v": "umarmen", "de": "Die Umarmung annehmen", "en": "Accept the hug", "reply": [{"t": "dir", "de": "Byte zählt leise mit. Bei neun hört er auf zu zählen.", "en": "Byte counts quietly along. At nine he stops counting."}]},
+           {"v": "nicken", "de": "Ihm zunicken", "en": "Give him a nod", "reply": [{"t": "dir", "de": "Byte nickt zurück. Seine Anzeige misst die Pause danach: neun Sekunden.", "en": "Byte nods back. His display measures the pause afterwards: nine seconds."}]}
          ]},
         {"t": "dir", "de": "Byte legt selbst fest, dass es davon kein Foto gibt.", "en": "Byte decides for himself that there will be no photo of it."},
         {"t": "reward", "id": "T06", "kind": "stamp", "de": "Neun freie Sekunden", "en": "Nine Free Seconds"},
         {"t": "dir", "de": "Der Donnerstagabend wird zur Zeit für ein privates Hobby.", "en": "Thursday evening becomes time for a private hobby."},
         {"t": "dir", "when": "t06_wahl=stern", "de": "Im Album steht eine mit Bedacht leere Seite mit einem kleinen gestickten Stern.", "en": "In the album there is a deliberately empty page with a small embroidered star."},
-        {"t": "dir", "when": "t06_wahl=klappe", "de": "Im Album steht eine mit Bedacht leere Seite mit einer geschlossenen Klappe.", "en": "In the album there is a deliberately empty page with a closed hatch."}
+        {"t": "dir", "when": "t06_wahl=klappe", "de": "Im Album steht eine mit Bedacht leere Seite mit einer geschlossenen Klappe.", "en": "In the album there is a deliberately empty page with a closed hatch."},
+        {"t": "reward", "id": "t06_albumstern", "kind": "item", "when": "t06_wahl=stern", "de": "Eine mit Bedacht leere Albumseite mit gesticktem Stern", "en": "A deliberately empty album page with an embroidered star"},
+        {"t": "reward", "id": "t06_albumklappe", "kind": "item", "when": "t06_wahl=klappe", "de": "Eine mit Bedacht leere Albumseite mit geschlossener Klappe", "en": "A deliberately empty album page with a closed flap"},
+        {"t": "dir", "when": "stamp:T07 & !found:G18", "de": "Bytes Marke liegt neben Spookys Theaterkarte. Die beiden sind genau gleich breit.", "en": "Byte's stamp lies next to Spooky's theatre ticket. The two are exactly the same width."}
       ]
     },
 
@@ -101,7 +104,10 @@
         {"t": "reward", "id": "T07", "kind": "stamp", "de": "Platz sechs", "en": "Seat Six"},
         {"t": "dir", "de": "Der erste Sitz hat nun ein kleines Reserviert-Schild.", "en": "The first seat now has a little “Reserved” sign."},
         {"t": "dir", "when": "t07_wahl=gruseloper", "de": "Nachts verbeugt sich Spooky vor einer einzelnen Rose.", "en": "At night, Spooky takes a bow before a single rose."},
-        {"t": "dir", "when": "t07_wahl=komoedie", "de": "Nachts verbeugt sich Spooky vor einer Tomate mit Schleife.", "en": "At night, Spooky takes a bow before a tomato with a ribbon."}
+        {"t": "dir", "when": "t07_wahl=komoedie", "de": "Nachts verbeugt sich Spooky vor einer Tomate mit Schleife.", "en": "At night, Spooky takes a bow before a tomato with a ribbon."},
+        {"t": "reward", "id": "t07_rose", "kind": "item", "when": "t07_wahl=gruseloper", "de": "Eine einzelne Rose von Platz sechs", "en": "A single rose from seat six"},
+        {"t": "reward", "id": "t07_tomate", "kind": "item", "when": "t07_wahl=komoedie", "de": "Eine Tomate mit Schleife von Platz sechs", "en": "A tomato with a bow from seat six"},
+        {"t": "dir", "when": "stamp:T06 & !found:G18", "de": "Spookys Theaterkarte liegt neben Bytes Marke. Die beiden sind genau gleich breit.", "en": "Spooky's theatre ticket lies next to Byte's stamp. The two are exactly the same width."}
       ]
     },
 
@@ -149,7 +155,10 @@
         {"t": "dir", "de": "Beim nächsten Besuch des Stegs ist der Gruß abgeholt. Im Glas liegt eine Postkarte aus einem Ort mit einem sehr langen Namen.", "en": "On your next visit to the jetty, the greeting has been collected. In the jar lies a postcard from a place with a very long name."},
         {"t": "say", "who": "lotti", "de": "Sie hat sogar einen Fleck Wasser von da mitgeschickt.", "en": "She even sent along a little splash of water from there."},
         {"t": "reward", "id": "T08", "kind": "stamp", "de": "Regen nach oben", "en": "Rain Going Up"},
-        {"t": "dir", "de": "Auf dem Fensterbrett sammelt sich eine wachsende Reihe unterschiedlicher Muscheln. Wer sie antippt, sieht die Umrisse der besuchten Orte.", "en": "A growing row of different shells gathers on the windowsill. Tap one and you see the outline of a place that was visited."}
+        {"t": "dir", "de": "Auf dem Fensterbrett sammelt sich eine wachsende Reihe unterschiedlicher Muscheln. Wer sie antippt, sieht die Umrisse der besuchten Orte.", "en": "A growing row of different shells gathers on the windowsill. Tap one and you see the outline of a place that was visited."},
+        {"t": "reward", "id": "t08_herzmuschel", "kind": "item", "when": "t08_wahl=muschel", "de": "Die erste Herzmuschel für das Fensterbrett", "en": "The first heart shell for the windowsill"},
+        {"t": "reward", "id": "t08_marmeladenglas", "kind": "item", "when": "t08_wahl=brief", "de": "Ein Marmeladenglas für schwimmende Briefe", "en": "A jam jar for floating letters"},
+        {"t": "dir", "when": "stamp:T03 & !found:G16", "de": "Auf dem Flussbild im Album sitzt am Ufer ein kleiner nasser Fußabdruck, der gestern noch nicht da war.", "en": "On the river picture in the album there is a small wet footprint on the bank that wasn't there yesterday."}
       ]
     },
 
@@ -194,7 +203,9 @@
         {"t": "dir", "de": "Pip tut, als würde ihn das überhaupt nicht interessieren, und rückt jedes Mal ein Stück.", "en": "Pip acts as if he couldn't care less, and shuffles over a little every time."},
         {"t": "say", "who": "pip", "de": "Noot noot. Irgendwer hat jetzt auch meine kalte Nase.", "en": "Noot noot. Now somebody's got my cold nose, too."},
         {"t": "reward", "id": "T09", "kind": "stamp", "de": "Warme Hälfte", "en": "Warm Half"},
-        {"t": "dir", "de": "Die Bank erscheint in der Winterwelt. Zu jeder anderen Jahreszeit kann der Schal als Lesedecke im eigenen Haus bleiben.", "en": "The bench appears in the winter world. In every other season, the scarf can stay in your own house as a reading blanket."}
+        {"t": "dir", "de": "Die Bank erscheint in der Winterwelt. Zu jeder anderen Jahreszeit kann der Schal als Lesedecke im eigenen Haus bleiben.", "en": "The bench appears in the winter world. In every other season, the scarf can stay in your own house as a reading blanket."},
+        {"t": "reward", "id": "t09_nachrichtenschal", "kind": "furniture", "when": "t09_wahl=nachrichten", "de": "Pips Schal mit acht kleinen Nachrichten als Lesedecke", "en": "Pip's scarf with eight little messages, as a reading blanket"},
+        {"t": "reward", "id": "t09_neunte_naht", "kind": "furniture", "when": "t09_wahl=naht", "de": "Pips Schal mit der neunten Naht als Lesedecke", "en": "Pip's scarf with the ninth seam, as a reading blanket"}
       ]
     }
   ],

@@ -45,6 +45,8 @@
       "steps": [
         { "t": "dir", "when": "sf18_start=schale", "de": "Bei einer Rückkehr liegt die kleine Messingtasse auf der Seite. Das Geräusch kommt diesmal ganz eindeutig aus dem Schließfach.", "en": "When you come back, the little brass cup is lying on its side. This time the sound is quite clearly coming from the locker." },
         { "t": "action", "id": "sf18_spur", "when": "sf18_start=schale", "de": "Die Spur aufnehmen", "en": "Pick up the trail", "done": { "de": "Ihr nehmt die Spur auf.", "en": "You pick up the trail." } },
+        {"t": "dir", "when": "t04_wahl=parcours", "de": "Balu wartet an der Tür, bis alle drin sind. So hat er es beim Helferparcours gelernt.", "en": "Balu waits at the door until everyone is inside. That's what he learned on the helpers' course."},
+        {"t": "dir", "when": "t04_wahl=picknick", "de": "Unter dem Tresen breitet Balu eine Picknickdecke aus und legt für jeden ein Stück Brot hin.", "en": "Under the counter Balu spreads out a picnic blanket and puts down a piece of bread for everyone."},
         { "t": "dir", "de": "Auf dem Tresen liegt ein Dienstplan mit einem Marmeladenfleck.", "en": "On the counter lies a rota with a jam stain on it." },
         { "t": "puzzle", "id": "M01" },
         { "t": "dir", "de": "Bei der richtigen Zuordnung klappert die Dose.", "en": "Once everything is matched up correctly, the tin rattles." },
@@ -60,6 +62,8 @@
       "steps": [
         { "t": "dir", "de": "Roki zeigt auf acht winzige Päckchen. Alle haben dieselbe Größe und dasselbe Papier. In sieben liegt je eine Baumwollkugel. In einem zusätzlich eine kleine Messingzunge. Dieses eine Päckchen ist schwerer. Die Waage hat zwei Schalen, aber keine Gewichte.", "en": "Roki points at eight tiny parcels. They are all the same size and wrapped in the same paper. Seven each hold a cotton ball. One also holds a small brass tongue. That one parcel is heavier. The scale has two pans, but no weights." },
         { "t": "say", "who": "roki", "de": "Nach zweimal Wiegen klappen die Schalen zum Schlafen ein. So was baue ich heute nicht mehr.", "en": "After two weighings the pans fold up and go to sleep. I’m not building another one of those tonight." },
+        {"t": "dir", "when": "t14_wahl=zeichnung", "de": "An der Waage klebt eine kleine Werkstattzeichnung. Darunter steht Rokis Name.", "en": "A little workshop drawing is stuck to the scales. Roki's name is written underneath."},
+        {"t": "dir", "when": "t14_wahl=hoerstation", "de": "Roki erklärt die Waage langsam und deutlich, als spräche er in seine Hörstation im Museum.", "en": "Roki explains the scales slowly and clearly, as if speaking into his listening station at the museum."},
         { "t": "puzzle", "id": "M02" },
         { "t": "dir", "de": "Bei Erfolg steckt die kleine Messingzunge genau im Griff des Stempels.", "en": "If you succeed, the small brass tongue sits exactly in the handle of the stamp." },
         { "t": "action", "id": "sf18_zunge", "de": "Die Messingzunge drücken", "en": "Press the brass tongue" },

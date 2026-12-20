@@ -59,6 +59,8 @@
      "title": {"de": "Der erste Einkauf", "en": "The first shopping trip"},
      "steps": [
        {"t": "dir", "de": "Kylie sitzt in einem leeren Einkaufskorb. Ihre Ohren reichen gerade bis zum Rand.", "en": "Kylie is sitting in an empty shopping basket. Her ears just about reach the rim.", "companion": true},
+       {"t": "dir", "when": "t12_wahl=anruf", "de": "Am Korbrand klemmt Paos Holzlöffel vom Kochanruf.", "en": "Pao's wooden spoon from the cooking call is clipped to the rim of the basket."},
+       {"t": "dir", "when": "t12_wahl=briefe", "de": "Im Korb liegt das gebrochene Siegel von Paos Rezeptbrief. Es dient jetzt als Einkaufszettel.", "en": "In the basket lies the broken seal of Pao's recipe letter. It serves as a shopping list now."},
        {"t": "say", "who": "kylie", "de": "Ich passe rein.", "en": "I fit.", "companion": true},
        {"t": "say", "who": "other", "name": {"de": "Verkaufsperson", "en": "Shop assistant"}, "de": "Die Katze ist schon bezahlt?", "en": "Has the cat already been paid for?"},
        {"t": "say", "who": "kylie", "de": "Ich gehöre zu der Person mit dem Einkaufszettel.", "en": "I belong to the person with the shopping list.", "companion": true},
@@ -80,7 +82,11 @@
        {"t": "say", "who": "kylie", "de": "Ich hab erst mit meinen Augen eingekauft. Meine Geldbörse ist ein bisschen kleiner.", "en": "I did my shopping with my eyes first. My purse is a little smaller.", "companion": true},
        {"t": "dir", "when": "affordable_alt", "de": "Kylie zeigt auf das passende Menü, das in die Geldbörse passt.", "en": "Kylie points at a menu that fits the purse.", "companion": true},
        {"t": "dir", "when": "!affordable_alt", "de": "Die Vorratsansicht öffnet sich mit der erlaubten Reserve oder Notration.", "en": "The pantry view opens with the permitted reserve or emergency ration."},
-       {"t": "say", "who": "kylie", "when": "fed", "de": "Ich hab noch ein Bäuerchen übrig. Das heb ich mir auf.", "en": "I've still got a little burp left over. I'm saving it for later.", "companion": true}
+       {"t": "say", "who": "kylie", "when": "fed", "de": "Ich hab noch ein Bäuerchen übrig. Das heb ich mir auf.", "en": "I've still got a little burp left over. I'm saving it for later.", "companion": true},
+       {"t": "dir", "when": "t11_wahl=mondfuehrung", "de": "Am Fenster hängt das Foto der Schildkröte mit dem Mond auf der Nasenspitze. Manches kostet einfach nichts.", "en": "The photo of the tortoise with the moon on her nose hangs by the window. Some things simply cost nothing."},
+       {"t": "dir", "when": "t11_wahl=flaeschchen", "de": "Auf dem Regal steht Kitsunes bemaltes Fläschchen. Auf dem Etikett steht zuerst der Preis: null.", "en": "Kitsune's painted little bottle stands on the shelf. The label gives the price first: zero."},
+       {"t": "dir", "when": "t13_wahl=haltestelle", "de": "Am Haltestellenschild mit der gemalten Sonne lehnt ein Glas mit Kernen. Daneben steht: „Einer reicht für heute“.", "en": "A jar of seeds leans against the stop sign with the painted sun. Next to it: “One is enough for today”."},
+       {"t": "dir", "when": "t13_wahl=reisestand", "de": "In der Fahrkarte nach Hamstis Haus steckt ein Kern. Daneben steht: „Einer reicht für heute“.", "en": "A seed is tucked into the ticket to Hamsti's house. Next to it: “One is enough for today”."}
      ]},
     {"id": "D03", "thread": "days", "trigger": "first_shift_paid", "unlock": "kylie_adult",
      "title": {"de": "Die erste Schicht", "en": "The first shift"},
@@ -120,7 +126,11 @@
      "title": {"de": "Die Rückkehr", "en": "The return"},
      "steps": [
        {"t": "dir", "de": "Kylie schläft auf der falschen Seite des Kissens. Ein Auge geht auf.", "en": "Kylie is asleep on the wrong side of the pillow. One eye opens.", "companion": true},
-       {"t": "say", "who": "kylie", "de": "Da bist du ja. Ich hab die gute Seite warm gehalten.", "en": "There you are. I kept the good side warm.", "companion": true}
+       {"t": "say", "who": "kylie", "de": "Da bist du ja. Ich hab die gute Seite warm gehalten.", "en": "There you are. I kept the good side warm.", "companion": true},
+       {"t": "dir", "when": "t08_wahl=muschel", "de": "Auf dem Fensterbrett liegt eine Muschel mehr als vorher.", "en": "There is one more shell on the windowsill than before."},
+       {"t": "dir", "when": "t08_wahl=brief", "de": "Im Marmeladenglas auf dem Fensterbrett steckt eine neue Postkarte mit einem sehr langen Ortsnamen.", "en": "In the jam jar on the windowsill there is a new postcard with a very long place name."},
+       {"t": "dir", "when": "t01_wahl=decke", "de": "Kylies Decke liegt ausgebreitet daneben. Alle vier Ecken sind glatt gezogen.", "en": "Kylie's blanket lies spread out beside it. All four corners are pulled smooth."},
+       {"t": "dir", "when": "t01_wahl=burg", "de": "In der Ecke steht noch Kylies Deckenburg. In den Wänden sind vier kleine Beulen.", "en": "Kylie's blanket fort still stands in the corner. There are four little bumps in its walls."}
      ]},
     {"id": "D07", "thread": "days", "trigger": "visit_invite",
      "title": {"de": "Eine abgelehnte Einladung", "en": "A declined invitation"},
@@ -135,9 +145,13 @@
            ]},
           {"v": "gern", "de": "Komm gern vorbei", "en": "Do come over",
            "reply": [
-             {"t": "dir", "de": "Luna bringt zwei Lesebändchen mit. Eines ist ein Spaghetto.", "en": "Luna brings two ribbon bookmarks. One of them is a spaghetto."}
+             {"t": "dir", "de": "Luna bringt zwei Lesebändchen mit. Eines ist ein Spaghetto.", "en": "Luna brings two ribbon bookmarks. One of them is a spaghetto."},
+             {"t": "dir", "de": "Luna schiebt ihre Tasse ein Stück zur Seite, damit das Buch Platz hat.", "en": "Luna pushes her cup aside a little so the book has room."}
            ]}
-        ]}
+        ]},
+       {"t": "dir", "when": "d07_antwort=heute_nicht", "de": "Am Abend steckt ein Lesebändchen im Briefschlitz der Post. Es liegt an der Stelle, die Luna morgen noch einmal liest.", "en": "In the evening a ribbon bookmark is tucked into the post's letter slot. It marks the passage Luna will read again tomorrow."},
+       {"t": "dir", "when": "d07_antwort=gern & t02_wahl=taktgeber", "de": "Luna bleibt kurz bei ihrem alten Konzertschuh stehen und tippt ihn an. Er klopft den Takt zum Umblättern.", "en": "Luna stops for a moment by her old concert shoe and taps it. It knocks out the beat for turning the pages."},
+       {"t": "dir", "when": "d07_antwort=gern & t02_wahl=blumentopf", "de": "Luna bleibt kurz bei ihrem alten Konzertschuh stehen. Das Gänseblümchen darin wippt beim Umblättern.", "en": "Luna stops for a moment by her old concert shoe. The daisy inside bobs as she turns the pages."}
      ]},
     {"id": "D08", "thread": "days", "trigger": "toy_stuck",
      "title": {"de": "Ein viel zu kurzes Spiel", "en": "A far too short game"},
@@ -154,12 +168,20 @@
        {"t": "dir", "de": "Flocke hat sich eine kleine Mulde im Schnee gemacht. Drago steckt den Kopf hinein.", "en": "Flocke has made herself a little hollow in the snow. Drago sticks his head inside."},
        {"t": "say", "who": "drago", "de": "Das ist aber ein kleines Haus.", "en": "That's a small house."},
        {"t": "say", "who": "flocke", "de": "Es ist ein Hut für den Boden.", "en": "It's a hat for the ground."},
+       {"t": "dir", "when": "t05_wahl=knopf", "de": "Drago hält einen seiner zwei Glasknöpfe ins graue Licht. Das Mosaik fällt auf den Schnee.", "en": "Drago holds one of his two glass buttons up to the grey light. The mosaic falls onto the snow."},
+       {"t": "dir", "when": "t05_wahl=fassung", "de": "Drago hält seine Schachtel ins graue Licht. Das Mosaik auf dem Deckel glänzt im Schnee.", "en": "Drago holds his box up to the grey light. The mosaic on the lid shines in the snow."},
+       {"t": "dir", "when": "t16_wahl=papier", "de": "Zwischen den echten Flocken in der Mulde liegen ein paar gelochte Papierflocken.", "en": "Among the real flakes in the hollow lie a few punched paper flakes."},
+       {"t": "dir", "when": "t16_wahl=daumenkino", "de": "Flocke springt einmal in die Mulde, genau wie in ihrem Daumenkino.", "en": "Flocke leaps into the hollow once, just like in her flip book."},
        {"t": "action", "id": "d09_heim", "de": "Nach Hause gehen", "en": "Go home",
         "done": {"de": "Bei der Heimkehr schließt sich das Bild draußen. Im Haus stößt Kylie mit der Nase gegen eine trockene Fußmatte.", "en": "As you head home, the outdoor picture closes. Inside the house, Kylie bumps her nose against a dry doormat."}}
      ]},
     {"id": "D10", "thread": "days", "trigger": "goal_done",
      "title": {"de": "Der erste freie Nachmittag", "en": "The first free afternoon"},
      "steps": [
+       {"t": "dir", "when": "t17_wahl=gast", "de": "Auf dem Tisch steht eine zweite Tasse, den Henkel zur Tür gedreht. Für alle Fälle.", "en": "A second cup stands on the table, its handle turned towards the door. Just in case."},
+       {"t": "dir", "when": "t17_wahl=sitzen", "de": "Auf dem Tisch liegt Kakaos Beleg mit dem kleinen Bild von euch beiden.", "en": "On the table lies Kakao's receipt with the little picture of the two of you."},
+       {"t": "dir", "when": "t15_wahl=lichtpunkte", "de": "Über dem Fensterbrett geht ein einzelner Lichtpunkt an, wie am Teich.", "en": "A single point of light comes on above the windowsill, like at the pond."},
+       {"t": "dir", "when": "t15_wahl=wortwechsel", "de": "Draußen quakt ein Frosch. Dann eine Pause. Genau eine.", "en": "Outside a frog croaks. Then a pause. Exactly one."},
        {"t": "say", "who": "kylie", "de": "Soll ich eine Liste machen, was wir jetzt noch alles schaffen könnten?", "en": "Should I make a list of everything else we could get done now?", "companion": true},
        {"t": "dir", "de": "Sie zieht das Papier zu sich, setzt eine Pfote darauf und schläft ein.", "en": "She pulls the paper towards her, puts a paw on it and falls asleep.", "companion": true},
        {"t": "note", "de": "Auf der Liste\n1. Das hier.", "en": "On the list\n1. This."}
@@ -167,6 +189,8 @@
     {"id": "D11", "thread": "days", "trigger": "adult_meets_baby",
      "title": {"de": "Gegenseitig großziehen", "en": "Raising each other"},
      "steps": [
+       {"t": "dir", "when": "t10_wahl=spiegel", "de": "Unter dem Tisch hängt Mimis kleiner Spiegel. Darin sieht man, was unten wächst.", "en": "Mimi's little mirror hangs under the table. In it you can see what grows down below."},
+       {"t": "dir", "when": "t10_wahl=fuehrung", "de": "Auf Kniehöhe steht das Namensschild von „Mutzig“.", "en": "At knee height stands the name tag of “Mutzig”."},
        {"t": "dir", "de": "Ein erwachsenes Tier und ein Baby begegnen sich. Das Baby versucht, ein Kissen auf dieselbe Weise zu kneten wie das große Tier. Es knetet stattdessen die eigene Hinterpfote.", "en": "A grown-up pet and a baby meet. The baby tries to knead a cushion the same way the big pet does. Instead, it kneads its own hind paw."},
        {"t": "say", "who": "other", "name": {"de": "Erwachsenes Tier", "en": "Grown-up pet"}, "de": "Das hatte ich auch mal. Das geht vorbei.", "en": "I used to have that too. It passes."},
        {"t": "dir", "de": "Zwei Bewegungen später knetet es die eigene Hinterpfote.", "en": "Two movements later, it is kneading its own hind paw."}
@@ -181,6 +205,8 @@
           {"v": "ja", "de": "Ja", "en": "Yes"},
           {"v": "wie_gestern", "de": "Es war ungefähr wie gestern, und das war schön.", "en": "It was about the same as yesterday, and that was lovely."}
         ]},
+       {"t": "dir", "when": "t06_wahl=stern", "de": "Im Album liegt Bytes mit Bedacht leere Seite. Der gestickte Stern glänzt im Abendlicht.", "en": "Byte's deliberately empty page lies in the album. The embroidered star gleams in the evening light."},
+       {"t": "dir", "when": "t06_wahl=klappe", "de": "Im Album liegt Bytes mit Bedacht leere Seite. Die Klappe darauf bleibt geschlossen.", "en": "Byte's deliberately empty page lies in the album. The flap on it stays closed."},
        {"t": "dir", "de": "Irgendwo schließt sich leise eine Schublade.", "en": "Somewhere, a drawer quietly closes."}
      ]}
   ]
