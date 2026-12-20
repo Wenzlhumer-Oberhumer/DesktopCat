@@ -9,7 +9,9 @@ pub mod puzzles;
 
 use crate::config::Config;
 use crate::memory_store::MemoryStore;
+use rusqlite::Connection;
 use serde::Deserialize;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -317,6 +319,10 @@ pub struct Story<'a> {
     pub profile: String,
     /// Extra facts the caller knows (edition, active pet stage, language, night …).
     pub env: HashMap<String, String>,
+    /// Set inside `tx`: every read and write goes through this open transaction.
+    db: Option<&'a Connection>,
+    /// A nested `tx` failed: the enclosing transaction must roll back too.
+    broken: Cell<bool>,
 }
 
 pub fn profile(cfg: &Config) -> String {
@@ -329,9 +335,30 @@ pub fn fire(store: &MemoryStore, cfg: &Config, name: &str) {
     Story::new(store, profile(cfg)).event(name);
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Fault injection: the next write whose key starts with this fails once, after the row
+    /// was written and before the transaction commits (a simulated crash).
+    pub(crate) static FAIL_AFTER: Cell<Option<&'static str>> = const { Cell::new(None) };
+}
+
+fn fault(key: &str) -> rusqlite::Result<()> {
+    #[cfg(test)]
+    if FAIL_AFTER.with(|f| f.get()).is_some_and(|p| key.starts_with(p)) {
+        FAIL_AFTER.with(|f| f.set(None));
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    let _ = key;
+    Ok(())
+}
+
+fn is_silent(st: &Step) -> bool {
+    matches!(st.kind, StepKind::Set { .. } | StepKind::Inc { .. })
+}
+
 impl<'a> Story<'a> {
     pub fn new(store: &'a MemoryStore, profile: impl Into<String>) -> Self {
-        Self { store, profile: profile.into(), env: HashMap::new() }
+        Self { store, profile: profile.into(), env: HashMap::new(), db: None, broken: Cell::new(false) }
     }
 
     pub fn for_cfg(store: &'a MemoryStore, cfg: &Config, seasons_only: bool) -> Self {
@@ -343,25 +370,83 @@ impl<'a> Story<'a> {
         s
     }
 
+    /// Watching a finale again ("Anderes Schlussbild ansehen"): env `replay` is set. Nothing is
+    /// saved then except G11–G13 found through `find_secret`.
+    pub fn replaying(&self) -> bool {
+        self.env.get("replay").is_some_and(|v| !v.is_empty())
+    }
+
+    fn q<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+        match self.db {
+            Some(c) => f(c),
+            None => self.store.with_db(|c| f(c)),
+        }
+    }
+
+    /// Runs `f` in one SQLite transaction: its writes land together or not at all. `f` must
+    /// only use the `Story` it is handed (the outer one would wait for the store lock forever).
+    /// None (logged) when anything failed, so callers show success only after the commit.
+    pub fn tx<T>(&self, f: impl FnOnce(&Story) -> rusqlite::Result<T>) -> Option<T> {
+        let r = match self.db {
+            Some(_) => {
+                let r = f(self);
+                if r.is_err() {
+                    self.broken.set(true);
+                }
+                r
+            }
+            None => self.store.with_db(|c| {
+                let t = c.transaction()?;
+                let inner = Story { store: self.store, profile: self.profile.clone(), env: self.env.clone(), db: Some(&*t), broken: Cell::new(false) };
+                let out = f(&inner)?;
+                if inner.broken.get() {
+                    return Err(rusqlite::Error::InvalidQuery);
+                }
+                drop(inner);
+                t.commit()?;
+                Ok(out)
+            }),
+        };
+        r.map_err(|e| crate::app::log_line(&format!("story ({}): not saved: {e}", self.profile))).ok()
+    }
+
     pub fn get(&self, key: &str) -> Option<String> {
         if let Some(v) = self.env.get(key) {
             return Some(v.clone()).filter(|v| !v.is_empty());
         }
-        self.store
-            .with_db(|db| {
-                db.query_row("SELECT value FROM story WHERE profile=?1 AND key=?2", [&self.profile, key], |r| r.get(0))
-            })
-            .ok()
+        self.q(|db| db.query_row("SELECT value FROM story WHERE profile=?1 AND key=?2", [&self.profile, key], |r| r.get(0))).ok()
+    }
+
+    fn w_set(&self, key: &str, v: &str) -> rusqlite::Result<()> {
+        self.q(|db| db.execute("INSERT OR REPLACE INTO story(profile, key, value) VALUES (?1, ?2, ?3)", [&self.profile, key, v]))?;
+        fault(key)
+    }
+
+    fn w_del(&self, key: &str) -> rusqlite::Result<()> {
+        self.q(|db| db.execute("DELETE FROM story WHERE profile=?1 AND key=?2", [&self.profile, key]))?;
+        fault(key)
+    }
+
+    fn w_inc(&self, key: &str) -> rusqlite::Result<i64> {
+        let n = self.num(key) + 1;
+        self.w_set(key, &n.to_string())?;
+        Ok(n)
+    }
+
+    /// One-time claim; Ok(true) only for the first caller (crash/restart/replay safe).
+    fn w_claim(&self, key: &str) -> rusqlite::Result<bool> {
+        let k = format!("claim:{key}");
+        let n = self.q(|db| db.execute("INSERT OR IGNORE INTO story(profile, key, value) VALUES (?1, ?2, '1')", [&self.profile, &k]))?;
+        fault(&k)?;
+        Ok(n == 1)
     }
 
     pub fn set(&self, key: &str, v: &str) {
-        let _ = self.store.with_db(|db| {
-            db.execute("INSERT OR REPLACE INTO story(profile, key, value) VALUES (?1, ?2, ?3)", [&self.profile, key, v])
-        });
+        self.tx(|t| t.w_set(key, v));
     }
 
     pub fn del(&self, key: &str) {
-        let _ = self.store.with_db(|db| db.execute("DELETE FROM story WHERE profile=?1 AND key=?2", [&self.profile, key]));
+        self.tx(|t| t.w_del(key));
     }
 
     pub fn num(&self, key: &str) -> i64 {
@@ -369,29 +454,21 @@ impl<'a> Story<'a> {
     }
 
     pub fn inc(&self, key: &str) -> i64 {
-        let n = self.num(key) + 1;
-        self.set(key, &n.to_string());
-        n
+        self.tx(|t| t.w_inc(key)).unwrap_or_else(|| self.num(key))
     }
 
     /// Atomic one-time claim; true only for the first caller (crash/restart/replay safe).
     pub fn claim(&self, key: &str) -> bool {
-        self.store
-            .with_db(|db| {
-                db.execute("INSERT OR IGNORE INTO story(profile, key, value) VALUES (?1, ?2, '1')", [&self.profile, &format!("claim:{key}")])
-            })
-            .map(|n| n == 1)
-            .unwrap_or(false)
+        self.tx(|t| t.w_claim(key)).unwrap_or(false)
     }
 
     pub fn keys_with_prefix(&self, prefix: &str) -> Vec<(String, String)> {
-        self.store
-            .with_db(|db| {
-                let mut st = db.prepare("SELECT key, value FROM story WHERE profile=?1 AND key LIKE ?2 ORDER BY rowid")?;
-                let rows = st.query_map([&self.profile, &format!("{prefix}%")], |r| Ok((r.get(0)?, r.get(1)?)))?;
-                rows.collect()
-            })
-            .unwrap_or_default()
+        self.q(|db| {
+            let mut st = db.prepare("SELECT key, value FROM story WHERE profile=?1 AND key LIKE ?2 ORDER BY rowid")?;
+            let rows = st.query_map([&self.profile, &format!("{prefix}%")], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect()
+        })
+        .unwrap_or_default()
     }
 
     // ----- conditions -----
@@ -436,6 +513,10 @@ impl<'a> Story<'a> {
         }
     }
 
+    fn when_ok(&self, st: &Step) -> bool {
+        st.when.as_deref().is_none_or(|c| self.cond(c))
+    }
+
     // ----- scenes -----
 
     pub fn done(&self, scene: &str) -> bool {
@@ -466,129 +547,163 @@ impl<'a> Story<'a> {
 
     /// Steps of `s` that apply right now (conditions evaluated).
     pub fn visible_step(&self, s: &Scene, i: usize) -> bool {
-        s.steps.get(i).is_some_and(|st| st.when.as_deref().is_none_or(|c| self.cond(c)))
+        s.steps.get(i).is_some_and(|st| self.when_ok(st))
     }
 
-    /// Persists "the player confirmed step i" and applies its effects. Returns the next index
-    /// (or None when the scene is finished). Blocking steps (choice, puzzle, action) must be
-    /// satisfied before the UI calls this.
+    /// First step from `from` that is shown (read-only; replays walk with this).
+    fn next_shown(&self, s: &Scene, from: usize) -> Option<usize> {
+        (from..s.steps.len()).find(|&i| self.visible_step(s, i) && !is_silent(&s.steps[i]))
+    }
+
+    /// Applies silent steps from `from` on and saves the first shown step (or "done").
+    fn walk(&self, s: &Scene, from: usize) -> rusqlite::Result<Option<usize>> {
+        let key = format!("scene:{}", s.id);
+        for (i, st) in s.steps.iter().enumerate().skip(from) {
+            if !self.when_ok(st) {
+                continue;
+            }
+            if is_silent(st) {
+                self.apply(st)?;
+                continue;
+            }
+            self.w_set(&key, &i.to_string())?;
+            return Ok(Some(i));
+        }
+        self.w_set(&key, "done")?;
+        self.on_scene_done(s)?;
+        Ok(None)
+    }
+
+    /// Persists "the player confirmed step i" and applies its effects, all in one transaction.
+    /// Returns the next index (None when the scene is finished). Only the step the save stands
+    /// on can be confirmed: a double click or a stale dialog gets the saved position back.
+    /// If saving fails the position stays at `i`. Blocking steps (choice, puzzle, action) must
+    /// be satisfied before the UI calls this.
     pub fn confirm(&self, s: &Scene, i: usize) -> Option<usize> {
-        if let Some(st) = s.steps.get(i) {
-            if st.when.as_deref().is_none_or(|c| self.cond(c)) {
-                self.apply(st);
-            }
+        if self.replaying() {
+            return self.next_shown(s, i + 1);
         }
-        let mut next = i + 1;
-        while next < s.steps.len() {
-            let st = &s.steps[next];
-            if !self.visible_step(s, next) {
-                next += 1;
-                continue;
+        self.tx(|t| {
+            if t.done(&s.id) {
+                return Ok(None);
             }
-            // Silent steps run on their own.
-            if matches!(st.kind, StepKind::Set { .. } | StepKind::Inc { .. }) {
-                self.apply(st);
-                next += 1;
-                continue;
+            let at = t.pos(&s.id);
+            if at != i {
+                return Ok(Some(at));
             }
-            break;
-        }
-        if next >= s.steps.len() {
-            self.set(&format!("scene:{}", s.id), "done");
-            self.on_scene_done(s);
-            None
-        } else {
-            self.set(&format!("scene:{}", s.id), &next.to_string());
-            Some(next)
-        }
+            if let Some(st) = s.steps.get(i) {
+                if t.when_ok(st) {
+                    t.apply(st)?;
+                }
+            }
+            t.walk(s, i + 1)
+        })
+        .unwrap_or(Some(i))
     }
 
-    /// First visible step of a scene (silent steps applied).
+    /// First visible step of a scene (silent steps applied). A finished scene gives None.
     pub fn begin(&self, s: &Scene) -> Option<usize> {
+        if self.replaying() {
+            return self.next_shown(s, 0);
+        }
+        if self.done(&s.id) {
+            return None;
+        }
         if self.started(&s.id) {
             return Some(self.pos(&s.id));
         }
-        self.set(&format!("scene:{}", s.id), "0");
-        if self.visible_step(s, 0) && !matches!(s.steps[0].kind, StepKind::Set { .. } | StepKind::Inc { .. }) {
-            return Some(0);
-        }
-        // Treat index 0 as a skipped silent step and advance.
-        let mut i = 0;
-        loop {
-            if i >= s.steps.len() {
-                self.set(&format!("scene:{}", s.id), "done");
-                self.on_scene_done(s);
-                return None;
-            }
-            if self.visible_step(s, i) {
-                if matches!(s.steps[i].kind, StepKind::Set { .. } | StepKind::Inc { .. }) {
-                    self.apply(&s.steps[i]);
-                } else {
-                    self.set(&format!("scene:{}", s.id), &i.to_string());
-                    return Some(i);
-                }
-            }
-            i += 1;
-        }
+        self.tx(|t| t.walk(s, 0)).unwrap_or_else(|| self.next_shown(s, 0))
     }
 
-    /// Replays never pay again and never change saved choices (album "noch einmal ansehen").
-    fn apply(&self, st: &Step) {
+    fn apply(&self, st: &Step) -> rusqlite::Result<()> {
         match &st.kind {
-            StepKind::Set { key, v } => self.set(key, v),
-            StepKind::Inc { key } => {
-                self.inc(key);
-            }
-            StepKind::Reward { id, kind, .. } => {
-                self.reward(id, kind);
-            }
-            _ => {}
+            StepKind::Set { key, v } => self.w_set(key, v),
+            StepKind::Inc { key } => self.w_inc(key).map(drop),
+            StepKind::Reward { id, kind, .. } => self.pay(id, kind).map(drop),
+            _ => Ok(()),
         }
     }
 
-    pub fn choose(&self, key: &str, v: &str) {
-        self.set(key, v);
+    /// Saves a picked option. False when nothing was saved (replay or a storage error).
+    pub fn choose(&self, key: &str, v: &str) -> bool {
+        !self.replaying() && self.tx(|t| t.w_set(key, v)).is_some()
     }
 
-    pub fn reward(&self, id: &str, kind: &str) -> bool {
-        if !self.claim(&format!("reward:{id}")) {
-            return false;
+    fn pay(&self, id: &str, kind: &str) -> rusqlite::Result<bool> {
+        if !self.w_claim(&format!("reward:{id}"))? {
+            return Ok(false);
         }
         match kind {
-            "stamp" => self.set(&format!("stamp:{id}"), "1"),
-            _ => self.set(&format!("item:{id}"), kind),
+            "stamp" => self.w_set(&format!("stamp:{id}"), "1")?,
+            _ => self.w_set(&format!("item:{id}"), kind)?,
         }
-        true
+        Ok(true)
+    }
+
+    /// Pays a reward exactly once: claim and item are saved together. False when it was paid
+    /// before, in a replay, or when saving failed (then nothing is claimed).
+    pub fn reward(&self, id: &str, kind: &str) -> bool {
+        !self.replaying() && self.tx(|t| t.pay(id, kind)).unwrap_or(false)
     }
 
     pub fn found(&self, secret: &str) -> bool {
         self.get(&format!("found:{secret}")).is_some()
     }
 
-    /// Marks a secret found (once) and pays the rewards inside its reveal.
-    pub fn find_secret(&self, id: &str) {
-        if self.found(id) {
-            return;
+    /// Marks a secret found (once) and pays the rewards inside its reveal, in one transaction.
+    /// True only when it was newly found and saved. Replays may only find G11–G13.
+    pub fn find_secret(&self, id: &str) -> bool {
+        if self.replaying() && !matches!(id, "G11" | "G12" | "G13") {
+            return false;
         }
-        self.set(&format!("found:{id}"), "1");
-        if let Some(sec) = book().secrets.iter().find(|s| s.id == id) {
-            for st in &sec.reveal {
-                if st.when.as_deref().is_none_or(|c| self.cond(c)) {
-                    self.apply(st);
+        self.tx(|t| {
+            if t.found(id) {
+                return Ok(false);
+            }
+            t.w_set(&format!("found:{id}"), "1")?;
+            if let Some(sec) = book().secrets.iter().find(|s| s.id == id) {
+                for st in sec.reveal.iter().filter(|st| t.when_ok(st)) {
+                    t.apply(st)?;
                 }
             }
-        }
+            Ok(true)
+        })
+        .unwrap_or(false)
     }
 
     pub fn has_stamp(&self, id: &str) -> bool {
         self.get(&format!("stamp:{id}")).is_some()
     }
 
-    fn on_scene_done(&self, s: &Scene) {
+    fn on_scene_done(&self, s: &Scene) -> rusqlite::Result<()> {
         // Episode finished → its letter waits for the next opening of the post.
         if s.thread.starts_with('T') && s.id.ends_with(".3") {
-            self.set(&format!("pending_letter:{}", s.thread), "1");
+            self.w_set(&format!("pending_letter:{}", s.thread), "1")?;
         }
+        Ok(())
+    }
+
+    /// "Einführung überspringen": H01 and H02 count as played, with the gesture default (only if
+    /// none was picked) and every reward the two scenes pay – the free towel included – so
+    /// nothing needed later is lost. T01.1–T13.1 open right after.
+    pub fn skip_intro(&self) -> bool {
+        !self.replaying()
+            && self
+                .tx(|t| {
+                    t.w_set("intro_skipped", "1")?;
+                    if t.get("h01_geste").is_none() {
+                        t.w_set("h01_geste", "platz")?;
+                    }
+                    for id in ["H01", "H02"] {
+                        let Some(s) = book().scene(id) else { continue };
+                        for st in s.steps.iter().filter(|st| matches!(st.kind, StepKind::Reward { .. }) && t.when_ok(st)) {
+                            t.apply(st)?;
+                        }
+                        t.w_set(&format!("scene:{id}"), "done")?;
+                    }
+                    Ok(())
+                })
+                .is_some()
     }
 
     // ----- puzzles -----
@@ -598,29 +713,59 @@ impl<'a> Story<'a> {
     }
 
     /// how: easy | hard | together. The first way is kept; later ways are practice only.
-    pub fn mark_solved(&self, id: &str, how: &str) {
-        if !self.solved(id) {
-            self.set(&format!("solved:{id}"), how);
-        }
+    /// False when nothing could be saved (replay or storage error).
+    pub fn mark_solved(&self, id: &str, how: &str) -> bool {
+        !self.replaying()
+            && self
+                .tx(|t| {
+                    if !t.solved(id) {
+                        t.w_set(&format!("solved:{id}"), how)?;
+                    }
+                    Ok(())
+                })
+                .is_some()
     }
 
     // ----- post -----
 
-    /// Opening the post delivers every waiting letter, in episode-completion order.
+    /// Opening the post delivers every waiting letter exactly once, in episode-completion order
+    /// and in one transaction. A letter whose text is not loaded stays queued
+    /// (see `letters_in_transit`).
     pub fn open_post(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        for (k, _) in self.keys_with_prefix("pending_letter:") {
-            let thread = k.trim_start_matches("pending_letter:").to_string();
-            if let Some(l) = book().letters.iter().find(|l| l.after == thread) {
-                if self.claim(&format!("letter:{}", l.id)) {
-                    let n = self.count("letters") + 1;
-                    self.set(&format!("letter:{}", l.id), &n.to_string());
+        self.deliver(&book().letters)
+    }
+
+    /// Episodes whose letter is queued but whose text is missing: the UI says "Ein Brief ist
+    /// noch unterwegs"; it arrives once the content is back.
+    pub fn letters_in_transit(&self) -> Vec<String> {
+        self.pending_letters().into_iter().filter(|t| !book().letters.iter().any(|l| &l.after == t)).collect()
+    }
+
+    fn pending_letters(&self) -> Vec<String> {
+        self.keys_with_prefix("pending_letter:").into_iter().map(|(k, _)| k.trim_start_matches("pending_letter:").to_string()).collect()
+    }
+
+    fn deliver(&self, letters: &[Letter]) -> Vec<String> {
+        if self.replaying() {
+            return Vec::new();
+        }
+        self.tx(|t| {
+            let mut out = Vec::new();
+            for thread in t.pending_letters() {
+                let Some(l) = letters.iter().find(|l| l.after == thread) else {
+                    crate::app::log_line(&format!("story: letter after {thread} is not loaded; it stays in the post"));
+                    continue;
+                };
+                if t.w_claim(&format!("letter:{}", l.id))? {
+                    let n = t.count("letters") + 1;
+                    t.w_set(&format!("letter:{}", l.id), &n.to_string())?;
                     out.push(l.id.clone());
                 }
+                t.w_del(&format!("pending_letter:{thread}"))?;
             }
-            self.del(&k);
-        }
-        out
+            Ok(out)
+        })
+        .unwrap_or_default()
     }
 
     /// Something new is waiting: an undelivered letter, an available main/episode scene that is
@@ -635,14 +780,17 @@ impl<'a> Story<'a> {
     /// day scene it triggers (once per calendar day per scene). Never solves puzzles, accepts
     /// invitations or opens private letters.
     pub fn event(&self, name: &str) {
-        self.set(&format!("ev:{name}"), "1");
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-        for s in book().scenes.iter().filter(|s| s.thread == "days" && s.trigger.as_deref() == Some(name)) {
-            if s.unlock.as_deref().is_none_or(|c| self.cond(c)) && self.get(&format!("dayseen:{}", s.id)).as_deref() != Some(today.as_str()) {
-                self.set(&format!("dayseen:{}", s.id), &today);
-                self.set(&format!("queued:{}", s.id), "1");
+        self.tx(|t| {
+            t.w_set(&format!("ev:{name}"), "1")?;
+            for s in book().scenes.iter().filter(|s| s.thread == "days" && s.trigger.as_deref() == Some(name)) {
+                if s.unlock.as_deref().is_none_or(|c| t.cond(c)) && t.get(&format!("dayseen:{}", s.id)).as_deref() != Some(today.as_str()) {
+                    t.w_set(&format!("dayseen:{}", s.id), &today)?;
+                    t.w_set(&format!("queued:{}", s.id), "1")?;
+                }
             }
-        }
+            Ok(())
+        });
     }
 
     pub fn event_seen(&self, name: &str) -> bool {
@@ -655,8 +803,10 @@ impl<'a> Story<'a> {
     }
 
     pub fn dismiss_day(&self, id: &str) {
-        self.del(&format!("queued:{id}"));
-        self.set(&format!("dayplayed:{id}"), "1");
+        self.tx(|t| {
+            t.w_del(&format!("queued:{id}"))?;
+            t.w_set(&format!("dayplayed:{id}"), "1")
+        });
     }
 
     // ----- H13 codes -----

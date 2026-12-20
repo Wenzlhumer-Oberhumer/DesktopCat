@@ -485,7 +485,7 @@ fn play(st: &Story, id: &str, picks: &[(&str, &str)], stop_at: Option<&str>) -> 
                 let v = picks.iter().find(|(k, _)| k == key).map(|(_, v)| v.to_string()).unwrap_or_else(|| opts[0].v.clone());
                 st.choose(key, &v);
             }
-            StepKind::Puzzle { id } => st.mark_solved(id, "easy"),
+            StepKind::Puzzle { id } => assert!(st.mark_solved(id, "easy")),
             StepKind::Action { id, .. } if Some(id.as_str()) == stop_at => return false,
             _ => {}
         }
@@ -535,45 +535,6 @@ fn restart_between_the_two_deliveries() {
 }
 
 #[test]
-fn full_path_one_pet_no_ai_reaches_h13_and_locker_in_both_orders() {
-    for (variant, order_h13_first) in [("A", true), ("B", false), ("C", true)] {
-        let s = store(&format!("full{variant}"));
-        let st = Story::new(&s, "main");
-        for i in 1..=12 {
-            let h = format!("H{i:02}");
-            assert!(st.available(b().scene(&h).unwrap()), "{h} should be open");
-            assert!(play(&st, &h, &[("h10_fest", variant), ("h01_geste", "platz")], None), "{h}");
-        }
-        for t in 1..=17 {
-            for k in 1..=3 {
-                let id = format!("T{t:02}.{k}");
-                assert!(st.available(b().scene(&id).unwrap()), "{id} open");
-                assert!(play(&st, &id, &[], None), "{id}");
-            }
-        }
-        assert_eq!(st.open_post().len(), 17, "17 letters on the next post opening");
-        for i in 1..=7 {
-            for sc in scene_ids(&format!("S{i}")) {
-                st.set(&format!("season:{}", ["Winter", "Spring", "Summer", "Autumn", "Halloween", "NewYear", "StarryNight"][i - 1]), "1");
-                assert!(play(&st, &sc, &[], None), "{sc}");
-            }
-        }
-        assert!(st.h13_ready());
-        let order: Vec<String> = if order_h13_first {
-            scene_ids("h13").into_iter().chain(scene_ids("sf18")).collect()
-        } else {
-            scene_ids("sf18").into_iter().chain(scene_ids("h13")).collect()
-        };
-        for id in order {
-            assert!(st.available(b().scene(&id).unwrap()), "{id} open ({variant})");
-            assert!(play(&st, &id, &[], None), "{id}");
-        }
-        assert!(st.get("item:presse").is_some() && st.get("item:porto").is_some());
-        assert!(!st.reward("presse", "furniture"), "no second press");
-    }
-}
-
-#[test]
 fn absence_never_moves_the_story() {
     let s = store("absence");
     let cfg = Config::load(s.path.with_file_name("config.json"));
@@ -584,16 +545,6 @@ fn absence_never_moves_the_story() {
     let now = chrono::Utc::now().timestamp() as f64;
     crate::game::sim::tick(&s, &cfg, now + 7.0 * 86400.0);
     assert_eq!(snapshot(&s), before);
-}
-
-#[test]
-fn prompts_never_carry_spoilers() {
-    for r in &b().roles {
-        let p = prompt(&r.who, "erwachsen", "Kylie sitzt auf dem Kissen.", "", false);
-        for bad in ["Fäustling", "Bitte zustellen, wenn Luna", "DUBISTHIERZUHAUSE", "325", "Lösung"] {
-            assert!(!p.contains(bad), "{}: prompt leaks {bad}", r.who);
-        }
-    }
 }
 
 #[test]
@@ -614,4 +565,575 @@ fn every_scene_parses_and_references_exist() {
             }
         }
     }
+}
+
+// ---------- real answers (no mark_solved shortcut) ----------
+
+fn ints(v: &Value) -> Vec<usize> {
+    v.as_array().map(|a| a.iter().filter_map(|x| x.as_u64().map(|n| n as usize)).collect()).unwrap_or_default()
+}
+
+fn strs(v: &Value) -> Vec<String> {
+    v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+fn cell_name(c: i32, r: i32) -> String {
+    format!("{}{r}", (b'A' + c as u8) as char)
+}
+
+/// Shortest button sequence that reaches the goal lamps (BFS over lamp states).
+fn toggles_bfs(d: &Value) -> Vec<usize> {
+    let goal: Vec<bool> = ints(&d["goal"]).iter().map(|&x| x == 1).collect();
+    let n = d["buttons"].as_array().map_or(0, Vec::len);
+    let mut seen = std::collections::HashSet::new();
+    let mut queue = std::collections::VecDeque::from([Vec::<usize>::new()]);
+    while let Some(ps) = queue.pop_front() {
+        let st = super::puzzles::toggles_state(d, &ps);
+        if st == goal {
+            return ps;
+        }
+        if seen.insert(st) {
+            for b in 0..n {
+                queue.push_back([ps.clone(), vec![b]].concat());
+            }
+        }
+    }
+    panic!("toggles: goal unreachable");
+}
+
+/// Every walk of exactly `steps` moves from the start; the checker decides (walls, checkpoints).
+fn grid_paths(d: &Value) -> Vec<Vec<String>> {
+    let (cols, rows) = (d["cols"].as_i64().unwrap() as i32, d["rows"].as_i64().unwrap() as i32);
+    let start = super::puzzles::cell(d["start"].as_str().unwrap()).unwrap();
+    let mut paths = vec![(start, Vec::<String>::new())];
+    for _ in 0..d["steps"].as_i64().unwrap() {
+        paths = paths
+            .into_iter()
+            .flat_map(|((c, r), p)| {
+                [(0, 1), (0, -1), (1, 0), (-1, 0)]
+                    .into_iter()
+                    .map(move |(dc, dr)| (c + dc, r + dr))
+                    .filter(|&(c, r)| (0..cols).contains(&c) && (1..=rows).contains(&r))
+                    .map(move |n| (n, [p.clone(), vec![cell_name(n.0, n.1)]].concat()))
+            })
+            .collect();
+    }
+    paths.into_iter().map(|(_, p)| p).collect()
+}
+
+/// A right answer for any puzzle, derived from its data the way a player would find it.
+fn right(st: &Story, p: &Puzzle) -> Answer {
+    let d = &p.hard.data;
+    match p.hard.kind.as_str() {
+        "order" | "seq" => Answer::Order(ints(&d["answers"][0])),
+        "free" => Answer::Order((0..d["items"].as_array().unwrap().len()).rev().collect()),
+        "pick" => Answer::Pick(ints(&d["answer"])[0]),
+        "numbers" => Answer::Numbers(strs(&d["answers"][0])),
+        "text" => Answer::Text(strs(&d["answers"])[0].clone()),
+        "bits" => Answer::Bits(d["answer"].as_str().unwrap().chars().map(|c| c == '1').collect()),
+        "toggles" => Answer::Presses(toggles_bfs(d)),
+        "lights" => {
+            let start: Vec<bool> = ints(&d["start"]).iter().map(|&x| x == 1).collect();
+            let set = (0u32..512)
+                .map(|m| (0..9).filter(|i| m >> i & 1 == 1).collect::<Vec<usize>>())
+                .find(|set| lights_state(&start, set).iter().all(|&x| !x))
+                .expect("lights solvable");
+            Answer::Presses(set)
+        }
+        "grid" => Answer::Path(grid_paths(d).into_iter().find(|path| check(p, &Answer::Path(path.clone()), false)).expect("grid path")),
+        "balance" => {
+            let n = d["n"].as_u64().unwrap() as usize;
+            assert_eq!(n, 8, "3-3-2 strategy is for eight parcels");
+            let heavy = super::puzzles::balance_heavy(st, &p.id, n);
+            let group: Vec<usize> = match super::puzzles::weigh(&[0, 1, 2], &[3, 4, 5], heavy) {
+                -1 => vec![0, 1, 2],
+                1 => vec![3, 4, 5],
+                _ => vec![6, 7],
+            };
+            let picked = match super::puzzles::weigh(&group[..1], &group[1..2], heavy) {
+                -1 => group[0],
+                1 => group[1],
+                _ => group[2],
+            };
+            Answer::Balance { picked, heavy, digit: strs(&d["answers"])[0].clone() }
+        }
+        "phrase" => Answer::Phrase { knocks: d["knock"].as_u64().unwrap() as usize, text: strs(&d["answers"])[0].clone() },
+        k => panic!("{}: unknown puzzle kind {k}", p.id),
+    }
+}
+
+/// A same-kind wrong answer for any puzzle.
+fn wrong(st: &Story, p: &Puzzle) -> Answer {
+    let d = &p.hard.data;
+    match (p.hard.kind.as_str(), right(st, p)) {
+        ("free", Answer::Order(mut o)) => {
+            o.pop();
+            Answer::Order(o)
+        }
+        (_, Answer::Order(mut o)) => {
+            o.rotate_left(1);
+            Answer::Order(o)
+        }
+        // S6: every option is right, so only an index outside the options is wrong.
+        (_, Answer::Pick(_)) => Answer::Pick((0..=d["opts"].as_array().unwrap().len()).find(|i| !ints(&d["answer"]).contains(i)).unwrap()),
+        (_, Answer::Numbers(f)) => Answer::Numbers(f.iter().map(|_| "99".to_string()).collect()),
+        (_, Answer::Text(_)) => Answer::Text("FALSCH".into()),
+        (_, Answer::Bits(b)) => Answer::Bits(b.iter().map(|x| !x).collect()),
+        (_, Answer::Presses(_)) => Answer::Presses(Vec::new()),
+        (_, Answer::Path(mut path)) => {
+            path.pop();
+            Answer::Path(path)
+        }
+        (_, Answer::Balance { heavy, digit, .. }) => Answer::Balance { picked: (heavy + 1) % 8, heavy, digit },
+        (_, Answer::Phrase { knocks, text }) => Answer::Phrase { knocks: knocks + 1, text },
+    }
+}
+
+#[test]
+fn every_puzzle_accepts_its_real_answer_and_rejects_a_wrong_one() {
+    let s = store("answers");
+    let st = Story::new(&s, "main");
+    assert!(b().puzzles.len() >= 35, "P01–P03, H10A–C, T01–T17, S1–S7, H13CODE, M01–M03, SF18LOCK");
+    for p in &b().puzzles {
+        assert!(check(p, &right(&st, p), false), "{}: real answer rejected", p.id);
+        assert!(!check(p, &wrong(&st, p), false), "{}: wrong answer accepted", p.id);
+        if let Some(en) = p.hard.data.get("answers_en") {
+            assert!(check(p, &Answer::Text(strs(en)[0].clone()), true), "{}: English answer", p.id);
+        }
+    }
+}
+
+/// Like `play`, but every puzzle is solved through `puzzles::check` with a real answer and
+/// action steps that reveal a secret reveal it.
+fn play_real(st: &Story, id: &str, picks: &[(&str, &str)]) {
+    let s = b().scene(id).unwrap_or_else(|| panic!("{id}"));
+    let Some(mut i) = st.begin(s) else { return };
+    loop {
+        match &s.steps[i].kind {
+            StepKind::Choice { key, opts, .. } => {
+                let v = picks.iter().find(|(k, _)| k == key).map(|(_, v)| v.to_string()).unwrap_or_else(|| opts[0].v.clone());
+                assert!(st.choose(key, &v), "{id}: choice {key} saved");
+            }
+            StepKind::Puzzle { id: pid } => {
+                let p = b().puzzle(pid).unwrap();
+                let a = right(st, p);
+                assert!(check(p, &a, false), "{id}: {pid} solved by its real answer");
+                assert!(st.mark_solved(pid, "hard"));
+            }
+            StepKind::Action { secret: Some(sec), .. } => {
+                assert!(st.find_secret(sec), "{id}: {sec}");
+            }
+            _ => {}
+        }
+        match st.confirm(s, i) {
+            Some(n) => {
+                assert!(n > i, "{id}: step {i} must advance");
+                i = n;
+            }
+            None => return,
+        }
+    }
+}
+
+#[test]
+fn full_path_one_pet_no_ai_real_answers_to_credits_h13_and_locker_in_both_orders() {
+    const SEASONS: [&str; 7] = ["Winter", "Spring", "Summer", "Autumn", "Halloween", "NewYear", "StarryNight"];
+    for (variant, h13_first) in [("A", true), ("B", false), ("C", true), ("A", false)] {
+        let s = store(&format!("real{variant}{h13_first}"));
+        let mut st = Story::new(&s, "main");
+        st.env.insert("companion".into(), "cat_mochi".into());
+        st.env.insert("adopted:cat_mochi".into(), "1".into());
+        let picks = [("h10_fest", variant), ("h01_geste", "nase"), ("h12_teller", "rand"), ("h12_korb", "warten"), ("h12_scheibe", "beschlag")];
+        for i in 1..=12 {
+            let h = format!("H{i:02}");
+            assert!(st.available(b().scene(&h).unwrap()), "{h} open");
+            play_real(&st, &h, &picks);
+            assert!(st.done(&h), "{h} done");
+        }
+        // The credits run at the end of H12; its finale paid exactly the chosen picture.
+        let paid = |id: &str| st.get(&format!("item:{id}")).is_some();
+        assert_eq!([paid("fruehstueckstisch"), paid("lieferkorb"), paid("leuchtende_fensterbank")], [variant == "A", variant == "B", variant == "C"]);
+        assert!(paid("schlussfoto") && paid("posttuer"));
+        assert!(st.found(&format!("G1{}", match variant { "B" => 1, "A" => 2, _ => 3 })), "finale secret");
+        for t in 1..=17 {
+            for k in 1..=3 {
+                let id = format!("T{t:02}.{k}");
+                assert!(st.available(b().scene(&id).unwrap()), "{id} open");
+                play_real(&st, &id, &[]);
+            }
+        }
+        assert_eq!(st.open_post().len(), 17, "17 letters on the next post opening");
+        assert!(st.open_post().is_empty(), "delivered once");
+        for (i, season) in SEASONS.iter().enumerate() {
+            st.set(&format!("season:{season}"), "1");
+            for sc in scene_ids(&format!("S{}", i + 1)) {
+                play_real(&st, &sc, &[]);
+            }
+        }
+        assert!(st.h13_ready());
+        let order: Vec<String> =
+            if h13_first { scene_ids("h13").into_iter().chain(scene_ids("sf18")).collect() } else { scene_ids("sf18").into_iter().chain(scene_ids("h13")).collect() };
+        for id in order {
+            assert!(st.available(b().scene(&id).unwrap()), "{id} open ({variant})");
+            play_real(&st, &id, &[]);
+            assert!(st.done(&id), "{id} done");
+        }
+        assert!(paid("presse") && paid("porto"));
+        assert!(!st.reward("presse", "furniture"), "no second press");
+        for p in &b().puzzles {
+            let used = b().scenes.iter().any(|s| s.steps.iter().any(|x| matches!(&x.kind, StepKind::Puzzle { id } if id == &p.id)));
+            let other_fest = ["H10A", "H10B", "H10C"].contains(&p.id.as_str()) && p.id != format!("H10{variant}");
+            assert_eq!(st.solved(&p.id), used && !other_fest, "{} solved on the way", p.id);
+        }
+    }
+}
+
+// ---------- reliability: transactions, crashes, double clicks, stale dialogs ----------
+
+fn rows(s: &MemoryStore, key: &str) -> usize {
+    snapshot(s).iter().filter(|(_, k, _)| k == key).count()
+}
+
+fn fail_after(prefix: &'static str) {
+    super::FAIL_AFTER.with(|f| f.set(Some(prefix)));
+}
+
+/// T06.3 finished: B06 is queued.
+fn queue_b06(st: &Story) {
+    assert!(st.skip_intro());
+    for id in ["T06.1", "T06.2", "T06.3"] {
+        assert!(play(st, id, &[], None), "{id}");
+    }
+    assert_eq!(st.pending_letters(), ["T06"]);
+}
+
+#[test]
+fn missing_letter_text_stays_queued_and_arrives_exactly_once() {
+    let s = store("b06");
+    let st = Story::new(&s, "main");
+    queue_b06(&st);
+    let without: Vec<Letter> = b().letters.iter().filter(|l| l.id != "B06").cloned().collect();
+    assert!(st.deliver(&without).is_empty(), "nothing to show without the text");
+    assert_eq!(st.pending_letters(), ["T06"], "the letter stays in the post");
+    assert!(st.letters_in_transit().is_empty(), "with real content B06 is not stuck");
+    // Content is back.
+    assert_eq!(st.open_post(), ["B06"]);
+    assert!(st.open_post().is_empty() && st.deliver(&without).is_empty());
+    assert_eq!(st.get("letter:B06").as_deref(), Some("1"));
+}
+
+#[test]
+fn crash_between_claim_and_item_leaves_one_complete_reward() {
+    let s = store("crash_reward");
+    let st = Story::new(&s, "main");
+    fail_after("claim:reward:T01");
+    assert!(!st.reward("T01", "stamp"), "failed save is no success");
+    assert_eq!((rows(&s, "claim:reward:T01"), rows(&s, "stamp:T01")), (0, 0), "claim rolled back with the item");
+    drop(st);
+    let again = Story::new(&s, "main");
+    assert!(again.reward("T01", "stamp"));
+    assert!(!again.reward("T01", "stamp"));
+    assert_eq!((rows(&s, "claim:reward:T01"), rows(&s, "stamp:T01")), (1, 1));
+    // A secret's reveal reward: found + furniture land together.
+    again.set("scene:H03", "done");
+    fail_after("item:g05_vase");
+    assert!(!again.find_secret("G05"));
+    assert!(!again.found("G05") && rows(&s, "claim:reward:g05_vase") == 0);
+    assert!(Story::new(&s, "main").find_secret("G05"));
+    assert!(!again.find_secret("G05"));
+    assert_eq!(rows(&s, "item:g05_vase"), 1);
+}
+
+#[test]
+fn crash_between_delivery_and_dequeue_delivers_once() {
+    let s = store("crash_post");
+    let st = Story::new(&s, "main");
+    queue_b06(&st);
+    fail_after("letter:B06");
+    assert!(st.open_post().is_empty());
+    assert_eq!(st.pending_letters(), ["T06"]);
+    assert_eq!((rows(&s, "claim:letter:B06"), rows(&s, "letter:B06")), (0, 0));
+    drop(st);
+    let again = Story::new(&s, "main");
+    assert_eq!(again.open_post(), ["B06"]);
+    assert!(again.open_post().is_empty() && again.pending_letters().is_empty());
+    assert_eq!(again.count("letters"), 1);
+}
+
+#[test]
+fn crash_while_finishing_an_episode_keeps_the_step() {
+    let s = store("crash_confirm");
+    let st = Story::new(&s, "main");
+    st.skip_intro();
+    play(&st, "T06.1", &[], None);
+    play(&st, "T06.2", &[], None);
+    let sc = b().scene("T06.3").unwrap();
+    fail_after("pending_letter:");
+    let mut i = st.begin(sc).unwrap();
+    let stuck = loop {
+        if let StepKind::Choice { key, opts, .. } = &sc.steps[i].kind {
+            st.choose(key, &opts[0].v);
+        }
+        match st.confirm(sc, i) {
+            Some(n) if n == i => break i,
+            Some(n) => i = n,
+            None => panic!("the fault never fired"),
+        }
+    };
+    assert!(!st.done("T06.3") && st.pending_letters().is_empty());
+    assert_eq!(st.pos("T06.3"), stuck, "save stays on the unconfirmed step");
+    drop(st);
+    let again = Story::new(&s, "main");
+    assert!(play(&again, "T06.3", &[], None));
+    assert!(again.done("T06.3") && again.has_stamp("T06"));
+    assert_eq!(again.pending_letters(), ["T06"]);
+    assert_eq!(rows(&s, "claim:reward:T06"), 1);
+}
+
+#[test]
+fn double_click_advances_once_and_stale_index_is_ignored() {
+    let s = store("dblclick");
+    let st = Story::new(&s, "main");
+    let sc = b().scene("H01").unwrap();
+    let i = st.begin(sc).unwrap();
+    let n = st.confirm(sc, i).unwrap();
+    assert_eq!(st.confirm(sc, i), Some(n), "second click on the same step");
+    assert_eq!(st.pos("H01"), n);
+    assert_eq!(st.confirm(sc, n + 7), Some(n), "stale index");
+    assert_eq!(st.pos("H01"), n);
+    // Finish it; a late click on a finished scene changes nothing.
+    assert!(play(&st, "H01", &[], None));
+    let before = snapshot(&s);
+    assert_eq!(st.confirm(sc, n), None);
+    assert_eq!(snapshot(&s), before);
+}
+
+#[test]
+fn stale_dialog_after_profile_switch_writes_only_its_own_profile() {
+    let s = store("profile");
+    let cfg = Config::load(s.path.with_file_name("config.json"));
+    let stale = Story::new(&s, profile(&cfg));
+    assert_eq!(stale.profile, "main");
+    cfg.set_str("game.mode", "sandbox");
+    let sandbox = Story::new(&s, profile(&cfg));
+    assert_eq!(sandbox.profile, "sandbox");
+    // The old dialog keeps clicking.
+    assert!(stale.skip_intro());
+    assert!(play(&stale, "T01.1", &[], None));
+    assert!(stale.reward("T01", "stamp"));
+    assert!(snapshot(&s).iter().all(|(p, _, _)| p == "main"), "nothing leaked into the sandbox");
+    assert!(!sandbox.done("H01") && !sandbox.has_stamp("T01") && sandbox.available(b().scene("H01").unwrap()));
+}
+
+// ---------- replay isolation ----------
+
+fn pets_rows(s: &MemoryStore) -> Vec<(i64, i64, f64)> {
+    s.with_db(|db| {
+        let mut q = db.prepare("SELECT id, active_days, progress FROM pets ORDER BY id")?;
+        let r = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        r.collect()
+    })
+    .unwrap()
+}
+
+/// Walks H12 as a replay with the given env, clicking everything; returns found secrets.
+fn replay_h12(s: &MemoryStore, env: &[(&str, &str)]) -> Vec<String> {
+    let mut st = Story::new(s, "main");
+    st.env.insert("replay".into(), "1".into());
+    for (k, v) in env {
+        st.env.insert(k.to_string(), v.to_string());
+    }
+    let sc = b().scene("H12").unwrap();
+    let mut found = Vec::new();
+    let mut at = st.begin(sc);
+    while let Some(i) = at {
+        match &sc.steps[i].kind {
+            StepKind::Choice { key, .. } => assert!(!st.choose(key, "x"), "replay saves no choice"),
+            StepKind::Puzzle { id } => assert!(!st.mark_solved(id, "hard")),
+            StepKind::Reward { id, kind, .. } => assert!(!st.reward(id, kind), "replay pays nothing"),
+            StepKind::Action { secret: Some(sec), .. } if st.find_secret(sec) => found.push(sec.clone()),
+            _ => {}
+        }
+        at = st.confirm(sc, i);
+    }
+    assert!(!st.find_secret("G10") && !st.skip_intro() && st.open_post().is_empty(), "nothing else in a replay");
+    found
+}
+
+#[test]
+fn replaying_other_finales_keeps_the_save_and_finds_g11_to_g13_once() {
+    let s = store("replay");
+    let cfg = Config::load(s.path.with_file_name("config.json"));
+    crate::game::ensure_kylie(&cfg, &s);
+    let st = Story::new(&s, "main");
+    for i in 1..=12 {
+        assert!(play(&st, &format!("H{i:02}"), &[("h10_fest", "A")], None));
+    }
+    let pets = pets_rows(&s);
+    let before = snapshot(&s);
+    assert_eq!(replay_h12(&s, &[("h10_fest", "B"), ("h12_korb", "warten")]), ["G11"]);
+    assert_eq!(replay_h12(&s, &[("h10_fest", "B"), ("h12_korb", "warten")]), Vec::<String>::new(), "found once");
+    assert_eq!(replay_h12(&s, &[("h10_fest", "A"), ("h12_teller", "rand")]), ["G12"]);
+    assert_eq!(replay_h12(&s, &[("h10_fest", "C"), ("h12_scheibe", "beschlag")]), ["G13"]);
+    // Saved state: only the three finds and G11's basket were added.
+    let added: Vec<String> = snapshot(&s).into_iter().filter(|r| !before.contains(r)).map(|(_, k, _)| k).collect();
+    assert_eq!(added.len(), 5, "{added:?}");
+    for k in ["found:G11", "found:G12", "found:G13", "claim:reward:g11_korb", "item:g11_korb"] {
+        assert!(added.contains(&k.to_string()), "{k} in {added:?}");
+    }
+    assert!(before.iter().all(|r| snapshot(&s).contains(r)), "nothing saved was changed or removed");
+    let fresh = Story::new(&s, "main");
+    assert_eq!(fresh.get("h10_fest").as_deref(), Some("A"));
+    assert!(fresh.done("H12") && fresh.get("item:fruehstueckstisch").is_some() && fresh.get("item:lieferkorb").is_none());
+    assert_eq!(pets_rows(&s), pets, "no growth from replays");
+}
+
+// ---------- skipped intro ----------
+
+#[test]
+fn skipped_intro_opens_the_episodes_with_one_towel() {
+    let s = store("skip");
+    let st = Story::new(&s, "main");
+    assert!(!st.available(b().scene("T06.1").unwrap()));
+    assert!(st.choose("h01_geste", "nase"));
+    assert!(st.skip_intro());
+    assert!(st.skip_intro(), "a second skip is harmless");
+    assert!(st.done("H01") && st.done("H02") && st.get("intro_skipped").is_some());
+    assert_eq!(st.get("h01_geste").as_deref(), Some("nase"), "an earlier gesture is kept");
+    assert!(st.available(b().scene("T06.1").unwrap()) && st.available(b().scene("H03").unwrap()));
+    assert_eq!(st.get("item:handtuch").as_deref(), Some("furniture"));
+    assert_eq!(rows(&s, "item:handtuch"), 1);
+    assert!(!st.reward("handtuch", "furniture"), "the towel exists once");
+    let other = store("skip2");
+    let st = Story::new(&other, "main");
+    assert!(st.skip_intro());
+    assert_eq!(st.get("h01_geste").as_deref(), Some("platz"), "default gesture");
+}
+
+// ---------- content contracts ----------
+
+const ROLES: [&str; 19] = [
+    "kylie", "luna", "hachi", "balu", "drago", "byte", "spooky", "lotti", "pip", "mimi", "kitsune", "pao", "hamsti", "roki", "kero", "flocke", "kakao", "milla", "zimt",
+];
+
+#[test]
+fn prompts_never_carry_spoilers() {
+    for w in ROLES {
+        assert!(b().role(w).is_some(), "role card {w} missing");
+    }
+    let later = ["Druckerpresse", "Schließfach", "DUBISTHIERZUHAUSE", "ZWEIMAL", "Porto", "Fäustling", "Bitte zustellen, wenn Luna", "Lösung"];
+    let mut built = 0;
+    for id in ["H01", "H02", "H03", "H04", "H05", "T01.1"] {
+        for st in &b().scene(id).unwrap().steps {
+            let StepKind::Say { who, text, .. } = &st.kind else { continue };
+            let role = if b().role(who).is_some() { who.as_str() } else { "kylie" };
+            for en in [false, true] {
+                let p = prompt(role, "erwachsen", text.get(en), "", en);
+                assert!(p.contains(text.get(en)) && p.contains(b().role(role).unwrap().voice.get(en)), "{id}: prompt built from the real scene");
+                for bad in later {
+                    assert!(!p.contains(bad), "{id} ({role}): prompt leaks {bad}");
+                }
+                built += 1;
+            }
+        }
+    }
+    assert!(built > 40, "only {built} prompts checked");
+}
+
+#[test]
+fn completeness_every_canon_piece_exists() {
+    let mut want: Vec<String> = (1..=13).map(|i| format!("H{i:02}")).collect();
+    want.extend((1..=17).flat_map(|t| (1..=3).map(move |k| format!("T{t:02}.{k}"))));
+    want.extend((1..=7).map(|i| format!("S{i}")));
+    want.extend((1..=12).map(|i| format!("D{i:02}")));
+    want.extend((0..=5).map(|i| format!("SF18.{i}")));
+    assert_eq!(want.iter().filter(|w| w.starts_with('T')).count(), 51);
+    let missing: Vec<&String> = want.iter().filter(|id| b().scene(id).is_none()).collect();
+    assert!(missing.is_empty(), "scenes missing: {missing:?}");
+    for s in &b().scenes {
+        assert!(!s.title.de.is_empty() && !s.title.en.is_empty(), "{}: title de/en", s.id);
+    }
+    for i in 1..=20 {
+        assert!(b().secrets.iter().any(|s| s.id == format!("G{i:02}")), "G{i:02} missing");
+    }
+    for i in 1..=17 {
+        let l = b().letters.iter().find(|l| l.id == format!("B{i:02}")).unwrap_or_else(|| panic!("B{i:02} missing"));
+        assert_eq!(l.after, format!("T{i:02}"));
+        assert!(!l.body.de.is_empty() && !l.body.en.is_empty(), "{}: body de/en", l.id);
+    }
+    let mut puzzles: Vec<String> = ["P01", "P02", "P03", "H10A", "H10B", "H10C", "H13CODE", "M01", "M02", "M03", "SF18LOCK"].map(String::from).to_vec();
+    puzzles.extend((1..=17).map(|i| format!("T{i:02}")));
+    for id in &puzzles {
+        assert!(b().puzzle(id).is_some(), "puzzle {id} missing");
+    }
+    for id in ["M01", "M02", "M03", "SF18LOCK"] {
+        assert!(b().thread("sf18").any(|s| s.steps.iter().any(|x| matches!(&x.kind, StepKind::Puzzle { id: p } if p == id))), "{id} not played in SF18");
+    }
+    // Three finales: each has its puzzle in H10, its own reward and its own secret in H12.
+    let h12 = b().scene("H12").unwrap();
+    for f in ["A", "B", "C"] {
+        let w = format!("h10_fest={f}");
+        assert!(has_step("H10", |k| matches!(k, StepKind::Puzzle { id } if *id == format!("H10{f}"))), "H10{f}");
+        let mine = |pred: &dyn Fn(&StepKind) -> bool| h12.steps.iter().any(|x| x.when.as_deref().is_some_and(|c| c.contains(&w)) && pred(&x.kind));
+        assert!(mine(&|k| matches!(k, StepKind::Reward { .. })), "finale {f}: reward");
+        assert!(mine(&|k| matches!(k, StepKind::Action { secret: Some(_), .. })), "finale {f}: secret");
+    }
+    // H13 and locker 18 in either order: neither unlock needs the other (or any G find).
+    let unlock = |id: &str| b().scene(id).and_then(|s| s.unlock.clone()).unwrap_or_default();
+    for (id, other) in [("H13", "SF18"), ("SF18.0", "H13")] {
+        let u = unlock(id);
+        assert!(u.contains("done:H12") && !u.contains(other) && !u.contains("found:"), "{id} unlock: {u}");
+    }
+}
+
+/// Keys the UI puts into `Story::env` (see story_ui.rs) and engine-computed atoms.
+const ENV_KEYS: &[&str] =
+    &["edition", "lang", "night", "companion", "kylie_adult", "stage", "replay", "reduced_motion", "affordable_alt", "fed", "has_photo", "intro_skipped"];
+const ENGINE_ATOMS: &[&str] = &["done:", "solved:", "found:", "stamp:", "item:", "season:", "stamps_", "letters", "adopted:"];
+const EVENTS: &[&str] = &[
+    "shop_first_open", "cant_afford", "first_shift_paid", "boutique_product", "depot_open", "return_after_absence", "visit_invite", "toy_stuck",
+    "snowstorm_outdoors", "goal_done", "adult_meets_baby", "evening_after_h12", "cushion_moved", "furniture_placed",
+];
+
+#[test]
+fn every_condition_key_and_event_has_a_source() {
+    fn walk<'s>(steps: &'s [Step], conds: &mut Vec<&'s str>, set: &mut Vec<&'s str>, events: &mut Vec<&'s str>) {
+        for st in steps {
+            conds.extend(st.when.as_deref());
+            match &st.kind {
+                StepKind::Choice { key, opts, .. } => {
+                    set.push(key);
+                    for o in opts {
+                        walk(&o.reply, conds, set, events);
+                    }
+                }
+                StepKind::Set { key, .. } | StepKind::Inc { key } => set.push(key),
+                StepKind::Action { event: Some(e), .. } => events.push(e),
+                _ => {}
+            }
+        }
+    }
+    let (mut conds, mut set, mut events) = (Vec::new(), Vec::new(), Vec::new());
+    for s in &b().scenes {
+        conds.extend(s.unlock.as_deref());
+        events.extend(s.trigger.as_deref());
+        walk(&s.steps, &mut conds, &mut set, &mut events);
+    }
+    for sec in &b().secrets {
+        conds.extend(sec.when.as_deref());
+        walk(&sec.reveal, &mut conds, &mut set, &mut events);
+    }
+    let mut orphans = Vec::new();
+    for c in conds {
+        for atom in c.split('&') {
+            let key = atom.trim().trim_start_matches('!').split(['=', '>']).next().unwrap().trim();
+            let ok = set.contains(&key) || ENV_KEYS.contains(&key) || ENGINE_ATOMS.iter().any(|a| key.starts_with(a));
+            if !ok && !orphans.contains(&key) {
+                orphans.push(key);
+            }
+        }
+    }
+    assert!(orphans.is_empty(), "condition keys nobody sets: {orphans:?}");
+    let unknown: Vec<&&str> = events.iter().filter(|e| !EVENTS.contains(e)).collect();
+    assert!(unknown.is_empty(), "undocumented events: {unknown:?}");
 }
