@@ -25,7 +25,8 @@ pub fn ui(
     cfg: &Config,
     seasons_only: bool,
     actions: &mut Vec<DialogAction>,
-    _store: &crate::memory_store::MemoryStore,
+    store: &crate::memory_store::MemoryStore,
+    story: Option<&mut crate::dialogs::story_ui::StoryUi>,
 ) {
     ui.heading(
         RichText::new(bi("❄ Saison-Welt Zentrale", "❄ Season World Hub"))
@@ -76,6 +77,10 @@ pub fn ui(
     egui::ScrollArea::vertical()
         .id_salt("season_hub_scroll")
         .show(ui, |ui| {
+            // The seasons-only edition gets the seven season stories here (no pets, no economy).
+            if let Some(story) = story.filter(|_| seasons_only) {
+                story.show_seasons(ui, cfg, store);
+            }
             if !seasons_only {
                 let mut mode = cfg.get_str("season_world.mode", "cat_and_world");
                 section_card(ui, |ui| {

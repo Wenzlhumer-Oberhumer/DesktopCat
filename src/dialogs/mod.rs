@@ -701,6 +701,7 @@ struct DialogHostApp {
     tree_state: character_tree::CharacterTreeState,
     chat_state: chat::ChatState,
     life: life::LifeUi,
+    story: story_ui::StoryUi,
     hwnd: isize,
     theme_gen: u32,
     zoom: f32,
@@ -739,6 +740,7 @@ impl DialogHostApp {
             tree_state,
             chat_state: chat::ChatState::new(),
             life: life::LifeUi::new(),
+            story: story_ui::StoryUi::new(),
             hwnd: 0,
             theme_gen: u32::MAX,
             zoom: 0.0,
@@ -780,6 +782,9 @@ impl DialogHostApp {
         self.settings_state = settings::SettingsState::from_cfg(&self.cfg);
         self.onboarding_state = onboarding::OnboardingState::from_cfg(&self.cfg);
         self.tree_state = character_tree::CharacterTreeState::from_cfg(&self.cfg);
+        // Opening the dialog counts as opening the post (waiting letters arrive).
+        self.story.reopened();
+        self.life.reopened();
     }
 }
 
@@ -948,7 +953,7 @@ impl eframe::App for DialogHostApp {
                         friendship::ui(ui, &self.cfg, &self.store);
                     }
                     DialogPage::SeasonHub => {
-                        season_hub::ui(ui, &self.cfg, self.seasons_only, &mut actions, &self.store);
+                        season_hub::ui(ui, &self.cfg, self.seasons_only, &mut actions, &self.store, Some(&mut self.story));
                     }
                     DialogPage::Snooze => {
                         snooze::ui(ui, &mut actions, &mut close_now);

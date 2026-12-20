@@ -16,7 +16,7 @@ mod life_house;
 #[path = "life_goals.rs"]
 mod life_goals;
 
-const TABS: [(&str, &str); 9] = [
+const TABS: [(&str, &str); 10] = [
     ("🐾 Tiere", "🐾 Pets"),
     ("🛒 Laden", "🛒 Shop"),
     ("🏦 Bank", "🏦 Bank"),
@@ -26,9 +26,11 @@ const TABS: [(&str, &str); 9] = [
     ("📖 Tagebuch", "📖 Journal"),
     ("🏠 Zuhause", "🏠 Home"),
     ("⚙ Optionen", "⚙ Options"),
+    ("✉ Post", "✉ Post"),
 ];
 const MAX_PETS: usize = 6;
 const SHOP_TAB: usize = 1;
+const POST_TAB: usize = 9;
 
 /// Desktop mode hides work (3) and market (4) via cfg flags (see `game::goals::set_mode`).
 fn tab_hidden(cfg: &Config, i: usize) -> bool {
@@ -92,6 +94,8 @@ pub struct LifeUi {
     charts: HashMap<&'static str, Vec<f64>>,
     chart_day: String,
     goals: life_goals::GoalsUi,
+    story: super::story_ui::StoryUi,
+    news: (bool, Option<Instant>),
 }
 
 impl LifeUi {
@@ -123,7 +127,14 @@ impl LifeUi {
             charts: HashMap::new(),
             chart_day: String::new(),
             goals: Default::default(),
+            story: Default::default(),
+            news: (false, None),
         }
+    }
+
+    /// The dialog window was opened again.
+    pub fn reopened(&mut self) {
+        self.story.reopened();
     }
 
     fn refresh(&mut self, ctx: &egui::Context, cfg: &Config, store: &MemoryStore) {
@@ -206,6 +217,10 @@ impl LifeUi {
 
         ui.heading(RichText::new(bi("Kylies Welt", "Kylie’s world")).color(COL_ACCENT_TEXT()));
         ui.add_space(4.0);
+        // Quiet "new post" dot on the tab (checked twice a second).
+        if self.news.1.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
+            self.news = (crate::story::Story::new(store, crate::story::profile(cfg)).has_news(), Some(Instant::now()));
+        }
         let mut rects = Vec::new();
         ui.horizontal_wrapped(|ui| {
             for (i, (de, en)) in TABS.iter().enumerate() {
@@ -215,7 +230,11 @@ impl LifeUi {
                 }
                 let sel = i == self.tab;
                 let (fill, fg) = if sel { (COL_ACCENT(), Color32::from_rgb(24, 24, 30)) } else { (COL_PANEL(), COL_TEXT()) };
-                let r = ui.add(egui::Button::new(RichText::new(bi(de, en)).color(fg).strong()).fill(fill).corner_radius(CornerRadius::same(255)));
+                let mut text = bi(de, en).to_string();
+                if i == POST_TAB && self.news.0 && !sel {
+                    text.push_str(bi(" • neu", " • new"));
+                }
+                let r = ui.add(egui::Button::new(RichText::new(text).color(fg).strong()).fill(fill).corner_radius(CornerRadius::same(255)));
                 if r.clicked() {
                     self.tab = i;
                 }
@@ -258,7 +277,8 @@ impl LifeUi {
             }
             6 => self.tab_journal(ui),
             7 => self.tab_house(ui, cfg, store),
-            _ => self.tab_options(ui, cfg, store, tx),
+            8 => self.tab_options(ui, cfg, store, tx),
+            _ => self.story.show_post(ui, cfg, store),
         });
 
         self.confirm_modal(&ctx, cfg, store);

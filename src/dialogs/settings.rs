@@ -170,7 +170,7 @@ pub fn ui(
             SettingsTab::General => general_tab(ui, cfg, st, actions, store),
             SettingsTab::AiBrain => ai_tab(ui, ctx, cfg, st),
             SettingsTab::SeasonWorld => {
-                crate::dialogs::season_hub::ui(ui, cfg, seasons_only, actions, store);
+                crate::dialogs::season_hub::ui(ui, cfg, seasons_only, actions, store, None);
             }
         });
 

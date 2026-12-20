@@ -1,2 +1,1732 @@
 //! Post tab, scene player, puzzles and album for "Kylie und die Post für später".
-//! (Being built; see src/story for the engine.)
+//!
+//! Rules (docs/story-7.0.0/11-umsetzungsauftrag.md): only confirmed player clicks move the story
+//! (`Story::begin`/`confirm`); replays walk the steps locally and never write anything except a
+//! secret found by pressing its button; no timers, no penalties, no animation (reduced motion is
+//! the default here), every action is a focusable button and nothing is told by colour alone.
+
+use super::*;
+use crate::game::{self, Pet, Speed, Stage};
+use crate::sprites::CHARACTERS;
+use crate::story::puzzles::{self, Answer};
+use crate::story::{self, Opt, Puzzle, Scene, Step, StepKind, Story, Text};
+use serde_json::Value;
+use std::collections::HashMap;
+
+const SECTIONS: [(&str, &str); 5] = [
+    ("📬 Briefkasten", "📬 Mailbox"),
+    ("📖 Hauptgeschichte", "📖 Main story"),
+    ("🏤 Poststation", "🏤 Post station"),
+    ("🍂 Jahreszeiten", "🍂 Seasons"),
+    ("📒 Album", "📒 Album"),
+];
+const SEASONS: [&str; 7] = ["Winter", "Spring", "Summer", "Autumn", "Halloween", "NewYear", "StarryNight"];
+const SEASON_NAMES: [(&str, &str); 7] = [
+    ("❄ Winter", "❄ Winter"),
+    ("🌸 Frühling", "🌸 Spring"),
+    ("☀ Sommer", "☀ Summer"),
+    ("🍂 Herbst", "🍂 Autumn"),
+    ("🎃 Halloween", "🎃 Halloween"),
+    ("🎆 Silvester", "🎆 New Year"),
+    ("🌌 Sternennacht", "🌌 Starry Night"),
+];
+
+/// Labels that live in Rust (the manuscripts' UI words); used when content leaves a label empty.
+fn ui_word(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "h01_rutschen" => bi("Rutschen", "Slide"),
+        "h12_eroeffnen" => bi("Frühstück eröffnen", "Open breakfast"),
+        "post" => bi("Heute lieber per Post", "Rather by post today"),
+        "spaeter" => bi("Später", "Later"),
+        i if i.contains("wackel") => bi("Hilf dem Ei beim Wackeln", "Help the egg wobble"),
+        _ => return None,
+    })
+}
+
+fn label<'a>(t: &'a Text, id: &'a str) -> &'a str {
+    let s = t.get(is_en());
+    if !s.trim().is_empty() {
+        s
+    } else {
+        ui_word(id).unwrap_or(id)
+    }
+}
+
+fn opt_label(o: &Opt) -> &str {
+    label(&o.label, &o.v)
+}
+
+/// A puzzle data entry is either a `Text` object or a plain string.
+fn texts(v: &Value) -> Vec<String> {
+    let en = is_en();
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|x| match x {
+                    Value::String(s) => s.clone(),
+                    _ => serde_json::from_value::<Text>(x.clone()).map(|t| t.get(en).to_string()).unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn one_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        _ => serde_json::from_value::<Text>(v.clone()).map(|t| t.get(is_en()).to_string()).unwrap_or_default(),
+    }
+}
+
+fn choice_opts(scene: &str, key: &str) -> Vec<Opt> {
+    story::book()
+        .scene(scene)
+        .into_iter()
+        .flat_map(|s| s.steps.iter())
+        .find_map(|st| match &st.kind {
+            StepKind::Choice { key: k, opts, .. } if k == key => Some(opts.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// Label of a reward id anywhere in the book (album captions).
+fn reward_label(id: &str) -> String {
+    let b = story::book();
+    b.scenes
+        .iter()
+        .flat_map(|s| s.steps.iter())
+        .chain(b.secrets.iter().flat_map(|s| s.reveal.iter()))
+        .find_map(|st| match &st.kind {
+            StepKind::Reward { id: i, label: l, .. } if i == id => Some(label(l, id).to_string()),
+            _ => None,
+        })
+        .unwrap_or_else(|| id.to_string())
+}
+
+fn species_of(who: &str) -> Option<&'static str> {
+    if who == "kylie" {
+        // Kylie is always the original 6.8.0 calico, whatever the main pet is.
+        return Some("cat_mochi");
+    }
+    CHARACTERS.iter().find(|c| c.name.eq_ignore_ascii_case(who)).map(|c| c.id)
+}
+
+/// Short sound a baby or an egg makes instead of a long line.
+fn baby_sound(species: &str, stage: Stage) -> &'static str {
+    match (stage, species.split('_').next().unwrap_or("")) {
+        (Stage::Egg, _) => bi("*wackel, wackel*", "*wobble, wobble*"),
+        (_, "cat") => "Mrrp!",
+        (_, "dog") => bi("Wuff!", "Woof!"),
+        _ => bi("Piep!", "Peep!"),
+    }
+}
+
+/// One scene being shown. `replay`: read-only walk (album), `env`: temporary overrides
+/// (another final picture), `may_choose`: the one key a replay may still save (H01 gesture
+/// after a skipped intro).
+#[derive(Clone)]
+struct Play {
+    scene: Scene,
+    idx: usize,
+    replay: bool,
+    finished: bool,
+    env: Vec<(String, String)>,
+    reply: Vec<Step>,
+    may_choose: Option<String>,
+}
+
+/// Puzzle widget state; reset whenever another puzzle opens.
+#[derive(Default)]
+struct Pz {
+    id: String,
+    hard: bool,
+    together: usize,
+    msg: Option<String>,
+    practice: bool,
+    order: Vec<usize>,
+    fields: Vec<String>,
+    text: String,
+    bits: Vec<bool>,
+    presses: Vec<usize>,
+    path: Vec<String>,
+    pans: Vec<i8>,
+    weighed: Vec<String>,
+    picked: Option<usize>,
+    digit: String,
+    knocks: usize,
+    peek: bool,
+}
+
+struct AiJob {
+    key: (String, usize),
+    rx: Receiver<Option<String>>,
+}
+
+pub struct StoryUi {
+    section: usize,
+    play: Option<Play>,
+    pz: Pz,
+    last_pass: Option<u64>,
+    season_seen: String,
+    fresh: Vec<String>,
+    pets: Vec<Pet>,
+    pets_at: Option<Instant>,
+    portraits: HashMap<String, TextureHandle>,
+    revealed: Option<String>,
+    focus_step: Option<(String, usize)>,
+    ai: Option<AiJob>,
+    ai_lines: HashMap<(String, usize), String>,
+    ai_up: (Option<Instant>, bool),
+    door: bool,
+}
+
+impl Default for StoryUi {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl StoryUi {
+    pub fn new() -> Self {
+        Self {
+            section: 0,
+            play: None,
+            pz: Pz::default(),
+            last_pass: None,
+            season_seen: String::new(),
+            fresh: Vec::new(),
+            pets: Vec::new(),
+            pets_at: None,
+            portraits: HashMap::new(),
+            revealed: None,
+            focus_step: None,
+            ai: None,
+            ai_lines: HashMap::new(),
+            ai_up: (None, false),
+            door: false,
+        }
+    }
+
+    // ---------- state ----------
+
+    fn main_pet(&self) -> Option<&Pet> {
+        self.pets.iter().find(|p| p.id == 1)
+    }
+
+    /// The pet standing in for Kylie when another main pet is active.
+    fn companion(&self) -> Option<&Pet> {
+        self.main_pet().filter(|p| p.species != "cat_mochi")
+    }
+
+    fn stage_of(&self, species: &str, cfg: &Config) -> Stage {
+        let speed = Speed::from_cfg(cfg);
+        self.pets.iter().find(|p| p.species == species).map_or(Stage::Adult, |p| p.stage(speed).0)
+    }
+
+    /// Story with every env key the content conditions read.
+    fn story<'s>(&mut self, cfg: &Config, store: &'s MemoryStore, seasons_only: bool) -> Story<'s> {
+        if !seasons_only && self.pets_at.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+            self.pets = game::pets(store);
+            self.pets_at = Some(Instant::now());
+        }
+        let mut st = Story::for_cfg(store, cfg, seasons_only);
+        for p in &self.pets {
+            st.env.insert(format!("adopted:{}", p.species), "1".into());
+            if let Some(c) = CHARACTERS.iter().find(|c| c.id == p.species) {
+                st.env.insert(format!("adopted:{}", c.name.to_lowercase()), "1".into());
+            }
+        }
+        if let Some(m) = self.main_pet() {
+            st.env.insert("companion".into(), m.species.clone());
+        }
+        if !seasons_only && self.stage_of("cat_mochi", cfg).is_adult() {
+            st.env.insert("kylie_adult".into(), "1".into());
+        }
+        if let Some(p) = &self.play {
+            st.env.extend(p.env.iter().cloned());
+        }
+        st
+    }
+
+    /// The dialog window was (re)opened: the next frame counts as opening the post.
+    pub fn reopened(&mut self) {
+        self.last_pass = None;
+    }
+
+    /// Notes the season we are in (picking one in the Season hub counts) and, on the first frame
+    /// after the tab or the window (re)appears, opens the post: waiting letters arrive.
+    fn on_open(&mut self, ctx: &egui::Context, st: &Story, cfg: &Config) {
+        let theme = crate::season_world::SeasonTheme::from_str(&cfg.get_str("season_world.theme", "auto")).resolve_now();
+        let season = format!("season:{theme:?}");
+        if season != self.season_seen {
+            st.set(&season, "1");
+            self.season_seen = season;
+        }
+        let pass = ctx.cumulative_pass_nr();
+        let opened = self.last_pass.is_none_or(|n| pass > n + 1);
+        self.last_pass = Some(pass);
+        if opened && st.env.get("edition").map(String::as_str) != Some("seasons") {
+            self.fresh.extend(st.open_post());
+        }
+    }
+
+    // ---------- small widgets ----------
+
+    fn portrait(&mut self, ctx: &egui::Context, species: &str) -> egui::TextureId {
+        self.portraits
+            .entry(species.to_string())
+            .or_insert_with(|| {
+                let img = pixmap_to_color_image(&crate::sprites::render_preview(120, species, "", 0.0));
+                ctx.load_texture(format!("story_{species}"), img, egui::TextureOptions::LINEAR)
+            })
+            .id()
+    }
+
+    fn emblem(ui: &mut egui::Ui, name: &str, size: f32) {
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
+        let p = ui.painter();
+        p.circle_filled(r.center(), size * 0.5, COL_ACCENT().gamma_multiply(0.35));
+        p.circle_stroke(r.center(), size * 0.5, Stroke::new(1.5, COL_ACCENT()));
+        let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+        p.text(r.center(), egui::Align2::CENTER_CENTER, initial, egui::FontId::proportional(size * 0.45), COL_TEXT());
+    }
+
+    fn paper(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+        egui::Frame::new()
+            .fill(Color32::from_rgb(250, 244, 228))
+            .stroke(Stroke::new(1.0, Color32::from_rgb(196, 176, 140)))
+            .corner_radius(CornerRadius::same(4))
+            .inner_margin(Margin::same(14))
+            .show(ui, |ui| {
+                ui.visuals_mut().override_text_color = Some(Color32::from_rgb(52, 40, 30));
+                add(ui)
+            });
+        ui.add_space(6.0);
+    }
+
+    fn heading(ui: &mut egui::Ui, text: &str) {
+        ui.label(RichText::new(text).strong().size(16.0).color(COL_ACCENT_TEXT()));
+    }
+
+    /// "Weiter": focused once per step so Enter/Space continue, without a global key hook that
+    /// would fire while typing in a puzzle field.
+    fn next_button(&mut self, ui: &mut egui::Ui, key: (String, usize)) -> bool {
+        let r = accent_button(ui, bi("Weiter ⏎", "Continue ⏎"));
+        if self.focus_step.as_ref() != Some(&key) {
+            self.focus_step = Some(key);
+            r.request_focus();
+        }
+        r.clicked()
+    }
+
+    // ---------- lines ----------
+
+    /// A spoken/written line without any button (also used for option replies and secrets).
+    fn line(&mut self, ui: &mut egui::Ui, cfg: &Config, step: &Step, ai: Option<&str>) {
+        let en = is_en();
+        match &step.kind {
+            StepKind::Dir { text } => {
+                ui.label(RichText::new(text.get(en)).italics().color(COL_MUTED()));
+                ui.add_space(4.0);
+            }
+            StepKind::Note { text } => Self::paper(ui, |ui| {
+                ui.label(RichText::new(text.get(en)).size(15.5));
+            }),
+            StepKind::Say { who, name, text } => {
+                let comp = self.companion().map(|p| (p.name.clone(), p.species.clone()));
+                let main_name = self.main_pet().map_or_else(|| "Kylie".to_string(), |p| p.name.clone());
+                let (shown, species) = match (who.as_str(), &comp) {
+                    ("kylie", Some((n, s))) if step.companion => (n.clone(), Some(s.clone())),
+                    ("companion", _) => (main_name.clone(), Some(self.main_pet().map_or("cat_mochi".into(), |p| p.species.clone()))),
+                    _ => (story::speaker_name(who, name.as_ref(), &main_name, en), species_of(who).map(String::from)),
+                };
+                let mut body = ai.map(String::from).unwrap_or_else(|| text.get(en).to_string());
+                let mut caption = None;
+                if let Some(sp) = &species {
+                    let stage = self.stage_of(sp, cfg);
+                    // Babies and eggs: a sound in the bubble, the words as a caption (F3).
+                    if stage <= Stage::Baby && body.chars().count() > 40 {
+                        caption = Some(std::mem::replace(&mut body, baby_sound(sp, stage).to_string()));
+                    }
+                }
+                ui.horizontal(|ui| {
+                    match &species {
+                        Some(sp) => {
+                            let id = self.portrait(ui.ctx(), sp);
+                            ui.image((id, Vec2::splat(52.0)));
+                        }
+                        None => Self::emblem(ui, &shown, 52.0),
+                    }
+                    egui::Frame::new()
+                        .fill(COL_BG())
+                        .stroke(Stroke::new(1.0, COL_BORDER()))
+                        .corner_radius(CornerRadius::same(14))
+                        .inner_margin(Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.set_max_width(460.0);
+                            ui.label(RichText::new(&shown).strong().color(COL_ACCENT_TEXT()));
+                            ui.label(RichText::new(&body).size(15.5).color(COL_TEXT()));
+                            if ai.is_some() {
+                                ui.label(RichText::new(bi("(Variante der lokalen KI)", "(local AI variant)")).size(11.5).color(COL_MUTED()));
+                            }
+                        });
+                });
+                if let Some(c) = caption {
+                    ui.label(RichText::new(format!("{}: {c}", bi("Erzähler", "Narrator"))).italics().color(COL_MUTED()));
+                }
+                ui.add_space(4.0);
+            }
+            StepKind::Reward { id, kind, label: l, mark } => {
+                Self::paper(ui, |ui| {
+                    let icon = match kind.as_str() {
+                        "stamp" => "📮",
+                        "album" => "📷",
+                        "furniture" => "🪑",
+                        _ => "🎁",
+                    };
+                    ui.label(RichText::new(format!("{icon} {}", label(l, id))).strong().size(17.0));
+                    if let Some(m) = mark {
+                        ui.label(format!("{} „{m}“", bi("Aufdruck:", "Printed letter:")));
+                    }
+                });
+            }
+            _ => {}
+        }
+    }
+
+    // ---------- player ----------
+
+    fn start(&mut self, st: &Story, s: &Scene, replay: bool, env: Vec<(String, String)>, may_choose: Option<String>) {
+        let mut p = Play { scene: s.clone(), idx: 0, replay, finished: false, env, reply: Vec::new(), may_choose };
+        if replay {
+            let mut st2 = Story::new(st.store, st.profile.clone());
+            st2.env = st.env.clone();
+            st2.env.extend(p.env.iter().cloned());
+            match next_visible(&st2, s, 0) {
+                Some(i) => p.idx = i,
+                None => p.finished = true,
+            }
+        } else {
+            if s.thread == "days" && st.done(&s.id) {
+                // Day scenes come back on later days.
+                st.del(&format!("scene:{}", s.id));
+            }
+            match st.begin(s) {
+                Some(i) => p.idx = i,
+                None => {
+                    p.finished = true;
+                    if s.thread == "days" {
+                        st.dismiss_day(&s.id);
+                    }
+                }
+            }
+        }
+        self.focus_step = None;
+        self.play = Some(p);
+    }
+
+    fn finished(&mut self, st: &Story, s: &Scene, replay: bool) {
+        if !replay && s.thread == "days" {
+            st.dismiss_day(&s.id);
+        }
+        if self.play.as_ref().is_some_and(|p| p.may_choose.is_some()) {
+            st.set("h01_viewed", "1");
+        }
+    }
+
+    /// The only way the story moves: a confirmed click on step `i`.
+    fn advance(&mut self, st: &Story, s: &Scene, i: usize) {
+        let Some(p) = self.play.as_mut() else { return };
+        let next = if p.replay { next_visible(st, s, i + 1) } else { st.confirm(s, i) };
+        match next {
+            Some(n) => p.idx = n,
+            None => {
+                p.finished = true;
+                let replay = p.replay;
+                self.finished(st, s, replay);
+            }
+        }
+    }
+
+    fn player(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
+        let Some(play) = self.play.clone() else { return };
+        let s = &play.scene;
+        let en = is_en();
+        let mut close = false;
+        ui.horizontal(|ui| {
+            ui.heading(RichText::new(s.title.get(en)).color(COL_ACCENT_TEXT()));
+            if ui.button(bi("✖ Schließen", "✖ Close")).on_hover_text(bi("Die Szene wartet an dieser Stelle.", "The scene waits right here.")).clicked() {
+                close = true;
+            }
+        });
+        if play.replay {
+            ui.label(RichText::new(bi("Noch einmal ansehen – ohne Belohnungen, deine Entscheidungen bleiben.", "Watching again – no rewards, your choices stay."))
+                .size(12.5)
+                .color(COL_MUTED()));
+        }
+        ui.add_space(6.0);
+        if close {
+            self.play = None;
+            return;
+        }
+        // Lines of the option just picked come first.
+        if !play.reply.is_empty() {
+            for r in play.reply.iter() {
+                self.line(ui, cfg, r, None);
+            }
+            if self.next_button(ui, (format!("{}:reply", s.id), play.idx)) {
+                if let Some(p) = self.play.as_mut() {
+                    p.reply.clear();
+                }
+            }
+            return;
+        }
+        if play.finished || play.idx >= s.steps.len() {
+            self.end_card(ui, st, &play);
+            return;
+        }
+        let i = play.idx;
+        if !play.replay && !st.visible_step(s, i) {
+            // The saved step no longer applies (a condition changed): it has no effect, move on.
+            self.advance(st, s, i);
+            ui.ctx().request_repaint();
+            return;
+        }
+        let step = &s.steps[i];
+        let key = (s.id.clone(), i);
+        match &step.kind {
+            StepKind::Say { who, text, .. } => {
+                self.poll_ai();
+                let ai = self.ai_lines.get(&key).cloned();
+                self.line(ui, cfg, step, ai.as_deref());
+                ui.horizontal(|ui| {
+                    if self.next_button(ui, key.clone()) {
+                        self.advance(st, s, i);
+                    }
+                    // The seasons-only edition has no AI.
+                    if st.env.get("edition").map(String::as_str) != Some("seasons") {
+                        self.ai_dice(ui, cfg, key.clone(), who, text.get(en));
+                    }
+                });
+            }
+            StepKind::Dir { .. } | StepKind::Note { .. } | StepKind::Reward { .. } => {
+                self.line(ui, cfg, step, None);
+                if matches!(step.kind, StepKind::Reward { .. }) && play.replay {
+                    ui.label(RichText::new(bi("Liegt schon in deinem Album.", "Already in your album.")).color(COL_MUTED()));
+                }
+                if self.next_button(ui, key) {
+                    self.advance(st, s, i);
+                }
+            }
+            StepKind::Choice { key: k, prompt, opts, later } => {
+                if let Some(pr) = prompt {
+                    ui.label(RichText::new(pr.get(en)).strong().color(COL_TEXT()));
+                }
+                let saved = st.get(k);
+                let mut picked = None;
+                ui.horizontal_wrapped(|ui| {
+                    for o in opts {
+                        let mark = if play.replay && saved.as_deref() == Some(o.v.as_str()) { "✔ " } else { "" };
+                        if ui.add(egui::Button::new(RichText::new(format!("{mark}{}", opt_label(o))).size(15.5)).min_size(Vec2::new(120.0, 36.0))).clicked() {
+                            picked = Some(o.clone());
+                        }
+                    }
+                    if *later && !play.replay && ui.button(bi("Später", "Later")).on_hover_text(bi("Die Einladung bleibt offen.", "The invitation stays open.")).clicked() {
+                        close = true;
+                    }
+                });
+                if close {
+                    self.play = None;
+                    return;
+                }
+                if let Some(o) = picked {
+                    if !play.replay || play.may_choose.as_deref() == Some(k.as_str()) {
+                        st.choose(k, &o.v);
+                    }
+                    let reply: Vec<Step> = o.reply.iter().filter(|r| r.when.as_deref().is_none_or(|c| st.cond(c))).cloned().collect();
+                    self.advance(st, s, i);
+                    if let Some(p) = self.play.as_mut() {
+                        p.reply = reply;
+                    }
+                }
+            }
+            StepKind::Action { id, label: l, event, done, secret } => {
+                // Already done in the game (e.g. the pillow was really moved): no second press needed.
+                if event.as_deref().is_some_and(|e| st.event_seen(e)) {
+                    if let Some(d) = done {
+                        ui.label(RichText::new(d.get(en)).italics().color(COL_MUTED()));
+                    }
+                    if self.next_button(ui, key) {
+                        self.advance(st, s, i);
+                    }
+                    return;
+                }
+                let r = ui.add(
+                    egui::Button::new(RichText::new(label(l, id)).size(20.0).strong().color(COL_ON_ACCENT()))
+                        .fill(COL_ACCENT())
+                        .min_size(Vec2::new(240.0, 52.0))
+                        .corner_radius(CornerRadius::same(14)),
+                );
+                ui.label(RichText::new(bi("Klicken oder mit Tab auswählen und Enter drücken.", "Click, or Tab to it and press Enter.")).size(11.5).color(COL_MUTED()));
+                // A secret is optional: it can always be passed by.
+                if secret.is_some() && ui.button(bi("Weiter, ohne nachzusehen", "Continue without looking")).clicked() {
+                    self.advance(st, s, i);
+                } else if r.clicked() {
+                    if let Some(sec) = secret {
+                        st.find_secret(sec);
+                        self.revealed = Some(sec.clone());
+                    }
+                    self.advance(st, s, i);
+                }
+            }
+            StepKind::Puzzle { id } => {
+                let solved = st.solved(id);
+                if solved && !(self.pz.practice && self.pz.id == *id) {
+                    ui.label(RichText::new(format!("✔ {}", bi("Gelöst!", "Solved!"))).strong().color(COL_OK()));
+                    ui.horizontal(|ui| {
+                        if self.next_button(ui, key) {
+                            self.advance(st, s, i);
+                        }
+                        if ui.button(bi("🧩 Zum Üben noch einmal", "🧩 Practise again")).clicked() {
+                            self.pz = Pz { id: id.clone(), practice: true, ..Default::default() };
+                        }
+                    });
+                } else if let Some(p) = story::book().puzzle(id) {
+                    if let Some(how) = self.puzzle(ui, st, p) {
+                        st.mark_solved(id, how);
+                        self.pz.practice = false;
+                    }
+                } else {
+                    ui.label(RichText::new(bi("Dieses Rätsel fehlt im Buch.", "This puzzle is missing from the book.")).color(COL_WARN()));
+                    if self.next_button(ui, key) {
+                        self.advance(st, s, i);
+                    }
+                }
+            }
+            StepKind::Set { .. } | StepKind::Inc { .. } => self.advance(st, s, i),
+        }
+        if let Some(sec) = self.revealed.clone() {
+            self.secret_reveal(ui, cfg, &sec);
+        }
+    }
+
+    fn end_card(&mut self, ui: &mut egui::Ui, st: &Story, play: &Play) {
+        section_card(ui, |ui| {
+            Self::heading(ui, bi("✉ Ende der Szene", "✉ End of the scene"));
+            let fest = play.env.iter().find(|(k, _)| k == "h10_fest").map(|(_, v)| v.clone());
+            if let Some(v) = &fest {
+                let saved = st.store_get("h10_fest");
+                if saved.as_deref() == Some(v.as_str()) {
+                    ui.label(RichText::new(bi("Das ist dein gespeichertes Schlussbild.", "This is your saved final picture.")).color(COL_MUTED()));
+                } else if ui.button(bi("💾 Als Schlussbild speichern", "💾 Save as final picture")).clicked() {
+                    st.choose("h10_fest", v);
+                }
+            }
+            if accent_button(ui, bi("Zurück zur Post", "Back to the post")).clicked() {
+                self.play = None;
+            }
+        });
+    }
+
+    fn secret_reveal(&mut self, ui: &mut egui::Ui, cfg: &Config, id: &str) {
+        let Some(sec) = story::book().secrets.iter().find(|s| s.id == id) else { return };
+        section_card(ui, |ui| {
+            Self::heading(ui, &format!("✨ {}", bi("Entdeckt!", "Discovered!")));
+            for st in &sec.reveal {
+                self.line(ui, cfg, st, None);
+            }
+            if ui.button(bi("Schließen", "Close")).clicked() {
+                self.revealed = None;
+            }
+        });
+    }
+
+    // ---------- local AI (optional, never decides anything) ----------
+
+    fn ai_running(&mut self, cfg: &Config) -> bool {
+        if self.ai_up.0.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+            use crate::local_llm::LocalStatus::*;
+            let up = cfg.get_bool("ai.enabled", true) && matches!(crate::local_llm::global_qwen_manager().status(cfg), RunningGpu | RunningCpu);
+            self.ai_up = (Some(Instant::now()), up);
+        }
+        self.ai_up.1
+    }
+
+    fn ai_dice(&mut self, ui: &mut egui::Ui, cfg: &Config, key: (String, usize), who: &str, text: &str) {
+        if self.ai_lines.contains_key(&key) || !self.ai_running(cfg) {
+            return;
+        }
+        let busy = self.ai.as_ref().is_some_and(|j| j.key == key);
+        let r = ui.add_enabled(!busy, egui::Button::new(if busy { "…" } else { "🎲" }));
+        if !r.on_hover_text(bi("Die lokale KI sagt es mit anderen Worten (der Text oben bleibt gültig).", "The local AI says it in other words (the line above stays valid)."))
+            .clicked()
+        {
+            return;
+        }
+        let age = species_of(who).map_or_else(|| bi("erwachsen", "adult").to_string(), |sp| self.stage_of(sp, cfg).label().to_string());
+        // Only the line on screen goes into the prompt – no later scenes, no solutions.
+        let prompt = story::prompt(who, &age, text, "", is_en());
+        let (tx, rx) = mpsc::channel();
+        let cfg = cfg.clone();
+        let ctx = ui.ctx().clone();
+        std::thread::spawn(move || {
+            let out = crate::llm::ask_prompt(&cfg, &prompt, 25.0, 90)
+                .ok()
+                .map(|s| crate::local_llm::strip_thinking_tags(&s).trim().trim_matches('"').to_string())
+                .filter(|s| !s.is_empty() && s.chars().count() <= 240);
+            let _ = tx.send(out);
+            ctx.request_repaint();
+        });
+        self.ai = Some(AiJob { key, rx });
+    }
+
+    fn poll_ai(&mut self) {
+        let Some(job) = &self.ai else { return };
+        match job.rx.try_recv() {
+            Ok(line) => {
+                if let Some(l) = line {
+                    self.ai_lines.insert(job.key.clone(), l);
+                }
+                self.ai = None;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => self.ai = None,
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
+    // ---------- puzzles ----------
+
+    /// Draws puzzle `p`; returns how it was solved (easy | hard | together) on the solving click.
+    fn puzzle(&mut self, ui: &mut egui::Ui, st: &Story, p: &Puzzle) -> Option<&'static str> {
+        let en = is_en();
+        if self.pz.id != p.id {
+            self.pz = Pz { id: p.id.clone(), hard: p.easy.is_none(), ..Default::default() };
+        }
+        let mut solved = None;
+        section_card(ui, |ui| {
+            Self::heading(ui, &format!("🧩 {}", bi("Rätsel", "Puzzle")));
+            if self.pz.practice {
+                ui.label(RichText::new(bi("Üben: zählt nichts, kostet nichts.", "Practice: counts nothing, costs nothing.")).color(COL_MUTED()));
+            }
+            if p.easy.is_some() {
+                ui.horizontal(|ui| {
+                    if tab_pill(ui, !self.pz.hard, bi("Leicht", "Easy")) {
+                        self.pz.hard = false;
+                        self.pz.msg = None;
+                    }
+                    if tab_pill(ui, self.pz.hard, bi("Knifflig", "Tricky")) {
+                        self.pz.hard = true;
+                        self.pz.msg = None;
+                    }
+                });
+                ui.add_space(4.0);
+            }
+            match (&p.easy, self.pz.hard) {
+                (Some(e), false) => {
+                    ui.label(RichText::new(e.q.get(en)).size(15.5).color(COL_TEXT()));
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, o) in e.opts.iter().enumerate() {
+                            if ui.button(o.get(en)).clicked() {
+                                if i == e.answer {
+                                    solved = Some("easy");
+                                } else {
+                                    self.pz.msg = Some(bi("Noch nicht – probier ruhig eine andere Antwort.", "Not quite – feel free to try another answer.").into());
+                                }
+                            }
+                        }
+                    });
+                }
+                _ => {
+                    ui.label(RichText::new(p.hard.q.get(en)).size(15.5).color(COL_TEXT()));
+                    ui.add_space(4.0);
+                    if let Some(a) = self.hard_widget(ui, st, p) {
+                        if puzzles::check(p, &a, en) {
+                            solved = Some("hard");
+                        } else if !matches!(a, Answer::Presses(_)) {
+                            // Lamps and windows are checked after every press: no nagging mid-way.
+                            self.pz.msg = Some(bi("Das passt noch nicht. Kein Problem – schau dir die Hinweise an oder versuch es anders.", "That doesn’t fit yet. No problem – look at the hints or try another way.").into());
+                        }
+                    }
+                }
+            }
+            if let Some(m) = &self.pz.msg {
+                ui.label(RichText::new(format!("💭 {m}")).color(COL_TEXT()));
+            }
+            ui.separator();
+            if self.help(ui, st, p) {
+                solved = Some("together");
+            }
+        });
+        if solved.is_some() && p.hard.kind == "balance" {
+            st.del(&format!("puzzle:{}:heavy", p.id));
+        }
+        if solved.is_some() {
+            self.pz.msg = None;
+        }
+        solved
+    }
+
+    /// Hints 1/2, then "Gemeinsam lösen" revealing the solution line by line.
+    fn help(&mut self, ui: &mut egui::Ui, st: &Story, p: &Puzzle) -> bool {
+        let en = is_en();
+        let hkey = format!("hint:{}", p.id);
+        let shown = (st.num(&hkey).max(0) as usize).min(p.hints.len());
+        for (i, h) in p.hints.iter().take(shown).enumerate() {
+            ui.label(RichText::new(format!("💡 {} {}: {}", bi("Hinweis", "Hint"), i + 1, h.get(en))).color(COL_TEXT()));
+        }
+        let lines: Vec<&str> = p.solution.get(en).lines().filter(|l| !l.trim().is_empty()).collect();
+        let mut done = false;
+        ui.horizontal_wrapped(|ui| {
+            if shown < p.hints.len() && ui.button(format!("💡 {} {}", bi("Hinweis", "Hint"), shown + 1)).clicked() {
+                st.set(&hkey, &(shown + 1).to_string());
+            }
+            if shown >= p.hints.len().min(2) && self.pz.together == 0 && ui.button(bi("🤝 Gemeinsam lösen", "🤝 Solve together")).clicked() {
+                self.pz.together = 1;
+            }
+        });
+        if self.pz.together > 0 {
+            for l in lines.iter().take(self.pz.together) {
+                ui.label(RichText::new(format!("➜ {l}")).color(COL_TEXT()));
+            }
+            if self.pz.together < lines.len() {
+                if ui.button(bi("Nächster Schritt", "Next step")).clicked() {
+                    self.pz.together += 1;
+                }
+            } else if accent_button(ui, bi("✔ Gemeinsam gelöst", "✔ Solved together")).clicked() {
+                done = true;
+            }
+        }
+        done
+    }
+
+    /// One widget per puzzle kind. Returns an answer when the player asks to check
+    /// (or, for lamps/windows, after every press – the reached state is what counts).
+    fn hard_widget(&mut self, ui: &mut egui::Ui, st: &Story, p: &Puzzle) -> Option<Answer> {
+        let d = &p.hard.data;
+        let pz = &mut self.pz;
+        let check = |ui: &mut egui::Ui| accent_button(ui, bi("Prüfen", "Check")).clicked();
+        match p.hard.kind.as_str() {
+            "order" | "free" | "seq" => {
+                let seq = p.hard.kind == "seq";
+                let items = texts(if seq { &d["symbols"] } else { &d["items"] });
+                let len = if seq { d["len"].as_u64().unwrap_or(items.len() as u64) as usize } else { items.len() };
+                ui.label(RichText::new(bi("Karten antippen, um sie der Reihe nach hinzulegen:", "Tap cards to lay them down in order:")).color(COL_MUTED()));
+                ui.horizontal_wrapped(|ui| {
+                    for (i, it) in items.iter().enumerate() {
+                        let free = seq || !pz.order.contains(&i);
+                        if ui.add_enabled(free && pz.order.len() < len, egui::Button::new(format!("🂠 {it}"))).clicked() {
+                            pz.order.push(i);
+                        }
+                    }
+                });
+                let mut swap = None;
+                let mut remove = None;
+                for (pos, &i) in pz.order.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{}. {}", pos + 1, items.get(i).map_or("?", String::as_str)));
+                        if ui.add_enabled(pos > 0, egui::Button::new("▲").small()).on_hover_text(bi("nach oben", "move up")).clicked() {
+                            swap = Some((pos, pos - 1));
+                        }
+                        if ui.add_enabled(pos + 1 < pz.order.len(), egui::Button::new("▼").small()).on_hover_text(bi("nach unten", "move down")).clicked() {
+                            swap = Some((pos, pos + 1));
+                        }
+                        if ui.small_button("✖").on_hover_text(bi("zurücklegen", "take back")).clicked() {
+                            remove = Some(pos);
+                        }
+                    });
+                }
+                if let Some((a, b)) = swap {
+                    pz.order.swap(a, b);
+                }
+                if let Some(r) = remove {
+                    pz.order.remove(r);
+                }
+                if pz.order.len() == len && check(ui) {
+                    return Some(Answer::Order(pz.order.clone()));
+                }
+            }
+            "pick" => {
+                let mut out = None;
+                ui.horizontal_wrapped(|ui| {
+                    for (i, o) in texts(&d["opts"]).iter().enumerate() {
+                        if ui.button(o).clicked() {
+                            out = Some(Answer::Pick(i));
+                        }
+                    }
+                });
+                return out;
+            }
+            "numbers" => {
+                let labels = texts(&d["fields"]);
+                pz.fields.resize(labels.len(), String::new());
+                egui::Grid::new(("pz_fields", &p.id)).num_columns(2).show(ui, |ui| {
+                    for (l, f) in labels.iter().zip(pz.fields.iter_mut()) {
+                        ui.label(l);
+                        ui.add(egui::TextEdit::singleline(f).desired_width(80.0).char_limit(8));
+                        ui.end_row();
+                    }
+                });
+                if check(ui) {
+                    return Some(Answer::Numbers(pz.fields.clone()));
+                }
+            }
+            "text" => {
+                Self::paper(ui, |ui| {
+                    ui.label(RichText::new(one_text(&d["shown"])).monospace().size(17.0));
+                });
+                ui.label(RichText::new("A B C D E F G H I J K L M N O P Q R S T U V W X Y Z").monospace().color(COL_MUTED()));
+                ui.add(egui::TextEdit::singleline(&mut pz.text).hint_text(bi("Lösungswort", "Answer")).char_limit(40));
+                if check(ui) {
+                    return Some(Answer::Text(pz.text.clone()));
+                }
+            }
+            "bits" => {
+                let n = d["n"].as_u64().unwrap_or(4) as usize;
+                let labels = texts(&d["labels"]);
+                pz.bits.resize(n, false);
+                ui.horizontal_wrapped(|ui| {
+                    for (i, b) in pz.bits.iter_mut().enumerate() {
+                        let name = labels.get(i).cloned().unwrap_or_else(|| format!("{}", i + 1));
+                        let state = if *b { bi("AN", "ON") } else { bi("AUS", "OFF") };
+                        if ui.add(egui::Button::new(format!("{name}: {state}")).selected(*b)).clicked() {
+                            *b = !*b;
+                        }
+                    }
+                });
+                if check(ui) {
+                    return Some(Answer::Bits(pz.bits.clone()));
+                }
+            }
+            "toggles" => {
+                let lamps = texts(&d["lamps"]);
+                let state = puzzles::toggles_state(d, &pz.presses);
+                ui.horizontal_wrapped(|ui| {
+                    for (i, on) in state.iter().enumerate() {
+                        let name = lamps.get(i).cloned().unwrap_or_else(|| format!("{}", i + 1));
+                        let txt = if *on { bi("offen", "open") } else { bi("zu", "closed") };
+                        ui.label(RichText::new(format!("{} {name}: {txt}", if *on { "💡" } else { "⚫" })).color(COL_TEXT()));
+                    }
+                });
+                let mut pressed = false;
+                ui.horizontal_wrapped(|ui| {
+                    for (i, b) in d["buttons"].as_array().into_iter().flatten().enumerate() {
+                        if ui.button(one_text(&b["label"])).clicked() {
+                            pz.presses.push(i);
+                            pressed = true;
+                        }
+                    }
+                });
+                undo_reset(ui, pz);
+                if pressed {
+                    return Some(Answer::Presses(pz.presses.clone()));
+                }
+            }
+            "lights" => {
+                let start: Vec<bool> = d["start"].as_array().into_iter().flatten().map(|x| x.as_u64() == Some(1)).collect();
+                if start.len() != 9 {
+                    return None;
+                }
+                let state = puzzles::lights_state(&start, &pz.presses);
+                let mut pressed = false;
+                egui::Grid::new(("pz_lights", &p.id)).spacing([6.0, 6.0]).show(ui, |ui| {
+                    for (i, on) in state.iter().enumerate() {
+                        let txt = format!("{} {}", if *on { "🟨" } else { "⬛" }, i + 1);
+                        if ui.add(egui::Button::new(txt).min_size(Vec2::new(64.0, 44.0)).selected(*on)).clicked() {
+                            pz.presses.push(i);
+                            pressed = true;
+                        }
+                        if i % 3 == 2 {
+                            ui.end_row();
+                        }
+                    }
+                });
+                let lit: Vec<String> = state.iter().enumerate().filter(|(_, on)| **on).map(|(i, _)| (i + 1).to_string()).collect();
+                ui.label(format!(
+                    "{}: {}   ·   {}: {}",
+                    bi("Leuchtende Fenster", "Lit windows"),
+                    if lit.is_empty() { "–".into() } else { lit.join(", ") },
+                    bi("Züge", "Moves"),
+                    pz.presses.len()
+                ));
+                undo_reset(ui, pz);
+                if pressed {
+                    return Some(Answer::Presses(pz.presses.clone()));
+                }
+            }
+            "grid" => {
+                let (cols, rows) = (d["cols"].as_i64().unwrap_or(3) as i32, d["rows"].as_i64().unwrap_or(3) as i32);
+                let blocked: Vec<String> = d["blocked"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_uppercase)).collect();
+                let start = d["start"].as_str().unwrap_or("").to_uppercase();
+                let goal = d["goal"].as_str().unwrap_or("").to_uppercase();
+                egui::Grid::new(("pz_grid", &p.id)).spacing([6.0, 6.0]).show(ui, |ui| {
+                    for r in 1..=rows {
+                        for c in 0..cols {
+                            let name = format!("{}{r}", (b'A' + c as u8) as char);
+                            let tag = if name == start {
+                                bi(" Start", " start")
+                            } else if name == goal {
+                                bi(" Ziel", " goal")
+                            } else if blocked.contains(&name) {
+                                bi(" ✖ zu", " ✖ blocked")
+                            } else {
+                                ""
+                            };
+                            let visited = pz.path.contains(&name);
+                            let b = egui::Button::new(format!("{name}{tag}")).min_size(Vec2::new(76.0, 40.0)).selected(visited);
+                            if ui.add_enabled(!blocked.contains(&name), b).clicked() {
+                                pz.path.push(name);
+                            }
+                        }
+                        ui.end_row();
+                    }
+                });
+                ui.label(format!("{}: {} → {}", bi("Weg", "Path"), start, if pz.path.is_empty() { "…".into() } else { pz.path.join(" → ") }));
+                ui.horizontal(|ui| {
+                    if ui.button(bi("↶ Zug zurück", "↶ Undo move")).clicked() {
+                        pz.path.pop();
+                    }
+                    if ui.button(bi("Neu aufstellen", "Set up again")).clicked() {
+                        pz.path.clear();
+                    }
+                });
+                if !pz.path.is_empty() && check(ui) {
+                    return Some(Answer::Path(pz.path.clone()));
+                }
+            }
+            "balance" => {
+                let n = d["n"].as_u64().unwrap_or(8) as usize;
+                let max = d["weighings"].as_u64().unwrap_or(2) as usize;
+                // Fixed for the whole attempt, also across restarts.
+                let heavy = puzzles::balance_heavy(st, &p.id, n);
+                pz.pans.resize(n, 0);
+                ui.label(RichText::new(bi("Lege Päckchen links oder rechts auf die Waage:", "Put parcels on the left or right pan:")).color(COL_MUTED()));
+                egui::Grid::new(("pz_pans", &p.id)).num_columns(4).show(ui, |ui| {
+                    for (i, pan) in pz.pans.iter_mut().enumerate() {
+                        ui.label(format!("📦 {}", i + 1));
+                        for (v, t) in [(-1i8, bi("links", "left")), (0, bi("daneben", "off")), (1, bi("rechts", "right"))] {
+                            if ui.radio(*pan == v, t).clicked() {
+                                *pan = v;
+                            }
+                        }
+                        ui.end_row();
+                    }
+                });
+                let left: Vec<usize> = (0..n).filter(|&i| pz.pans[i] == -1).collect();
+                let right: Vec<usize> = (0..n).filter(|&i| pz.pans[i] == 1).collect();
+                let can = pz.weighed.len() < max && !left.is_empty() && !right.is_empty();
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(can, egui::Button::new(format!("⚖ {} ({}/{max})", bi("Wiegen", "Weigh"), pz.weighed.len()))).clicked() {
+                        let res = match puzzles::weigh(&left, &right, heavy) {
+                            -1 => bi("links ist schwerer", "left is heavier"),
+                            1 => bi("rechts ist schwerer", "right is heavier"),
+                            _ => bi("beide gleich schwer", "both weigh the same"),
+                        };
+                        let fmt = |v: &[usize]| v.iter().map(|i| (i + 1).to_string()).collect::<Vec<_>>().join(",");
+                        pz.weighed.push(format!("{} | {} → {res}", fmt(&left), fmt(&right)));
+                    }
+                    if ui.button(bi("Neu aufstellen", "Set up again")).on_hover_text(bi("Neuer Versuch, das schwere Päckchen liegt dann woanders.", "New attempt, the heavy parcel moves.")).clicked() {
+                        st.del(&format!("puzzle:{}:heavy", p.id));
+                        *pz = Pz { id: p.id.clone(), hard: true, ..Default::default() };
+                    }
+                });
+                for w in &pz.weighed {
+                    ui.label(format!("⚖ {w}"));
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(bi("Das schwere Päckchen:", "The heavy parcel:"));
+                    for i in 0..n {
+                        if ui.radio(pz.picked == Some(i), format!("{}", i + 1)).clicked() {
+                            pz.picked = Some(i);
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(bi("Wie oft muss man mindestens wiegen, um es sicher zu finden?", "How many weighings are always enough at least?"));
+                    ui.add(egui::TextEdit::singleline(&mut pz.digit).desired_width(40.0).char_limit(2));
+                });
+                if pz.picked.is_some() && check(ui) {
+                    return Some(Answer::Balance { picked: pz.picked.unwrap_or(0), heavy, digit: pz.digit.clone() });
+                }
+            }
+            "phrase" => {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add(egui::Button::new(bi("🚪 Klopfen", "🚪 Knock")).min_size(Vec2::new(110.0, 40.0))).clicked() {
+                        pz.knocks += 1;
+                    }
+                    ui.label(format!("{}: {}", bi("Geklopft", "Knocks"), pz.knocks));
+                    // One-key alternative: pick the counted knocks from a list.
+                    egui::ComboBox::from_id_salt(("pz_knock", &p.id))
+                        .selected_text(bi("Klopffolge wählen", "Pick knocks"))
+                        .show_ui(ui, |ui| {
+                            for k in 1..=7 {
+                                ui.selectable_value(&mut pz.knocks, k, format!("{k}×"));
+                            }
+                        });
+                    if ui.small_button("↺").on_hover_text(bi("Klopfen neu zählen", "Count knocks again")).clicked() {
+                        pz.knocks = 0;
+                    }
+                });
+                ui.add(egui::TextEdit::singleline(&mut pz.text).hint_text(bi("Der Satz vom Bon", "The sentence from the receipt")).desired_width(320.0).char_limit(80));
+                let cards = texts(&d["cards"]);
+                if !cards.is_empty() {
+                    ui.label(RichText::new(bi("Oder Wortkarten der Reihe nach legen:", "Or lay word cards in order:")).color(COL_MUTED()));
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, c) in cards.iter().enumerate() {
+                            if ui.add_enabled(!pz.order.contains(&i), egui::Button::new(c)).clicked() {
+                                pz.order.push(i);
+                                pz.text = pz.order.iter().filter_map(|&j| cards.get(j).cloned()).collect::<Vec<_>>().join(" ");
+                            }
+                        }
+                        if ui.small_button("↺").clicked() {
+                            pz.order.clear();
+                            pz.text.clear();
+                        }
+                    });
+                }
+                if ui.button(bi("🔍 Zusammen nachsehen", "🔍 Look it up together")).clicked() {
+                    pz.peek = !pz.peek;
+                }
+                if pz.peek {
+                    Self::paper(ui, |ui| {
+                        ui.label(RichText::new(receipt(st)).monospace().size(17.0));
+                        ui.label(bi("Die großen Anfangsbuchstaben deiner Briefe, in der Reihenfolge der Marken.", "The big initials of your letters, in stamp order."));
+                    });
+                }
+                if check(ui) {
+                    return Some(Answer::Phrase { knocks: pz.knocks, text: pz.text.clone() });
+                }
+            }
+            k => {
+                ui.label(RichText::new(format!("? {k}")).color(COL_WARN()));
+            }
+        }
+        None
+    }
+
+    // ---------- Post tab ----------
+
+    /// The "✉ Post" tab of the Life dialog.
+    pub fn show_post(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
+        let st = self.story(cfg, store, false);
+        self.on_open(ui.ctx(), &st, cfg);
+        if self.play.is_some() {
+            self.player(ui, &st, cfg);
+            return;
+        }
+        if let Some(sec) = self.revealed.clone() {
+            self.secret_reveal(ui, cfg, &sec);
+        }
+        self.day_cards(ui, &st, false);
+        ui.horizontal_wrapped(|ui| {
+            for (i, (de, en)) in SECTIONS.iter().enumerate() {
+                if tab_pill(ui, i == self.section, bi(de, en)) {
+                    self.section = i;
+                }
+            }
+        });
+        ui.add_space(8.0);
+        match self.section {
+            0 => self.mailbox(ui, &st),
+            1 => self.main_story(ui, &st, cfg),
+            2 => self.station(ui, &st),
+            3 => self.seasons(ui, &st),
+            _ => self.album(ui, &st, cfg),
+        }
+    }
+
+    /// Seasons-only edition: S1–S7 with the same player, no pets, no economy, no AI.
+    pub fn show_seasons(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
+        let st = self.story(cfg, store, true);
+        self.on_open(ui.ctx(), &st, cfg);
+        section_card(ui, |ui| {
+            Self::heading(ui, bi("✉ Post der Jahreszeiten", "✉ Post of the seasons"));
+            if self.play.is_some() {
+                self.player(ui, &st, cfg);
+            } else {
+                self.seasons(ui, &st);
+            }
+        });
+    }
+
+    fn day_cards(&mut self, ui: &mut egui::Ui, st: &Story, by_post: bool) {
+        let b = story::book();
+        for id in st.queued_days() {
+            let Some(s) = b.scene(&id) else {
+                st.dismiss_day(&id);
+                continue;
+            };
+            if st.get(&format!("daypost:{id}")).is_some() != by_post {
+                continue;
+            }
+            section_card(ui, |ui| {
+                ui.label(RichText::new(format!("☕ {}", s.title.get(is_en()))).strong().color(COL_TEXT()));
+                ui.horizontal_wrapped(|ui| {
+                    if accent_button(ui, if by_post { bi("✉ Lesen", "✉ Read") } else { bi("▶ Ansehen", "▶ Watch") }).clicked() {
+                        st.del(&format!("daypost:{id}"));
+                        self.start(st, s, false, Vec::new(), None);
+                    }
+                    if !by_post && ui.button(bi("Heute lieber per Post", "Rather by post today")).clicked() {
+                        st.set(&format!("daypost:{id}"), "1");
+                    }
+                    if ui.button(bi("Heute nicht", "Not today")).clicked() {
+                        st.del(&format!("daypost:{id}"));
+                        st.dismiss_day(&id);
+                    }
+                });
+            });
+        }
+    }
+
+    fn mailbox(&mut self, ui: &mut egui::Ui, st: &Story) {
+        let en = is_en();
+        if st.has_news() {
+            status_badge(ui, bi("✉ Neue Post ist da", "✉ New post has arrived"), COL_ACCENT_TEXT(), COL_PANEL());
+            ui.add_space(6.0);
+        }
+        self.day_cards(ui, st, true);
+        let mut got: Vec<(i64, String)> = st.keys_with_prefix("letter:").into_iter().map(|(k, v)| (v.parse().unwrap_or(0), k[7..].to_string())).collect();
+        got.sort();
+        if got.is_empty() {
+            section_card(ui, |ui| {
+                ui.label(RichText::new(bi("Der Briefkasten ist noch leer. Nach jeder abgeschlossenen Folge kommt ein Brief.", "The mailbox is still empty. A letter arrives after every finished episode.")).color(COL_MUTED()));
+            });
+        }
+        for (_, id) in got {
+            let Some(l) = story::book().letters.iter().find(|l| l.id == id) else { continue };
+            let new = self.fresh.contains(&id);
+            section_card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("✉ {} · {}", l.id, l.from.get(en))).strong().color(COL_TEXT()));
+                    if new {
+                        status_badge(ui, bi("Neu", "New"), COL_OK(), COL_PANEL());
+                    }
+                });
+                egui::CollapsingHeader::new(bi("Brief lesen", "Read letter")).id_salt(("letter", &l.id)).default_open(new).show(ui, |ui| {
+                    Self::paper(ui, |ui| {
+                        // The decorated initial is always the German original's first letter (H13).
+                        let body = l.body.get(en);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(l.initial().to_string()).size(34.0).strong().color(Color32::from_rgb(150, 60, 40)));
+                            let rest = match body.char_indices().find(|(_, c)| c.is_alphabetic()) {
+                                Some((i, c)) if !(en && !l.body.en.is_empty()) => format!("{}{}", &body[..i], &body[i + c.len_utf8()..]),
+                                _ => body.to_string(),
+                            };
+                            ui.label(RichText::new(rest).size(15.5));
+                        });
+                        if let Some(ps) = &l.ps {
+                            ui.label(RichText::new(format!("PS: {}", ps.get(en))).italics());
+                        }
+                    });
+                });
+            });
+        }
+    }
+
+    fn main_story(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
+        let b = story::book();
+        let en = is_en();
+        let main: Vec<&Scene> = b.thread("main").collect();
+        section_card(ui, |ui| {
+            Self::heading(ui, bi("📖 Kylie und die Post für später", "📖 Kylie and the post for later"));
+            if main.is_empty() {
+                ui.label(RichText::new(bi("Das Geschichtenbuch ist noch leer.", "The story book is still empty.")).color(COL_MUTED()));
+            }
+            for s in &main {
+                let (mark, txt) = if st.done(&s.id) {
+                    ("✔", bi("gelesen", "read"))
+                } else if st.available(s) {
+                    ("▶", if st.started(&s.id) { bi("angefangen", "started") } else { bi("bereit", "ready") })
+                } else {
+                    ("🔒", bi("noch zu", "not yet"))
+                };
+                ui.label(RichText::new(format!("{mark} {} · {} ({txt})", s.id, s.title.get(en))).color(COL_TEXT()));
+            }
+            if let Some(next) = main.iter().find(|s| st.available(s)) {
+                ui.add_space(6.0);
+                let egg = next.id == "H01" && self.stage_of("cat_mochi", cfg) == Stage::Egg;
+                let text = if egg {
+                    bi("🥚 Hilf dem Ei beim Wackeln", "🥚 Help the egg wobble").to_string()
+                } else {
+                    format!("▶ {} – {}", bi("Weiterlesen", "Continue reading"), next.title.get(en))
+                };
+                if accent_button(ui, &text).clicked() {
+                    self.start(st, next, false, Vec::new(), None);
+                }
+            }
+            if !st.started("H01") && !st.done("H02") && !main.is_empty() {
+                if ui.button(bi("⏭ Einführung überspringen", "⏭ Skip the introduction")).on_hover_text(bi("Kapitel 1 und 2 bleiben im Album nachlesbar.", "Chapters 1 and 2 stay readable in the album.")).clicked() {
+                    skip_intro(st);
+                }
+            }
+            if st.get("skipped_intro").is_some() && !st.done("H03") {
+                Self::paper(ui, |ui| {
+                    ui.label(RichText::new(bi("Postregeln", "Post rules")).strong());
+                    ui.label(bi(
+                        "Hinter Kylies Kissen ist eine kleine gelbe Tür. Briefe kommen, wenn du die Post öffnest – nie mit Frist, nie mit Eile.",
+                        "Behind Kylie’s cushion is a little yellow door. Letters come when you open the post – never with a deadline, never in a rush.",
+                    ));
+                });
+            }
+        });
+        // H10: the festival draft stays changeable until breakfast is opened in H12.
+        if st.done("H10") && fest_open(st) {
+            section_card(ui, |ui| {
+                Self::heading(ui, bi("🎉 Festvorbereitung", "🎉 Festival preparation"));
+                let cur = st.get("h10_fest");
+                ui.horizontal_wrapped(|ui| {
+                    for o in choice_opts("H10", "h10_fest") {
+                        if ui.radio(cur.as_deref() == Some(o.v.as_str()), opt_label(&o)).clicked() {
+                            st.choose("h10_fest", &o.v);
+                        }
+                    }
+                });
+            });
+        }
+    }
+
+    fn station(&mut self, ui: &mut egui::Ui, st: &Story) {
+        let b = story::book();
+        let en = is_en();
+        ui.horizontal(|ui| {
+            status_badge(ui, bi("🪧 Heute geöffnet", "🪧 Open today"), COL_ACCENT_TEXT(), COL_PANEL());
+            ui.label(RichText::new(bi("Jede Folge lässt sich hier spielen – adoptiert oder nicht.", "Every episode can be played here – adopted or not.")).color(COL_MUTED()));
+        });
+        ui.add_space(6.0);
+        for (i, c) in CHARACTERS.iter().take(17).enumerate() {
+            let t = format!("T{:02}", i + 1);
+            let scenes: Vec<&Scene> = b.thread(&t).collect();
+            let done = scenes.iter().filter(|s| st.done(&s.id)).count();
+            let stamp = st.has_stamp(&t);
+            section_card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let id = self.portrait(ui.ctx(), c.id);
+                    ui.image((id, Vec2::splat(56.0)));
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(format!("{t} · {}", c.name)).strong().color(COL_TEXT()));
+                        ui.label(format!("{}: {done}/3   ·   {}", bi("Szenen", "Scenes"), if stamp { bi("📮 Marke erhalten", "📮 stamp received") } else { bi("Marke offen", "stamp open") }));
+                        match scenes.iter().find(|s| st.available(s)) {
+                            Some(s) => {
+                                if ui.button(format!("▶ {}", s.title.get(en))).clicked() {
+                                    self.start(st, s, false, Vec::new(), None);
+                                }
+                            }
+                            None if scenes.is_empty() => {
+                                ui.label(RichText::new(bi("noch keine Post", "no post yet")).color(COL_MUTED()));
+                            }
+                            None if done < scenes.len() => {
+                                ui.label(RichText::new(bi("🔒 kommt später", "🔒 comes later")).color(COL_MUTED()));
+                            }
+                            None => {}
+                        }
+                    });
+                });
+            });
+        }
+    }
+
+    fn seasons(&mut self, ui: &mut egui::Ui, st: &Story) {
+        let b = story::book();
+        let en = is_en();
+        for (i, (de, eng)) in SEASON_NAMES.iter().enumerate() {
+            let t = format!("S{}", i + 1);
+            let seen = st.get(&format!("season:{}", SEASONS[i])).is_some();
+            let scenes: Vec<&Scene> = b.thread(&t).collect();
+            section_card(ui, |ui| {
+                let stamp = if st.has_stamp(&t) { bi("📮 Marke erhalten", "📮 stamp received") } else { "" };
+                ui.label(RichText::new(format!("{t} · {}  {stamp}", bi(de, eng))).strong().color(COL_TEXT()));
+                if !seen {
+                    ui.label(RichText::new(bi(
+                        "Öffnet sich, sobald diese Jahreszeit einmal da war (in der Saison-Zentrale kannst du sie wählen).",
+                        "Opens once this season has been here (you can pick it in the Season hub).",
+                    ))
+                    .color(COL_MUTED()));
+                    return;
+                }
+                for s in &scenes {
+                    if st.done(&s.id) {
+                        ui.label(format!("✔ {}", s.title.get(en)));
+                    } else if st.available(s) {
+                        if ui.button(format!("▶ {}", s.title.get(en))).clicked() {
+                            self.start(st, s, false, Vec::new(), None);
+                        }
+                    } else {
+                        ui.label(RichText::new(format!("🔒 {}", s.title.get(en))).color(COL_MUTED()));
+                    }
+                }
+            });
+        }
+    }
+
+    fn album(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
+        let b = story::book();
+        let en = is_en();
+        section_card(ui, |ui| {
+            Self::heading(ui, bi("📮 Marken", "📮 Stamps"));
+            ui.horizontal_wrapped(|ui| {
+                for (i, c) in CHARACTERS.iter().take(17).enumerate() {
+                    let t = format!("T{:02}", i + 1);
+                    let has = st.has_stamp(&t);
+                    ui.label(RichText::new(format!("[{} {}]", if has { "✔" } else { "–" }, c.name)).color(if has { COL_TEXT() } else { COL_MUTED() }));
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (i, (de, eng)) in SEASON_NAMES.iter().enumerate() {
+                    let t = format!("S{}", i + 1);
+                    let mark = b.thread(&t).flat_map(|s| s.steps.iter()).find_map(|x| match &x.kind {
+                        StepKind::Reward { kind, mark: Some(m), .. } if kind == "stamp" => Some(m.clone()),
+                        _ => None,
+                    });
+                    let has = st.has_stamp(&t);
+                    let m = if has { mark.map_or(String::new(), |m| format!(" „{m}“")) } else { String::new() };
+                    ui.label(RichText::new(format!("[{} {}{m}]", if has { "✔" } else { "–" }, bi(de, eng))).color(if has { COL_TEXT() } else { COL_MUTED() }));
+                }
+            });
+        });
+        let items = st.keys_with_prefix("item:");
+        section_card(ui, |ui| {
+            Self::heading(ui, bi("🎁 Andenken & Fotos", "🎁 Keepsakes & photos"));
+            if items.is_empty() {
+                ui.label(RichText::new(bi("Noch leer.", "Still empty.")).color(COL_MUTED()));
+            }
+            for (k, kind) in &items {
+                let icon = match kind.as_str() {
+                    "album" => "📷",
+                    "furniture" => "🪑",
+                    _ => "🎁",
+                };
+                ui.label(format!("{icon} {}", reward_label(&k[5..])));
+            }
+        });
+        // Watch again (read-only).
+        section_card(ui, |ui| {
+            Self::heading(ui, bi("🔁 Noch einmal ansehen", "🔁 Watch again"));
+            let first_h01 = st.get("skipped_intro").is_some() && st.get("h01_viewed").is_none();
+            for s in b.scenes.iter().filter(|s| s.thread != "days" && st.done(&s.id)) {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(format!("▶ {} · {}", s.id, s.title.get(en))).clicked() {
+                        let may = (s.id == "H01" && first_h01).then(|| "h01_geste".to_string());
+                        self.start(st, s, true, Vec::new(), may);
+                    }
+                    if s.id == "H12" {
+                        for o in choice_opts("H10", "h10_fest") {
+                            if ui.button(format!("{} – {}", bi("Anderes Schlussbild ansehen", "View another final picture"), opt_label(&o))).clicked() {
+                                self.start(st, s, true, vec![("h10_fest".into(), o.v.clone())], None);
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        // "Genau hinsehen": trails first, the reveal only after pressing.
+        section_card(ui, |ui| {
+            Self::heading(ui, bi("🔍 Genau hinsehen", "🔍 Look closely"));
+            for sec in &b.secrets {
+                if st.found(&sec.id) {
+                    egui::CollapsingHeader::new(format!("✨ {} · {}", sec.id, sec.hint.get(en))).id_salt(("secret", &sec.id)).show(ui, |ui| {
+                        for x in &sec.reveal {
+                            self.line(ui, cfg, x, None);
+                        }
+                    });
+                } else if sec.when.as_deref().is_none_or(|c| st.cond(c)) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(format!("{}: {}", bi("Spur", "Trail"), sec.hint.get(en))).italics().color(COL_MUTED()));
+                        if ui.button(label(&sec.action, &sec.id)).clicked() {
+                            st.find_secret(&sec.id);
+                            self.revealed = Some(sec.id.clone());
+                        }
+                    });
+                }
+            }
+        });
+        // H13: the little yellow door, once everything is collected.
+        if st.h13_ready() && !st.done("H13") {
+            section_card(ui, |ui| {
+                Self::heading(ui, bi("🚪 Die kleine gelbe Tür", "🚪 The little yellow door"));
+                match (st.solved("H13CODE"), b.puzzle("H13CODE")) {
+                    (false, Some(p)) => {
+                        if !self.door {
+                            if ui.button(bi("An der Tür lauschen", "Listen at the door")).clicked() {
+                                self.door = true;
+                            }
+                        } else if let Some(how) = self.puzzle(ui, st, p) {
+                            st.mark_solved("H13CODE", how);
+                        }
+                    }
+                    _ => {
+                        if let Some(s) = b.thread("h13").find(|s| st.available(s)) {
+                            if accent_button(ui, &format!("▶ {}", s.title.get(en))).clicked() {
+                                self.start(st, s, false, Vec::new(), None);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        // Schließfach 18: its own case after H12, any order with H13.
+        if st.done("H12") {
+            section_card(ui, |ui| {
+                Self::heading(ui, bi("🗄 Schließfach 18", "🗄 Locker 18"));
+                let scenes: Vec<&Scene> = b.thread("sf18").collect();
+                let done = scenes.iter().filter(|s| st.done(&s.id)).count();
+                ui.label(format!("{done}/{}", scenes.len()));
+                if let Some(s) = scenes.iter().find(|s| st.available(s)) {
+                    if accent_button(ui, &format!("▶ {}", s.title.get(en))).clicked() {
+                        self.start(st, s, false, Vec::new(), None);
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// "Zug zurück" / "Neu aufstellen" for lamp and window puzzles.
+fn undo_reset(ui: &mut egui::Ui, pz: &mut Pz) {
+    ui.horizontal(|ui| {
+        if ui.add_enabled(!pz.presses.is_empty(), egui::Button::new(bi("↶ Zug zurück", "↶ Undo move"))).clicked() {
+            pz.presses.pop();
+        }
+        if ui.button(bi("Neu aufstellen", "Set up again")).clicked() {
+            pz.presses.clear();
+        }
+    });
+}
+
+/// The 17 receipt fields (2-4-4-2-5) filled with the initials of the letters delivered so far.
+fn receipt(st: &Story) -> String {
+    let mut ls: Vec<&story::Letter> = story::book().letters.iter().collect();
+    ls.sort_by(|a, b| a.id.cmp(&b.id));
+    let chars: Vec<char> = ls.iter().map(|l| if st.get(&format!("letter:{}", l.id)).is_some() { l.initial() } else { '_' }).collect();
+    let mut out = String::new();
+    let mut it = chars.into_iter();
+    for g in [2, 4, 4, 2, 5] {
+        out.extend(it.by_ref().take(g));
+        out.push(' ');
+    }
+    out.trim_end().to_string()
+}
+
+/// Next step a replay shows: visible, not silent. Never writes.
+fn next_visible(st: &Story, s: &Scene, from: usize) -> Option<usize> {
+    (from..s.steps.len()).find(|&i| st.visible_step(s, i) && !matches!(s.steps[i].kind, StepKind::Set { .. } | StepKind::Inc { .. }))
+}
+
+/// H10's draft may change until the H12 breakfast is opened.
+fn fest_open(st: &Story) -> bool {
+    if st.done("H12") {
+        return false;
+    }
+    if !st.started("H12") {
+        return true;
+    }
+    let open_at = story::book()
+        .scene("H12")
+        .and_then(|s| s.steps.iter().position(|x| matches!(&x.kind, StepKind::Action { id, .. } if id == "h12_eroeffnen")));
+    open_at.is_none_or(|i| st.pos("H12") <= i)
+}
+
+/// "Einführung überspringen": defaults first, then everything H01/H02 would pay, then done.
+fn skip_intro(st: &Story) {
+    st.choose("h01_geste", "platz");
+    for id in ["H01", "H02"] {
+        let Some(s) = story::book().scene(id) else { continue };
+        for x in &s.steps {
+            if x.when.as_deref().is_some_and(|c| !st.cond(c)) {
+                continue;
+            }
+            match &x.kind {
+                StepKind::Reward { id, kind, .. } => {
+                    st.reward(id, kind);
+                }
+                StepKind::Set { key, v } if st.get(key).is_none() => st.set(key, v),
+                StepKind::Inc { key } => {
+                    st.inc(key);
+                }
+                _ => {}
+            }
+        }
+    }
+    st.set("skipped_intro", "1");
+    st.set("scene:H01", "done");
+    st.set("scene:H02", "done");
+}
+
+impl Story<'_> {
+    /// The saved value, ignoring env overrides (e.g. a final picture being previewed).
+    fn store_get(&self, key: &str) -> Option<String> {
+        Story::new(self.store, self.profile.clone()).get(key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scene(json: &str) -> Scene {
+        serde_json::from_str(json).unwrap()
+    }
+
+    fn snapshot(store: &MemoryStore) -> Vec<(String, String)> {
+        store
+            .with_db(|db| {
+                let mut q = db.prepare("SELECT key, value FROM story ORDER BY key")?;
+                let r = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                r.collect()
+            })
+            .unwrap()
+    }
+
+    const SCENE: &str = r#"{"id":"X1","thread":"test","title":{"de":"Test","en":"Test"},"steps":[
+        {"t":"dir","de":"Kylie gähnt.","en":"Kylie yawns."},
+        {"t":"say","who":"kylie","de":"Das ist ein sehr langer Satz, den ein Baby nicht sagen würde.","en":"x"},
+        {"t":"say","who":"milla","de":"Hallo.","en":"Hello."},
+        {"t":"note","de":"Ein Brief.","en":"A letter."},
+        {"t":"set","key":"x_set","v":"1"},
+        {"t":"choice","key":"x_wahl","later":true,"opts":[{"v":"a","de":"A","en":"A","reply":[{"t":"say","who":"luna","de":"Gut.","en":"Good."}]},{"v":"post","de":"","en":""}]},
+        {"t":"action","id":"h01_rutschen","de":"","en":""},
+        {"t":"reward","id":"x_stamp","kind":"stamp","de":"Marke","en":"Stamp","mark":"Z"}
+    ]}"#;
+
+    fn render(u: &mut StoryUi, cfg: &Config, store: &MemoryStore, f: impl Fn(&mut StoryUi, &mut egui::Ui, &Story, &Config)) {
+        let ctx = egui::Context::default();
+        for _ in 0..2 {
+            let _ = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let st = u.story(cfg, store, false);
+                    f(u, ui, &st, cfg);
+                });
+            });
+        }
+    }
+
+    #[test]
+    fn replay_writes_nothing_and_live_play_needs_clicks() {
+        let store = crate::game::test_store("story_ui_replay");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        let s = scene(SCENE);
+        let mut ui = StoryUi::new();
+        // Live: begin only on the start click, then rendering alone never moves on.
+        {
+            let st = ui.story(&cfg, &store, false);
+            ui.start(&st, &s, false, Vec::new(), None);
+        }
+        let before = snapshot(&store);
+        render(&mut ui, &cfg, &store, |u, ui, st, c| u.player(ui, st, c));
+        assert_eq!(snapshot(&store), before, "drawing is not confirming");
+        // Walk it by "clicks".
+        {
+            let st = ui.story(&cfg, &store, false);
+            while let Some(p) = ui.play.clone().filter(|p| !p.finished) {
+                if let StepKind::Choice { key, .. } = &s.steps[p.idx].kind {
+                    st.choose(key, "a");
+                }
+                ui.advance(&st, &s, p.idx);
+            }
+            assert!(st.done("X1") && st.has_stamp("x_stamp") && st.get("x_set").is_some());
+        }
+        // Replay: whole walk, nothing written.
+        let before = snapshot(&store);
+        {
+            let st = ui.story(&cfg, &store, false);
+            ui.start(&st, &s, true, vec![("x_wahl".into(), "post".into())], None);
+            while let Some(p) = ui.play.clone().filter(|p| !p.finished) {
+                ui.advance(&st, &s, p.idx);
+            }
+        }
+        render(&mut ui, &cfg, &store, |u, ui, st, c| u.player(ui, st, c));
+        assert_eq!(snapshot(&store), before, "replay is read-only");
+    }
+
+    #[test]
+    fn every_step_and_puzzle_kind_renders() {
+        let store = crate::game::test_store("story_ui_kinds");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        crate::game::adopt(&store, "Luna", "cat_luna", Stage::Baby, Speed::Normal, serde_json::json!({})).unwrap();
+        let s = scene(SCENE);
+        let mut u = StoryUi::new();
+        for i in 0..s.steps.len() {
+            u.play = Some(Play { scene: s.clone(), idx: i, replay: false, finished: false, env: Vec::new(), reply: Vec::new(), may_choose: None });
+            let before = snapshot(&store);
+            render(&mut u, &cfg, &store, |u, ui, st, c| u.player(ui, st, c));
+            if !matches!(s.steps[i].kind, StepKind::Set { .. }) {
+                assert_eq!(snapshot(&store), before, "step {i} moved without a click");
+            }
+        }
+        let kinds = [
+            r#"{"kind":"order","data":{"items":[{"de":"a"},{"de":"b"}],"answers":[[1,0]]}}"#,
+            r#"{"kind":"free","data":{"items":["a","b"]}}"#,
+            r#"{"kind":"seq","data":{"symbols":["t","m","h"],"len":5,"answers":[[0,0,1,2,1]]}}"#,
+            r#"{"kind":"pick","data":{"opts":["a","b"],"answer":[1]}}"#,
+            r#"{"kind":"numbers","data":{"fields":["h","m"],"answers":[["0","15"]]}}"#,
+            r#"{"kind":"text","data":{"shown":{"de":"XYZ"},"answers":["SCHILD"]}}"#,
+            r#"{"kind":"bits","data":{"n":4,"answer":"0110"}}"#,
+            r#"{"kind":"toggles","data":{"lamps":["a","b"],"buttons":[{"label":{"de":"1"},"mask":[0]}],"start":[0,0],"goal":[1,0]}}"#,
+            r#"{"kind":"grid","data":{"cols":3,"rows":3,"start":"A3","goal":"C1","blocked":["B2"],"steps":4}}"#,
+            r#"{"kind":"lights","data":{"start":[1,0,1,1,0,1,0,0,1],"min":5}}"#,
+            r#"{"kind":"balance","data":{"n":8,"weighings":2,"answers":["2"]}}"#,
+            r#"{"kind":"phrase","data":{"knock":2,"answers":["DUBISTHIERZUHAUSE"],"cards":["Du","bist"]}}"#,
+            r#"{"kind":"mystery","data":{}}"#,
+        ];
+        for (n, k) in kinds.iter().enumerate() {
+            let p: Puzzle = serde_json::from_str(&format!(
+                r#"{{"id":"Q{n}","easy":{{"q":{{"de":"?"}},"opts":[{{"de":"1"}},{{"de":"2"}},{{"de":"3"}}],"answer":1}},"hard":{{"q":{{"de":"?"}},{}}},"hints":[{{"de":"h1"}},{{"de":"h2"}}],"solution":{{"de":"a\nb"}}}}"#,
+                &k[1..k.len() - 1]
+            ))
+            .unwrap();
+            for hard in [false, true] {
+                u.pz = Pz { id: p.id.clone(), hard, together: 2, ..Default::default() };
+                render(&mut u, &cfg, &store, |u, ui, st, _| {
+                    assert!(u.puzzle(ui, st, &p).is_none());
+                });
+            }
+        }
+        // Empty book: every section draws.
+        for sec in 0..SECTIONS.len() {
+            u.play = None;
+            u.section = sec;
+            let ctx = egui::Context::default();
+            let _ = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| u.show_post(ui, &cfg, &store));
+            });
+        }
+    }
+
+    /// Every scene step and every puzzle of the real book draws without a panic or a write.
+    #[test]
+    fn whole_book_renders_without_moving() {
+        let store = crate::game::test_store("story_ui_book");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        let b = story::book();
+        let mut u = StoryUi::new();
+        for s in &b.scenes {
+            for i in 0..s.steps.len() {
+                if matches!(s.steps[i].kind, StepKind::Set { .. } | StepKind::Inc { .. }) {
+                    continue;
+                }
+                u.play = Some(Play { scene: s.clone(), idx: i, replay: true, finished: false, env: Vec::new(), reply: Vec::new(), may_choose: None });
+                // The M02 attempt's heavy parcel ("puzzle:…") is attempt state, not progress.
+                let progress = || snapshot(&store).into_iter().filter(|(k, _)| !k.starts_with("puzzle:")).collect::<Vec<_>>();
+                let before = progress();
+                render(&mut u, &cfg, &store, |u, ui, st, c| u.player(ui, st, c));
+                assert_eq!(progress(), before, "{} step {i}", s.id);
+            }
+        }
+        for p in &b.puzzles {
+            for hard in [false, true] {
+                u.pz = Pz { id: p.id.clone(), hard, together: 9, ..Default::default() };
+                render(&mut u, &cfg, &store, |u, ui, st, _| assert!(u.puzzle(ui, st, p).is_none()));
+            }
+        }
+    }
+
+    #[test]
+    fn receipt_groups() {
+        let store = crate::game::test_store("story_ui_receipt");
+        let st = Story::new(&store, "main");
+        let r = receipt(&st);
+        assert!(r.split(' ').count() <= 5);
+    }
+}
