@@ -3,6 +3,7 @@
   {
    "id": "T14.1",
    "thread": "T14",
+   "unlock": "done:H02",
    "title": {
     "de": "Der schlimmste mögliche Fund",
     "en": "The Worst Possible Find"
@@ -163,6 +164,22 @@
      "en": "A lost-and-found box gives little lost things a story. Nobody loses any of their own inventory items for it."
     },
     {
+     "t": "reward",
+     "id": "t14_werkstattzeichnung",
+     "kind": "item",
+     "when": "t14_wahl=zeichnung",
+     "de": "Eine Kopie von Rokis Werkstattzeichnung",
+     "en": "A copy of Roki's workshop drawing"
+    },
+    {
+     "t": "reward",
+     "id": "t14_hoertext",
+     "kind": "item",
+     "when": "t14_wahl=hoerstation",
+     "de": "Rokis Erklärung von der Hörstation, zum Nachlesen",
+     "en": "Roki's explanation from the listening station, to read"
+    },
+    {
      "t": "set",
      "key": "t14_fundkiste",
      "v": "1"
@@ -172,6 +189,7 @@
   {
    "id": "T15.1",
    "thread": "T15",
+   "unlock": "done:H02",
    "title": {
     "de": "Eine sehr laute Pause",
     "en": "A Very Loud Pause"
@@ -381,6 +399,28 @@
      "en": "At the pond, the evening choir can now be switched on and off. During quiet hours, Kero sometimes leafs through an empty music book."
     },
     {
+     "t": "reward",
+     "id": "t15_lichtpunkt",
+     "kind": "item",
+     "when": "t15_wahl=lichtpunkte",
+     "de": "Ein Lichtpunkt vom stillen Stück",
+     "en": "A point of light from the silent piece"
+    },
+    {
+     "t": "reward",
+     "id": "t15_quakpause",
+     "kind": "item",
+     "when": "t15_wahl=wortwechsel",
+     "de": "Ein Notenblatt aus Quak und Pause",
+     "en": "A sheet of music made of croak and pause"
+    },
+    {
+     "t": "dir",
+     "when": "done:T12.3 & !found:G15",
+     "de": "Vom Ufer her klappert leise ein Topfdeckel im Takt.",
+     "en": "From the bank, a pot lid rattles softly in time."
+    },
+    {
      "t": "set",
      "key": "t15_abendchor",
      "v": "1"
@@ -390,6 +430,7 @@
   {
    "id": "T16.1",
    "thread": "T16",
+   "unlock": "done:H02",
    "title": {
     "de": "Unzustellbarer Schnee",
     "en": "Undeliverable Snow"
@@ -539,6 +580,22 @@
      "en": "When activated, the little paper stage appears in the house. It makes no snow fall on the desktop. Outside, your chosen weather settings still apply."
     },
     {
+     "t": "reward",
+     "id": "t16_papierflocken",
+     "kind": "item",
+     "when": "t16_wahl=papier",
+     "de": "Ein Umschlag voll gelochter Papierflocken",
+     "en": "An envelope full of punched paper flakes"
+    },
+    {
+     "t": "reward",
+     "id": "t16_daumenkino",
+     "kind": "item",
+     "when": "t16_wahl=daumenkino",
+     "de": "Das Daumenkino von Flockes erstem Schneesprung",
+     "en": "The flip book of Flocke's first leap into the snow"
+    },
+    {
      "t": "set",
      "key": "t16_papierbuehne",
      "v": "1"
@@ -548,6 +605,7 @@
   {
    "id": "T17.1",
    "thread": "T17",
+   "unlock": "done:H02",
    "title": {
     "de": "Für später bezahlt",
     "en": "Paid for Later"
@@ -723,6 +781,22 @@
      "t": "dir",
      "de": "Im Café steht eine Tasse für einen Gast bereit. Manchmal sitzt eine alte Reisende dort.",
      "en": "In the café, a cup stands ready for a guest. Sometimes an old traveller sits there."
+    },
+    {
+     "t": "reward",
+     "id": "t17_zweite_tasse",
+     "kind": "item",
+     "when": "t17_wahl=gast",
+     "de": "Eine zweite Tasse, den Henkel zur Tür gedreht",
+     "en": "A second cup, its handle turned towards the door"
+    },
+    {
+     "t": "reward",
+     "id": "t17_tresenplatz",
+     "kind": "item",
+     "when": "t17_wahl=sitzen",
+     "de": "Ein Untersetzer vom Platz am Ende des Tresens",
+     "en": "A coaster from the seat at the end of the counter"
     },
     {
      "t": "set",

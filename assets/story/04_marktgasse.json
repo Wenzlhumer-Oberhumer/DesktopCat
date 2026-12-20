@@ -47,6 +47,8 @@
         {"t": "reward", "id": "T10", "kind": "stamp", "de": "Verkehrte Wiese", "en": "Upside-Down Meadow"},
         {"t": "reward", "id": "t10_topf", "kind": "furniture", "de": "Umgedrehter Topf", "en": "Upturned Pot"},
         {"t": "dir", "de": "Ein umgedrehter Topf wird als Dekoration verfügbar. An seinem Boden zeigt sich eine neue Blüte, wenn jemand darunter nachschaut.", "en": "An upturned pot is now available as a decoration. A new flower appears at its base whenever someone looks underneath."},
+        {"t": "reward", "id": "t10_spiegel", "kind": "item", "when": "t10_wahl=spiegel", "de": "Ein kleiner Spiegel für unter den Tisch", "en": "A small mirror for under the table"},
+        {"t": "reward", "id": "t10_kniehoehe", "kind": "item", "when": "t10_wahl=fuehrung", "de": "Ein Wegweiser für die Führung auf Kniehöhe", "en": "A signpost for the knee-high tour"},
         {"t": "set", "key": "t10_nachklang", "v": "1"}
       ]
     },
@@ -95,6 +97,9 @@
         {"t": "note", "de": "Heute Abend echt. Morgen wieder leer. Bring deine Nase mit.", "en": "Real tonight. Empty again tomorrow. Bring your nose."},
         {"t": "reward", "id": "T11", "kind": "stamp", "de": "Ein ehrlicher Mond", "en": "An Honest Moon"},
         {"t": "dir", "de": "Am Markt gibt es jetzt zu einzelnen Produkten eine kleine Herkunftsgeschichte. Der Fuchs nennt zu jedem seiner Angebote zuerst den Preis.", "en": "At the market, some products now come with a little story of where they're from. The fox names the price of every one of his offers first."},
+        {"t": "reward", "id": "t11_mondkarte", "kind": "item", "when": "t11_wahl=mondfuehrung", "de": "Eine Eintrittskarte zur kostenlosen Mondführung", "en": "A ticket for the free moon tour"},
+        {"t": "reward", "id": "t11_flaeschchen", "kind": "item", "when": "t11_wahl=flaeschchen", "de": "Ein bemaltes Fläschchen mit genauer Beschreibung", "en": "A painted little bottle with an exact description"},
+        {"t": "dir", "when": "!found:G14", "de": "Am Brunnen glitzert nachts etwas, das tagsüber nicht da ist.", "en": "At night something glitters at the fountain that isn't there by day."},
         {"t": "set", "key": "t11_herkunft", "v": "1"}
       ]
     },
@@ -146,6 +151,9 @@
         {"t": "reward", "id": "T12", "kind": "stamp", "de": "Küchenkonzert", "en": "Kitchen Concert"},
         {"t": "reward", "id": "t12_toepfe", "kind": "furniture", "de": "Zwei Konzerttöpfe", "en": "Two Concert Pots"},
         {"t": "dir", "de": "Zwei Töpfe können ein kleines, abschaltbares Rhythmusspiel starten. Bei ausgeschaltetem Ton hüpfen die Deckel im gleichen Muster.", "en": "Two pots can start a little rhythm game that can be switched off. With the sound off, the lids hop in the same pattern."},
+        {"t": "reward", "id": "t12_telefonzettel", "kind": "item", "when": "t12_wahl=anruf", "de": "Die Nummer der zweiten Küche, mit Suppenfleck", "en": "The second kitchen's number, with a soup stain"},
+        {"t": "reward", "id": "t12_siegel", "kind": "item", "when": "t12_wahl=briefe", "de": "Das gebrochene Siegel eines Rezeptbriefs", "en": "The broken seal of a recipe letter"},
+        {"t": "dir", "when": "done:T15.3 & !found:G15", "de": "Ein Topfdeckel hüpft kurz, als hätte er vom Teich her einen Takt gehört.", "en": "A pot lid hops briefly, as if it had heard a beat from the pond."},
         {"t": "set", "key": "t12_kuechenkonzert", "v": "1"}
       ]
     },
@@ -196,6 +204,9 @@
         {"t": "reward", "id": "T13", "kind": "stamp", "de": "Sonnenhaltestelle", "en": "Sun Stop"},
         {"t": "reward", "id": "t13_fahrkartentasche", "kind": "furniture", "de": "Fahrkartentasche am Fenster", "en": "Ticket Pocket by the Window"},
         {"t": "dir", "de": "Am Fenster gibt es eine Tasche für Fahrkarten. Manchmal steckt darin ein Kern und daneben in großer Schrift „Einer reicht für heute“.", "en": "By the window there is a pocket for tickets. Sometimes there's a seed inside, and next to it, in big letters, “One is enough for today”."},
+        {"t": "reward", "id": "t13_haltestellenschild", "kind": "furniture", "when": "t13_wahl=haltestelle", "de": "Ein Haltestellenschild mit gemalter Sonne", "en": "A stop sign with a painted sun"},
+        {"t": "reward", "id": "t13_heimfahrticket", "kind": "item", "when": "t13_wahl=reisestand", "de": "Eine Fahrkarte mit dem Ziel: Hamstis Haus", "en": "A ticket with the destination: Hamsti's house"},
+        {"t": "dir", "when": "!found:G17", "de": "Eine von Hamstis Schubladen schließt nicht ganz. Dabei ist sie leer.", "en": "One of Hamsti's drawers won't quite close. And it's empty."},
         {"t": "set", "key": "t13_sonnenhaltestelle", "v": "1"}
       ]
     }

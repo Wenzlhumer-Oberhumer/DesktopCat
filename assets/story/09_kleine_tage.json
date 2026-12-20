@@ -120,7 +120,9 @@
      "title": {"de": "Die Rückkehr", "en": "The return"},
      "steps": [
        {"t": "dir", "de": "Kylie schläft auf der falschen Seite des Kissens. Ein Auge geht auf.", "en": "Kylie is asleep on the wrong side of the pillow. One eye opens.", "companion": true},
-       {"t": "say", "who": "kylie", "de": "Da bist du ja. Ich hab die gute Seite warm gehalten.", "en": "There you are. I kept the good side warm.", "companion": true}
+       {"t": "say", "who": "kylie", "de": "Da bist du ja. Ich hab die gute Seite warm gehalten.", "en": "There you are. I kept the good side warm.", "companion": true},
+       {"t": "dir", "when": "t01_wahl=decke", "de": "Kylies Decke liegt ausgebreitet daneben. Alle vier Ecken sind glatt gezogen.", "en": "Kylie's blanket lies spread out beside it. All four corners are pulled smooth."},
+       {"t": "dir", "when": "t01_wahl=burg", "de": "In der Ecke steht noch Kylies Deckenburg. In den Wänden sind vier kleine Beulen.", "en": "Kylie's blanket fort still stands in the corner. There are four little bumps in its walls."}
      ]},
     {"id": "D07", "thread": "days", "trigger": "visit_invite",
      "title": {"de": "Eine abgelehnte Einladung", "en": "A declined invitation"},
@@ -135,9 +137,13 @@
            ]},
           {"v": "gern", "de": "Komm gern vorbei", "en": "Do come over",
            "reply": [
-             {"t": "dir", "de": "Luna bringt zwei Lesebändchen mit. Eines ist ein Spaghetto.", "en": "Luna brings two ribbon bookmarks. One of them is a spaghetto."}
+             {"t": "dir", "de": "Luna bringt zwei Lesebändchen mit. Eines ist ein Spaghetto.", "en": "Luna brings two ribbon bookmarks. One of them is a spaghetto."},
+             {"t": "dir", "de": "Luna schiebt ihre Tasse ein Stück zur Seite, damit das Buch Platz hat.", "en": "Luna pushes her cup aside a little so the book has room."}
            ]}
-        ]}
+        ]},
+       {"t": "dir", "when": "d07_antwort=heute_nicht", "de": "Am Abend steckt ein Lesebändchen im Briefschlitz der Post. Es liegt an der Stelle, die Luna morgen noch einmal liest.", "en": "In the evening a ribbon bookmark is tucked into the post's letter slot. It marks the passage Luna will read again tomorrow."},
+       {"t": "dir", "when": "d07_antwort=gern & t02_wahl=taktgeber", "de": "Luna bleibt kurz bei ihrem alten Konzertschuh stehen und tippt ihn an. Er klopft den Takt zum Umblättern.", "en": "Luna stops for a moment by her old concert shoe and taps it. It knocks out the beat for turning the pages."},
+       {"t": "dir", "when": "d07_antwort=gern & t02_wahl=blumentopf", "de": "Luna bleibt kurz bei ihrem alten Konzertschuh stehen. Das Gänseblümchen darin wippt beim Umblättern.", "en": "Luna stops for a moment by her old concert shoe. The daisy inside bobs as she turns the pages."}
      ]},
     {"id": "D08", "thread": "days", "trigger": "toy_stuck",
      "title": {"de": "Ein viel zu kurzes Spiel", "en": "A far too short game"},
@@ -154,6 +160,10 @@
        {"t": "dir", "de": "Flocke hat sich eine kleine Mulde im Schnee gemacht. Drago steckt den Kopf hinein.", "en": "Flocke has made herself a little hollow in the snow. Drago sticks his head inside."},
        {"t": "say", "who": "drago", "de": "Das ist aber ein kleines Haus.", "en": "That's a small house."},
        {"t": "say", "who": "flocke", "de": "Es ist ein Hut für den Boden.", "en": "It's a hat for the ground."},
+       {"t": "dir", "when": "t05_wahl=knopf", "de": "Drago hält einen seiner zwei Glasknöpfe ins graue Licht. Das Mosaik fällt auf den Schnee.", "en": "Drago holds one of his two glass buttons up to the grey light. The mosaic falls onto the snow."},
+       {"t": "dir", "when": "t05_wahl=fassung", "de": "Drago hält seine Schachtel ins graue Licht. Das Mosaik auf dem Deckel glänzt im Schnee.", "en": "Drago holds his box up to the grey light. The mosaic on the lid shines in the snow."},
+       {"t": "dir", "when": "t16_wahl=papier", "de": "Zwischen den echten Flocken in der Mulde liegen ein paar gelochte Papierflocken.", "en": "Among the real flakes in the hollow lie a few punched paper flakes."},
+       {"t": "dir", "when": "t16_wahl=daumenkino", "de": "Flocke springt einmal in die Mulde, genau wie in ihrem Daumenkino.", "en": "Flocke leaps into the hollow once, just like in her flip book."},
        {"t": "action", "id": "d09_heim", "de": "Nach Hause gehen", "en": "Go home",
         "done": {"de": "Bei der Heimkehr schließt sich das Bild draußen. Im Haus stößt Kylie mit der Nase gegen eine trockene Fußmatte.", "en": "As you head home, the outdoor picture closes. Inside the house, Kylie bumps her nose against a dry doormat."}}
      ]},
@@ -181,7 +191,8 @@
           {"v": "ja", "de": "Ja", "en": "Yes"},
           {"v": "wie_gestern", "de": "Es war ungefähr wie gestern, und das war schön.", "en": "It was about the same as yesterday, and that was lovely."}
         ]},
-       {"t": "dir", "de": "Irgendwo schließt sich leise eine Schublade.", "en": "Somewhere, a drawer quietly closes."}
+       {"t": "dir", "de": "Irgendwo schließt sich leise eine Schublade.", "en": "Somewhere, a drawer quietly closes."},
+       {"t": "dir", "when": "!found:G10", "de": "Über dem Ofen schaukeln die Tassen an Zimts neuer Stange. Jede wirft einen etwas anderen kleinen Schatten.", "en": "Above the oven the cups sway on Zimt's new rail. Each one casts a slightly different little shadow."}
      ]}
   ]
 }

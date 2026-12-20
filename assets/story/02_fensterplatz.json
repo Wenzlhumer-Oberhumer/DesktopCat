@@ -162,6 +162,22 @@
      "t": "dir",
      "de": "Beim nächsten Start liegt Kylie gelegentlich quer.",
      "en": "From the next start on, Kylie sometimes lies sideways across her spot."
+    },
+    {
+     "t": "reward",
+     "id": "t01_decke",
+     "kind": "furniture",
+     "when": "t01_wahl=decke",
+     "de": "Kylies Decke mit allen vier Ecken",
+     "en": "Kylie's blanket, all four corners"
+    },
+    {
+     "t": "reward",
+     "id": "t01_deckenburg",
+     "kind": "furniture",
+     "when": "t01_wahl=burg",
+     "de": "Eine Deckenburg mit vier kleinen Beulen",
+     "en": "A blanket fort with four little bumps"
     }
    ]
   },
@@ -320,6 +336,22 @@
      "de": "Beim nächsten ruhigen Abend spielt Luna die gewählte Fassung. Ein winziges Gänseblümchen wippt dazu.",
      "en": "On the next quiet evening, Luna plays the version you chose. A tiny daisy bobs along.",
      "when": "t02_wahl=blumentopf"
+    },
+    {
+     "t": "reward",
+     "id": "t02_taktgeber",
+     "kind": "furniture",
+     "when": "t02_wahl=taktgeber",
+     "de": "Lunas Konzertschuh als Taktgeber",
+     "en": "Luna's concert shoe as a metronome"
+    },
+    {
+     "t": "reward",
+     "id": "t02_blumentopf",
+     "kind": "furniture",
+     "when": "t02_wahl=blumentopf",
+     "de": "Lunas Konzertschuh als Blumentopf mit Gänseblümchen",
+     "en": "Luna's concert shoe as a flower pot with a daisy"
     }
    ]
   },
@@ -468,6 +500,28 @@
      "t": "dir",
      "de": "Hachi begrüßt künftig eine Ente mit „Guten Morgen, Frau Doktor Quak!“.",
      "en": "From now on, Hachi greets one duck with “Good morning, Dr. Quack!”."
+    },
+    {
+     "t": "reward",
+     "id": "t03_hausnummer",
+     "kind": "item",
+     "when": "t03_wahl=adresse",
+     "de": "Eine schwimmende Hausnummer für den alten Stadtplan",
+     "en": "A floating house number for the old city map"
+    },
+    {
+     "t": "reward",
+     "id": "t03_uferbank",
+     "kind": "item",
+     "when": "t03_wahl=treffpunkt",
+     "de": "Ein winziges Bank-Symbol am Ufer des alten Stadtplans",
+     "en": "A tiny bench symbol on the old city map's riverbank"
+    },
+    {
+     "t": "dir",
+     "when": "stamp:T08 & !found:G16",
+     "de": "Auf dem Flussbild im Album sitzt am Ufer ein kleiner nasser Fußabdruck, der gestern noch nicht da war.",
+     "en": "On the river picture in the album there is a small wet footprint on the bank that wasn't there yesterday."
     }
    ]
   },
@@ -612,6 +666,22 @@
      "t": "dir",
      "de": "Balu wartet bei gemeinsamen Spielen auf langsamere Tiere. Unter der Zielflagge wachsen gelegentlich zwei gelbe Federn aus dem Gras.",
      "en": "In games together, Balu waits for slower animals. Now and then, two yellow feathers grow out of the grass under the finish flag."
+    },
+    {
+     "t": "reward",
+     "id": "t04_helferhuetchen",
+     "kind": "furniture",
+     "when": "t04_wahl=parcours",
+     "de": "Hütchen für den Helferparcours",
+     "en": "Cones for the helpers' course"
+    },
+    {
+     "t": "reward",
+     "id": "t04_picknickdecke",
+     "kind": "furniture",
+     "when": "t04_wahl=picknick",
+     "de": "Eine Picknickdecke unter der Zielflagge",
+     "en": "A picnic blanket under the finish flag"
     }
    ]
   },
@@ -750,6 +820,22 @@
      "de": "Später ziert das Muster den Deckel seiner Schachtel.",
      "en": "Later the pattern decorates the lid of his box.",
      "when": "t05_wahl=fassung"
+    },
+    {
+     "t": "reward",
+     "id": "t05_knopfpaar",
+     "kind": "item",
+     "when": "t05_wahl=knopf",
+     "de": "Ein Geschwisterpaar von Glasknöpfen mit dem Mosaik",
+     "en": "A sibling pair of glass buttons with the mosaic"
+    },
+    {
+     "t": "reward",
+     "id": "t05_schachtel",
+     "kind": "item",
+     "when": "t05_wahl=fassung",
+     "de": "Dragos Schachtel mit dem Mosaik auf dem Deckel",
+     "en": "Drago's box with the mosaic on its lid"
     }
    ]
   }

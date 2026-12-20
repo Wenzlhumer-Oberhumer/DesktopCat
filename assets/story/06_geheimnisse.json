@@ -50,6 +50,18 @@
     },
     {
      "t": "dir",
+     "when": "edition=full & t09_wahl=nachrichten",
+     "de": "Pip legt dir wortlos ein Stück Schal über die Knie. Daran hängen noch die acht kleinen Nachrichten.",
+     "en": "Without a word, Pip lays a piece of scarf over your knees. The eight little messages are still hanging from it."
+    },
+    {
+     "t": "dir",
+     "when": "edition=full & t09_wahl=naht",
+     "de": "Pip legt dir wortlos das Schalende mit der neunten Naht über die Knie.",
+     "en": "Without a word, Pip lays the end of the scarf with the ninth seam over your knees."
+    },
+    {
+     "t": "dir",
      "when": "edition=seasons",
      "de": "Die beiden Socken bleiben ordentlich nebeneinander auf der Lehne hängen. Daneben stehen sechs Spuren, und alle passen jetzt zusammen.",
      "en": "The two socks stay hanging neatly side by side on the backrest. Next to them are six tracks, and now they all add up."
@@ -346,6 +358,12 @@
      "when": "edition=full & t07_wahl=komoedie",
      "de": "Im Hut des Lakens entdeckst du eine kleine Tomate.",
      "en": "In the sheet's hat you discover a little tomato."
+    },
+    {
+     "t": "dir",
+     "when": "edition=full & t07_wahl=gruseloper",
+     "de": "Im Hut des Lakens steckt eine einzelne Rose.",
+     "en": "A single rose is tucked into the sheet's hat."
     }
    ]
   },

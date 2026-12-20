@@ -55,6 +55,7 @@
         {"t": "dir", "de": "Im Holz ist eine kleine gelbe Tür. Auf der Innenseite klebt ein silberner Stern mit einem abgebrochenen Zacken.", "en": "In the wood there is a little yellow door. Stuck to the inside is a silver star with one broken point."},
         {"t": "reward", "id": "stern", "kind": "item", "de": "Der silberne Stern mit dem abgebrochenen Zacken bleibt im Album.", "en": "The silver star with the broken point stays in your album."},
         {"t": "reward", "id": "knopfschale", "kind": "item", "de": "Die Eierschale wird eine Schale für Knöpfe.", "en": "The eggshell becomes a bowl for buttons."},
+        {"t": "dir", "when": "!found:G01", "de": "In der Eierschale klopft es noch einmal ganz leise nach.", "en": "Something taps very softly inside the eggshell, one more time."},
         {"t": "dir", "when": "kylie_adult", "de": "Kylie schnurrt bei dem Bild mit der halben Schale auf dem Po.", "en": "Kylie purrs at the picture with half a shell on her bottom."}
       ]
     },
@@ -77,6 +78,7 @@
           "done": {"de": "Danach öffnet sich der Umschlag.", "en": "Then the envelope opens."}},
         {"t": "note", "de": "Bescheinigung über einen hervorragenden Platz.\nGeprüft durch die Post. Zum Schlafen zugelassen.\nGilt auch verkehrt herum.", "en": "Certificate for an excellent spot.\nInspected by the Post. Approved for sleeping.\nAlso valid upside down."},
         {"t": "reward", "id": "bescheinigung", "kind": "album", "de": "Die Bescheinigung über einen hervorragenden Platz kommt ins Album.", "en": "The certificate for an excellent spot goes into your album."},
+        {"t": "dir", "when": "!found:G02", "de": "Auf der Rückseite der Bescheinigung drückt sich etwas Geschriebenes durch.", "en": "Something written on the back of the certificate shows faintly through."},
         {"t": "dir", "de": "Kylie prüft die zweite Bestimmung sofort.", "en": "Kylie tests the second provision at once."},
         {"t": "say", "who": "milla", "de": "Ich darf nur lesen, was außen steht. Und wenn sich jemand umentscheidet, darf der Absender sein Später streichen. Dann nehme ich den Brief gleich mit.", "en": "I'm only allowed to read what's on the outside. And if someone changes their mind, the sender may cross out their Later. Then I take the letter along straight away."},
         {"t": "dir", "de": "Beim Einpacken fällt ein vergilbtes Foto heraus. Auf der Rückseite steht „Zum ersten Lichterfrühstück“.", "en": "As she packs up, a yellowed photo falls out. On the back it says “For the first Breakfast of Lights.”"},
@@ -127,7 +129,8 @@
           ]},
         {"t": "reward", "id": "schluesselband", "kind": "item", "when": "h03_weg=schluessel", "de": "Schlüsselband aus Zuckerschnur", "en": "Sugar-string key lanyard"},
         {"t": "dir", "de": "Als der Saal abgeschlossen wird, tippt etwas zweimal unter den Dielen.", "en": "As the hall is locked up, something taps twice beneath the floorboards."},
-        {"t": "dir", "companion": true, "de": "Kylie tippt zweimal zurück. Das Geräusch hört auf.", "en": "Kylie taps twice back. The sound stops."}
+        {"t": "dir", "companion": true, "de": "Kylie tippt zweimal zurück. Das Geräusch hört auf.", "en": "Kylie taps twice back. The sound stops."},
+        {"t": "dir", "when": "!found:G04", "de": "Zimt bleibt noch einen Moment in der Tür stehen und schaut in den leeren Saal, als hätte er etwas sagen wollen.", "en": "Zimt stays in the doorway a moment longer and looks into the empty hall, as if he had meant to say something."}
       ]
     },
     {
@@ -169,7 +172,8 @@
         {"t": "dir", "companion": true, "de": "Auf der fertigen Einladung sind zwei kleine Glocken abgebildet. Kylie drückt ihre Nase unter die Zeichnung, als könnte sie daran riechen, wie laut das war.", "en": "The finished invitation shows two little bells. Kylie presses her nose under the drawing as if she could smell how loud it was."},
         {"t": "say", "who": "hachi", "de": "Meine Oma hat die Milch dreimal warm gemacht.", "en": "My granny warmed the milk up three times."},
         {"t": "dir", "de": "Im Album taucht die Frage auf, ob Luna damals überhaupt geläutet hat.", "en": "A question appears in the album: did Luna actually ring the bell back then?"},
-        {"t": "reward", "id": "h04_karten", "kind": "album", "de": "Albumblatt: alle sieben Karten der Tischdecke", "en": "Album page: all seven cards from the tablecloth"}
+        {"t": "reward", "id": "h04_karten", "kind": "album", "de": "Albumblatt: alle sieben Karten der Tischdecke", "en": "Album page: all seven cards from the tablecloth"},
+        {"t": "dir", "when": "stamp:T10 & !found:G06", "de": "Am Saum der Tischdecke ist ein feines Muster, das zu Mimis Marke passt.", "en": "There is a fine pattern on the hem of the tablecloth that matches Mimi's stamp."}
       ]
     },
     {
@@ -215,7 +219,8 @@
         {"t": "dir", "when": "h05_treffen=becher", "de": "Was sie dir geben will, lässt Luna in einem kleinen Korb an der Becherschnur über die Gasse gleiten.", "en": "Whatever she wants to give you, Luna sends sliding across the lane in a little basket on the cup string."},
         {"t": "reward", "id": "seilfaser", "kind": "item", "when": "h05_antwort=seil", "de": "Gestreifte Seilfaser", "en": "Striped rope fibre"},
         {"t": "dir", "de": "Sie gibt dir außerdem die kleine hölzerne Zugmarke der Glocke. Zwei tiefe Druckstellen belegen zwei Züge. Das Seil führt durch die Zimmerdecke in einen versiegelten Dachkasten.", "en": "She also gives you the bell's little wooden pull tag. Two deep dents prove two pulls. The rope runs up through the ceiling into a sealed roof box."},
-        {"t": "reward", "id": "zugmarke", "kind": "item", "de": "Hölzerne Zugmarke der Glocke", "en": "The bell's wooden pull tag"}
+        {"t": "reward", "id": "zugmarke", "kind": "item", "de": "Hölzerne Zugmarke der Glocke", "en": "The bell's wooden pull tag"},
+        {"t": "dir", "when": "!found:G07", "de": "Auf Lunas Notenständer ist eine einzelne Note mit Bleistift eingekreist.", "en": "On Luna's music stand a single note is circled in pencil."}
       ]
     },
     {
@@ -386,6 +391,7 @@
         {"t": "say", "who": "milla", "when": "h09_besuch=besuch", "de": "Für mich schon. Ich esse auch mit Krümeln im Bett.", "en": "It does for me. I eat with crumbs in bed too."},
         {"t": "note", "when": "h09_besuch=post", "de": "Liebe Milla,\nich bin übrigens noch ein bisschen böse. Geht das zusammen mit Frühstück?\nLuna", "en": "Dear Milla,\nby the way, I'm still a little cross. Does that go with breakfast?\nLuna"},
         {"t": "note", "when": "h09_besuch=post", "de": "Liebe Luna,\nfür mich schon. Ich esse auch mit Krümeln im Bett.\nMilla", "en": "Dear Luna,\nit does for me. I eat with crumbs in bed too.\nMilla"},
+        {"t": "dir", "when": "!found:G09", "de": "Beide blauen Umschläge haben an derselben Ecke einen kleinen braunen Fleck.", "en": "Both blue envelopes have a small brown stain on the same corner."},
         {"t": "reward", "id": "h09_bueroklammer", "kind": "album", "de": "Die beiden blauen Umschläge, mit einer Büroklammer zusammengeheftet", "en": "The two blue envelopes, held together with a paper clip"}
       ]
     },
@@ -433,6 +439,8 @@
       "title": {"de": "Das kleinste Geräusch der Stadt", "en": "The Smallest Sound in Town"},
       "steps": [
         {"t": "dir", "de": "Generalprobe. Zimt hebt den Holzlöffel. Hachi schließt die Augen. Luna nimmt das Seil. Aus dem neuen Nestzimmer kommt ein leises „Piep“.", "en": "Dress rehearsal. Zimt raises the wooden spoon. Hachi closes his eyes. Luna takes hold of the rope. From the new nest room comes a soft “Peep.”"},
+        {"t": "dir", "when": "t03_wahl=adresse", "de": "Aus Hachis Tasche schaut der alte Stadtplan. Die schwimmende Hausnummer ist frisch nachgezogen.", "en": "The old city map sticks out of Hachi's bag. The floating house number has been freshly traced over."},
+        {"t": "dir", "when": "t03_wahl=treffpunkt", "de": "Aus Hachis Tasche schaut der alte Stadtplan. Das kleine Bank-Symbol am Ufer ist frisch nachgezogen.", "en": "The old city map sticks out of Hachi's bag. The little bench symbol on the bank has been freshly traced over."},
         {"t": "say", "who": "luna", "de": "Ach, du meine Güte.", "en": "Oh, my goodness."},
         {"t": "dir", "de": "Milla springt auf, um die Glocke einzupacken. Diesmal bleibt sie in der Tür stehen.", "en": "Milla jumps up to wrap the bell. This time she stops in the doorway."},
         {"t": "say", "who": "milla", "de": "Ich würde jetzt gern die Glocke einpacken. Weiß auch jemand, wie wir dann die anderen erreichen?", "en": "I'd really like to wrap up the bell now. Does anyone also know how we'd reach the others then?"},
@@ -498,6 +506,8 @@
         {"t": "reward", "id": "fruehstueckstisch", "kind": "furniture", "when": "h10_fest=A & !replay", "de": "Offener Frühstückstisch als wiederkehrender Treffpunkt", "en": "An open breakfast table as a regular meeting place"},
         {"t": "reward", "id": "lieferkorb", "kind": "furniture", "when": "h10_fest=B & !replay", "de": "Lieferkorb mit kleinen Dankesbriefen aus den Gassen", "en": "A delivery basket with little thank-you letters from the lanes"},
         {"t": "reward", "id": "leuchtende_fensterbank", "kind": "furniture", "when": "h10_fest=C & !replay", "de": "Eine leuchtende Fensterbank für ruhige Treffen auf Distanz", "en": "A glowing windowsill for calm meetings at a distance"},
+        {"t": "dir", "when": "t02_wahl=taktgeber", "de": "Jemand hat Lunas alten Konzertschuh mitgebracht. Neben ihrer Tasse klopft er leise den Takt.", "en": "Someone has brought Luna's old concert shoe. Next to her cup it softly taps the beat."},
+        {"t": "dir", "when": "t02_wahl=blumentopf", "de": "Jemand hat Lunas alten Konzertschuh mitgebracht. Neben ihrer Tasse wippt darin ein winziges Gänseblümchen.", "en": "Someone has brought Luna's old concert shoe. Next to her cup a tiny daisy bobs inside it."},
         {"t": "dir", "de": "Luna nimmt einen Schluck Tee. Der erste, den man sie in dieser Geschichte trinken sieht.", "en": "Luna takes a sip of tea. The first one you see her drink in this whole story."},
         {"t": "say", "who": "luna", "de": "Kalt.", "en": "Cold."},
         {"t": "dir", "de": "Eine halbe Sekunde Stille.", "en": "Half a second of silence."},
@@ -510,6 +520,8 @@
         {"t": "dir", "de": "Zurück zu Hause schiebt sich ein winziger Brief unter Kylies Kissen hervor.", "en": "Back home, a tiny letter slides out from under Kylie's cushion."},
         {"t": "note", "de": "An die Post unter meinem Bett\nHeute darfst du später aufmachen.\nIch passe auf die Tür auf.\n\nK.", "en": "To the Post under my bed\nToday you may open later.\nI'll keep an eye on the door.\n\nK."},
         {"t": "dir", "de": "Kylie setzt sich eine Pfotenbreite neben die Tür. Hinter dem Holz beginnt jemand so laut zu schnarchen, dass das „Heute geöffnet“-Schild im Takt wackelt.", "en": "Kylie sits down one paw's width from the door. Behind the wood, someone starts snoring so loudly that the “Open today” sign wobbles in time."},
+        {"t": "dir", "when": "!found:G19", "de": "Im Album hat sich der allererste Brief umgedreht. Auf seiner Rückseite steht eine winzige Adresse.", "en": "In the album the very first letter has turned over. There is a tiny address on its back."},
+        {"t": "dir", "when": "!found:G20", "de": "Unter Kylies erstem Kissen zieht es ein bisschen, als würde dahinter jemand umräumen.", "en": "There is a slight draught under Kylie's first cushion, as if someone behind it were moving things around."},
         {"t": "reward", "id": "posttuer", "kind": "furniture", "de": "Das gelbe Posttürchen", "en": "The little yellow post door"},
         {"t": "reward", "id": "brief_zukunft", "kind": "item", "de": "Briefpapier für einen Brief an dein eigenes zukünftiges Tier", "en": "Writing paper for a letter to your own future pet"},
         {"t": "reward", "id": "schlussfoto", "kind": "album", "de": "Ein frei wählbares Schlussfoto", "en": "A closing photo of your choice"},
