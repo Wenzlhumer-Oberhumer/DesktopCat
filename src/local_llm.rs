@@ -802,6 +802,9 @@ pub fn run_full_benchmark(
         if let Some((m, _)) = best {
             drop_model(m);
         }
+        // The user said no: don't restart the multi-GB download on every launch (Settings can still run it).
+        cfg.set_bool("ai.bench_cancelled", true);
+        cfg.save();
         return Err("Leistungstest abgebrochen".into());
     }
     let (winner, _) = best.ok_or("Kein Modell lief auf diesem PC")?;
@@ -835,6 +838,7 @@ fn free_disk_gb(_: &Path) -> f32 {
 /// Fresh installs have no model: run the test once in the background so chat works out of the box.
 pub fn needs_first_benchmark(cfg: &Config) -> bool {
     cfg.get_bool("ai.enabled", true)
+        && !cfg.get_bool("ai.bench_cancelled", false)
         && cfg.get_str("ai.bench_pick", "").is_empty()
         && !Model::ALL.into_iter().any(|m| find_model(cfg, m).is_some())
 }

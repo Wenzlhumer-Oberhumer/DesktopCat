@@ -94,6 +94,10 @@ impl App {
                 bubble.tick();
                 input_bar.tick();
                 icard.tick(&mut *win_actions);
+            } else if !companions.is_empty() {
+                // "Hide everything" / fullscreen: companions go too; they respawn once the cat is back.
+                companions.clear();
+                companions_raw.clear();
             }
             if !bed_fullscreen_hidden {
                 bed.tick();

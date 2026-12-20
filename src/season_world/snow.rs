@@ -235,15 +235,23 @@ pub fn parse_chat_intent(msg: &str) -> Option<ChatIntent> {
     // "aus"/"weg" are also common verb particles: only an off-command right next to the noun
     // ("Schnee aus", "kein Schnee", "aus mit dem Schnee", "stop the snow") counts.
     let off_words = ["aus", "stop", "stopp", "stoppen", "off", "weg", "kein", "keinen", "no", "aufhören"];
-    let off = words.iter().enumerate().any(|(i, w)| {
-        off_words.contains(w)
-            && words.iter().enumerate().any(|(k, n)| (nouns.contains(n) || n.contains("schneesturm") || *n == "blizzard") && i.abs_diff(k) <= 3)
-    });
+    // Presets replace the whole profile, so they need a command, not just a mention
+    // ("we had a blizzard yesterday", "Schnee aus Watte"): a bare keyword, a request word,
+    // or a message that starts with the off-word ("kein Schnee mehr", "aus mit dem Schnee").
+    let command = words.len() <= 2
+        || off_words.contains(&words[0])
+        || has(&["mach", "mache", "macht", "make", "start", "starte", "starten", "bitte", "please", "lass", "let",
+            "schalte", "schalt", "turn", "switch", "stop", "stopp", "stoppen", "aufhören"]);
+    let off = command
+        && words.iter().enumerate().any(|(i, w)| {
+            off_words.contains(w)
+                && words.iter().enumerate().any(|(k, n)| (nouns.contains(n) || n.contains("schneesturm") || *n == "blizzard") && i.abs_diff(k) <= 3)
+        });
     if has(&["schneesturm", "blizzard", "snowstorm"]) {
-        return Some(ChatIntent::Preset(if off { "normal" } else { "blizzard" }));
+        return command.then_some(ChatIntent::Preset(if off { "normal" } else { "blizzard" }));
     }
     if has(&["tauwetter", "thaw"]) {
-        return Some(ChatIntent::Preset("thaw"));
+        return command.then_some(ChatIntent::Preset("thaw"));
     }
     if !has(nouns) {
         return None;
@@ -351,6 +359,8 @@ mod tests {
             ("kein Schnee mehr", Preset("off")),
             ("mehr Schnee?", More),
             ("aus mit dem Schnee", Preset("off")),
+            ("mach einen Schneesturm", Preset("blizzard")),
+            ("Schneesturm aus", Preset("normal")),
         ] {
             assert_eq!(parse_chat_intent(msg), Some(want), "{msg}");
         }
@@ -370,6 +380,10 @@ mod tests {
             "Draußen liegt kein Schnee",
             "snow day, no school",
             "Kommt morgen mehr Schnee?",
+            "Ich habe Angst vor dem Schneesturm",
+            "we had a blizzard yesterday",
+            "Schnee aus Watte",
+            "Blätter aus Papier",
             "Wird es mehr Schnee geben?",
             "",
         ] {

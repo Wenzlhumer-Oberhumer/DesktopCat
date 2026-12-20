@@ -44,7 +44,7 @@ pub fn unlocked(store: &MemoryStore) -> &'static [Ticker] {
     if store.get_stat("game_sandbox").as_deref() == Some("1") {
         return TICKERS; // sandbox mode (mirrored by goals::tick)
     }
-    let days = super::pets(store).iter().map(|p| p.days).fold(0.0, f64::max) as usize;
+    let days = active_days(store);
     // Anything still held (e.g. bought in sandbox) stays listed so it can be sold.
     let held: Vec<String> = store
         .with_db(|db| {
@@ -55,6 +55,12 @@ pub fn unlocked(store: &MemoryStore) -> &'static [Ticker] {
         .unwrap_or_default();
     let n = held.iter().filter_map(|s| TICKERS.iter().position(|t| t.symbol == s)).map(|i| i + 1).fold(5 + days / 5, usize::max);
     &TICKERS[..n.min(TICKERS.len())]
+}
+
+/// Real calendar days the app ran (written by sim::tick), not growth progress: Kylie starts as an
+/// adult with `days` = 36..180, which would open the whole market on day one.
+fn active_days(store: &MemoryStore) -> usize {
+    store.with_db(|db| db.query_row("SELECT COALESCE(MAX(active_days), 0) FROM pets", [], |r| r.get::<_, i64>(0))).unwrap_or(0).max(0) as usize
 }
 
 pub fn ticker(symbol: &str) -> Option<&'static Ticker> {
@@ -135,7 +141,7 @@ pub fn buy(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, spend: i64,
     let t = check(cfg, store, p, symbol, consent)?;
     // Held-but-locked tickers (left over from sandbox) are listed for selling only.
     let sandbox = store.get_stat("game_sandbox").as_deref() == Some("1");
-    let days = super::pets(store).iter().map(|p| p.days).fold(0.0, f64::max) as usize;
+    let days = active_days(store);
     if !sandbox && !TICKERS[..(5 + days / 5).min(TICKERS.len())].iter().any(|x| x.symbol == symbol) {
         return Err(MoneyError::Invalid);
     }
@@ -227,7 +233,9 @@ mod tests {
         let store = crate::game::test_store("market");
         let cfg = Config::load(store.path.with_file_name("config.json"));
         ensure_kylie(&cfg, &store);
-        assert!(unlocked(&store).len() >= 5);
+        assert_eq!(unlocked(&store).len(), 5, "adult Kylie's growth days must not unlock tickers");
+        store.with_db(|db| db.execute("UPDATE pets SET active_days=10 WHERE id=1", [])).unwrap();
+        assert_eq!(unlocked(&store).len(), 7);
         let kid = adopt(&store, "Mini", "cat_luna", Stage::Teen, Speed::Normal, serde_json::json!({})).unwrap();
         let teen = pet(&store, kid).unwrap();
         assert_eq!(buy(&cfg, &store, &teen, "PFOT", 5, Consent::confirmed()), Err(MoneyError::Invalid));
