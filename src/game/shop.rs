@@ -1,7 +1,7 @@
 //! Shop catalog, daily offers, buying/selling and feeding with learned food preferences.
 
 use super::money::{self, Consent, MoneyError};
-use super::{log_event, Difficulty, Pet};
+use super::{log_event, Difficulty, Pet, Speed, Stage};
 use crate::config::Config;
 use crate::memory_store::MemoryStore;
 use chrono::{Datelike, Local};
@@ -95,21 +95,56 @@ pub fn todays_offers() -> Vec<&'static str> {
     out
 }
 
-pub fn available(it: &Item) -> bool {
+pub fn in_season(it: &Item) -> bool {
     it.months.is_empty() || it.months.contains(&Local::now().month())
+}
+
+/// What an item needs besides its season: the buyer's life stage and found story secrets.
+pub fn needs(it: &Item) -> (Stage, usize) {
+    match it.id {
+        "toy:feather" | "home:tree" => (Stage::Kitten, 0),
+        "food:cake" => (Stage::Juvenile, 0),
+        "home:lamp" => (Stage::Egg, 1),
+        _ => (Stage::Egg, 0),
+    }
+}
+
+/// Offered right now to a buyer of `stage` after `finds` discoveries.
+pub fn unlocked(it: &Item, stage: Stage, finds: usize) -> bool {
+    let (st, n) = needs(it);
+    in_season(it) && stage >= st && finds >= n
+}
+
+/// Food and toys are small everyday buys: purse cash only. Furniture may also come from the bank.
+pub fn cash_only(it: &Item) -> bool {
+    it.kind != Kind::Furniture
+}
+
+/// Whose age unlocks goods: a purse's pet, or the oldest active pet for the shared bank.
+pub fn buyer_stage(pets: &[Pet], speed: Speed, account: &str) -> Stage {
+    let stage = |p: &Pet| p.stage(speed).0;
+    match account.strip_prefix("cash:").and_then(|s| s.parse::<i64>().ok()) {
+        Some(id) => pets.iter().find(|p| p.id == id).map(stage),
+        None => pets.iter().filter(|p| p.active).map(stage).max(),
+    }
+    .unwrap_or(Stage::Egg)
 }
 
 /// Buys `n` items for `owner` ("shared" pantry or a pet id) from `account`. One transaction.
 pub fn buy(store: &MemoryStore, cfg: &Config, account: &str, owner: &str, id: &str, n: i64, consent: Consent) -> Result<i64, MoneyError> {
     let it = item(id).ok_or(MoneyError::Invalid)?;
-    if n <= 0 || !available(it) {
+    let stage = buyer_stage(&super::pets(store), Speed::from_cfg(cfg), account);
+    if n <= 0 || !unlocked(it, stage, super::discoveries(store)) {
         return Err(MoneyError::Invalid);
     }
     if !consent.by_player() {
         return Err(MoneyError::NoConsent);
     }
+    if account == "bank" && cash_only(it) {
+        return Err(MoneyError::CashOnly);
+    }
     let total = price(cfg, it) * n;
-    store
+    let r = store
         .with_db(|db| {
             let tx = db.transaction()?;
             let r = money::book(&tx, account, -total, it.de, Some(id)).and_then(|_| money::add_item(&tx, owner, id, n));
@@ -118,7 +153,26 @@ pub fn buy(store: &MemoryStore, cfg: &Config, account: &str, owner: &str, id: &s
                 Err(e) => Ok(Err(e)),
             }
         })
-        .map_err(MoneyError::from)?
+        .map_err(MoneyError::from)?;
+    if r == Err(MoneyError::Insufficient) {
+        crate::story::fire(store, cfg, "cant_afford");
+    }
+    r
+}
+
+/// Automatic purchase the player enabled (absence care): pay and stock up in one transaction.
+/// Never a trade, so no consent; the CHECK constraint still refuses overdrafts.
+pub(crate) fn auto_buy(store: &MemoryStore, account: &str, owner: &str, it: &Item, cost: i64, memo: &str) -> bool {
+    store
+        .with_db(|db| {
+            let tx = db.transaction()?;
+            if money::book(&tx, account, -cost, memo, Some(it.id)).and_then(|_| money::add_item(&tx, owner, it.id, 1)).is_err() {
+                return Ok(false);
+            }
+            tx.commit()?;
+            Ok(true)
+        })
+        .unwrap_or(false)
 }
 
 /// Sells one item back for half the current price (never the full price).
@@ -219,10 +273,14 @@ mod tests {
         assert_eq!(todays_offers().len(), 3);
         let p = price(&cfg, item("food:fish").unwrap());
         assert_eq!(buy(&store, &cfg, "cash:1", "shared", "food:fish", 2, Consent::automatic()), Err(MoneyError::NoConsent));
+        // Food is purse-cash only: a full shared bank can't pay for it.
+        assert_eq!(buy(&store, &cfg, "bank", "shared", "food:fish", 1, Consent::confirmed()), Err(MoneyError::CashOnly));
+        assert_eq!(money::balance(&store, "bank"), 50);
         assert_eq!(buy(&store, &cfg, "cash:1", "shared", "food:fish", 2, Consent::confirmed()), Ok(2 * p));
         assert_eq!(money::balance(&store, "cash:1"), 25 - 2 * p);
         assert_eq!(buy(&store, &cfg, "cash:1", "shared", "food:cake", 99, Consent::confirmed()), Err(MoneyError::Insufficient));
         assert_eq!(money::qty(&store, "shared", "food:cake"), 0);
+        assert!(crate::story::Story::new(&store, "main").event_seen("cant_afford"));
         let back = sell(&store, &cfg, "cash:1", "shared", "food:fish", Consent::confirmed()).unwrap();
         assert!(back <= p / 2 + 1 && back < p);
         let mut kylie = crate::game::pet(&store, 1).unwrap();
@@ -231,5 +289,23 @@ mod tests {
         assert_eq!(kylie.hunger, 55.0);
         assert_eq!(crate::game::pet(&store, 1).unwrap().prefs["food:fish"], 1.0);
         assert!(feed(&store, &mut kylie, "food:fish").is_none(), "only one fish left after selling one");
+    }
+
+    #[test]
+    fn unlocks_follow_age_and_discoveries() {
+        let store = crate::game::test_store("shop_unlock");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        let kid = crate::game::adopt(&store, "Mini", "cat_luna", Stage::Baby, Speed::Normal, serde_json::json!({})).unwrap();
+        let purse = format!("cash:{kid}");
+        // A baby's purse can't buy cake or a feather wand yet; the adult household's bank can buy furniture.
+        assert_eq!(buy(&store, &cfg, &purse, "shared", "food:cake", 1, Consent::confirmed()), Err(MoneyError::Invalid));
+        assert_eq!(buy(&store, &cfg, &purse, "shared", "toy:feather", 1, Consent::confirmed()), Err(MoneyError::Invalid));
+        assert!(buy(&store, &cfg, &purse, "shared", "food:kibble", 1, Consent::confirmed()).is_ok());
+        assert!(buy(&store, &cfg, "bank", "shared", "home:plant", 1, Consent::confirmed()).is_ok());
+        // The floor lamp waits for the first story discovery.
+        assert_eq!(buy(&store, &cfg, "bank", "shared", "home:lamp", 1, Consent::confirmed()), Err(MoneyError::Invalid));
+        store.with_db(|db| db.execute("INSERT INTO story(profile, key, value) VALUES ('main', 'found:G01', '1')", [])).unwrap();
+        assert!(buy(&store, &cfg, "bank", "shared", "home:lamp", 1, Consent::confirmed()).is_ok());
     }
 }

@@ -9,6 +9,7 @@ use crate::config::Config;
 use crate::dialogs::bi;
 use crate::memory_store::MemoryStore;
 use chrono::{Duration, NaiveDate, TimeZone};
+use rusqlite::params;
 
 /// Inserts `key` once; true only for the caller that inserted it (atomic in SQLite).
 pub fn claim(store: &MemoryStore, key: &str) -> bool {
@@ -30,6 +31,74 @@ fn stat_f(store: &MemoryStore, key: &str) -> f64 {
 
 fn local_day(now: f64) -> NaiveDate {
     chrono::Local.timestamp_opt(now as i64, 0).single().map_or_else(|| chrono::Local::now().date_naive(), |d| d.date_naive())
+}
+
+// ---------- growth ----------
+
+/// A success (reached goal, focus session, finished expedition or story adventure) grants the
+/// participating pet one active day, at most once per calendar day. Forward only: a clock set
+/// back never grants again. Calendar rollover and absence grant nothing. Returns a stage line.
+pub fn grow(store: &MemoryStore, cfg: &Config, pet_id: i64, day: NaiveDate) -> Option<String> {
+    let speed = Speed::from_cfg(cfg);
+    let before = pet(store, pet_id).filter(|p| p.active)?.stage(speed).0;
+    let step = if cfg.get_bool("game.growth_paused", false) { 0.0 } else { 1.0 };
+    let granted = store
+        .with_db(|db| {
+            let tx = db.transaction()?;
+            // ponytail: a stats key instead of a pets.last_growth_day column (no schema change).
+            let n = tx.execute(
+                "INSERT INTO stats(key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE excluded.value > stats.value",
+                params![format!("growth_day:{pet_id}"), day.format("%Y-%m-%d").to_string()],
+            )?;
+            if n == 1 {
+                // Paused growth still counts the active day (market unlock), just not the stage.
+                tx.execute("UPDATE pets SET active_days = active_days + 1, progress = progress + ?2 WHERE id=?1", params![pet_id, step])?;
+            }
+            tx.commit()?;
+            Ok(n == 1)
+        })
+        .unwrap_or(false);
+    let p = pet(store, pet_id).filter(|_| granted)?;
+    let after = p.stage(speed).0;
+    if after == before {
+        return None;
+    }
+    if p.id != 1 && after == Stage::Adult {
+        store.set_stat("life_grew_up", "1");
+    }
+    let line = format!("🎉 {} ist jetzt {}!", p.name, after.label());
+    log_event(store, Some(p.id), "stage", &line);
+    Some(line)
+}
+
+/// Daily and weekly tasks are claimed in `crate::quests` (`qdone:` / `wdone:` keys). Each one
+/// seen here for the first time is a reached goal for every pet at home (they all took part).
+/// Yesterday is scanned too, for a task finished just before midnight.
+fn settle_quests(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
+    let day = local_day(now);
+    let keys: Vec<String> = store
+        .with_db(|db| {
+            let mut st = db.prepare("SELECT key FROM stats WHERE key LIKE ?1 OR key LIKE ?2 OR key LIKE ?3")?;
+            let pats = [
+                format!("qdone:{}:%", day.format("%Y-%m-%d")),
+                format!("qdone:{}:%", (day - Duration::days(1)).format("%Y-%m-%d")),
+                format!("wdone:{}:%", crate::quests::week_key(day)),
+            ];
+            let rows = st.query_map(pats, |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>();
+            rows
+        })
+        .unwrap_or_default();
+    let mut lines = Vec::new();
+    for k in keys {
+        if claim(store, &format!("seen:{k}")) {
+            crate::story::fire(store, cfg, "goal_done");
+            for p in pets(store).iter().filter(|p| !is_away(p, now)) {
+                lines.extend(grow(store, cfg, p.id, day));
+            }
+        }
+    }
+    lines
 }
 
 /// Tiny deterministic hash for rewards, so a re-run of the same expedition gives the same loot.
@@ -104,14 +173,11 @@ pub fn cancel_focus(store: &MemoryStore) {
     store.set_stat("focus:until", "0");
 }
 
-fn settle_focus(store: &MemoryStore, now: f64) -> Option<String> {
-    let (pid, until) = focus(store)?;
-    if until > now {
-        return None;
-    }
+fn settle_focus(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
+    let Some((pid, until)) = focus(store).filter(|f| f.1 <= now) else { return Vec::new() };
     cancel_focus(store);
     if !claim(store, &format!("focus_paid:{}", until as i64)) {
-        return None;
+        return Vec::new();
     }
     crate::quests::reward(store, FOCUS_REWARD, "Fokuszeit");
     let _ = crate::achievements::record_achievement_event(store, "focus_sessions_done", 1);
@@ -123,7 +189,10 @@ fn settle_focus(store: &MemoryStore, now: f64) -> Option<String> {
         format!("⏱ Fokuszeit geschafft! {name} hat fleißig mitgearbeitet. +{FOCUS_REWARD}🍪")
     };
     log_event(store, Some(pid), "focus", &line);
-    Some(line)
+    crate::story::fire(store, cfg, "goal_done");
+    let mut lines = vec![line];
+    lines.extend(grow(store, cfg, pid, local_day(now)));
+    lines
 }
 
 // ---------- expeditions ----------
@@ -178,8 +247,8 @@ pub fn start_expedition(cfg: &Config, store: &MemoryStore, pet_id: i64, trip: us
 }
 
 /// Pays a finished expedition once (also after any absence) and brings the pet home.
-fn settle_expedition(store: &MemoryStore, p: &Pet, now: f64) -> Option<String> {
-    let until = away_until(p).filter(|u| *u <= now)?;
+fn settle_expedition(store: &MemoryStore, cfg: &Config, p: &Pet, now: f64) -> Vec<String> {
+    let Some(until) = away_until(p).filter(|u| *u <= now) else { return Vec::new() };
     let paid = claim(store, &format!("exp:{}:{}", p.id, until as i64));
     if let Some(mut fresh) = pet(store, p.id) {
         if let Some(h) = fresh.habits.as_object_mut() {
@@ -189,7 +258,7 @@ fn settle_expedition(store: &MemoryStore, p: &Pet, now: f64) -> Option<String> {
         save_pet(store, &fresh);
     }
     if !paid {
-        return None;
+        return Vec::new();
     }
     let trip = TRIPS[(p.habits["expedition_trip"].as_u64().unwrap_or(0) as usize).min(TRIPS.len() - 1)];
     let r = mix(p.id as u64, until as u64);
@@ -212,7 +281,9 @@ fn settle_expedition(store: &MemoryStore, p: &Pet, now: f64) -> Option<String> {
         format!("🎒 {} ist zurück und {de} +{coins}🍪, {n}× {} {}", p.name, food.icon, food.de)
     };
     log_event(store, Some(p.id), "expedition", &line);
-    Some(line)
+    let mut lines = vec![line];
+    lines.extend(grow(store, cfg, p.id, local_day(now)));
+    lines
 }
 
 // ---------- friendships & visits ----------
@@ -348,9 +419,15 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
     set_if_changed(store, "game_sandbox", if mode(cfg) == "sandbox" { "1" } else { "0" });
     let all = pets(store);
     for p in &all {
-        lines.extend(settle_expedition(store, p, now));
+        lines.extend(settle_expedition(store, cfg, p, now));
     }
-    lines.extend(settle_focus(store, now));
+    lines.extend(settle_focus(store, cfg, now));
+    lines.extend(settle_quests(store, cfg, now));
+    // Left by sim::tick after ≥ 8 h away. Fired here, once the player is back and the welcome
+    // summary is out, instead of inside the catch-up itself.
+    if store.with_db(|db| db.execute("DELETE FROM stats WHERE key='absence_return'", [])).unwrap_or(0) == 1 {
+        crate::story::fire(store, cfg, "return_after_absence");
+    }
     grow_friendships(store, &all, now);
     lines.extend(check_achievements(store, cfg));
     lines
@@ -360,6 +437,14 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::game::{adopt, ensure_kylie};
+
+    fn active(store: &MemoryStore, id: i64) -> i64 {
+        store.with_db(|db| db.query_row("SELECT active_days FROM pets WHERE id=?1", [id], |r| r.get(0))).unwrap()
+    }
+
+    fn seen(store: &MemoryStore, ev: &str) -> bool {
+        crate::story::Story::new(store, "main").event_seen(ev)
+    }
 
     fn setup(tag: &str) -> (MemoryStore, Config, i64) {
         let store = crate::game::test_store(tag);
@@ -395,6 +480,63 @@ mod tests {
         tick(&store, &cfg, t0 + 7.0 * 3600.0);
         assert_eq!(money::balance(&store, &stale.cash_account()), cash1);
         assert!(away_until(&pet(&store, id).unwrap()).is_none());
+        assert_eq!(active(&store, id), 1, "a finished expedition is one active day, once");
+    }
+
+    #[test]
+    fn growth_comes_from_successes_once_per_day_never_from_the_clock() {
+        let (store, cfg, _) = setup("growth");
+        let days = |id: i64| pet(&store, id).unwrap().days;
+        let d0 = days(1);
+        let now = chrono::Local::now().timestamp() as f64;
+        let day = local_day(now);
+        // Plain start and a new calendar day with the app running: no growth.
+        let mut k = pet(&store, 1).unwrap();
+        k.last_active_day = Some("2000-01-01".into());
+        save_pet(&store, &k);
+        super::super::sim::tick(&store, &cfg, now);
+        super::super::sim::tick(&store, &cfg, now + 60.0);
+        assert_eq!((days(1), active(&store, 1)), (d0, 0));
+        // Two successes on the same day: one active day.
+        grow(&store, &cfg, 1, day);
+        grow(&store, &cfg, 1, day);
+        assert_eq!((days(1), active(&store, 1)), (d0 + 1.0, 1));
+        // Clock set back: nothing extra.
+        grow(&store, &cfg, 1, day - Duration::days(3));
+        assert_eq!((days(1), active(&store, 1)), (d0 + 1.0, 1));
+        // A week of absence: nothing either.
+        super::super::sim::tick(&store, &cfg, now + 7.0 * 86400.0);
+        assert_eq!((days(1), active(&store, 1)), (d0 + 1.0, 1));
+        // Paused growth still counts the active day, not the stage.
+        cfg.set_bool("game.growth_paused", true);
+        grow(&store, &cfg, 1, day + Duration::days(1));
+        assert_eq!((days(1), active(&store, 1)), (d0 + 1.0, 2));
+        cfg.set_bool("game.growth_paused", false);
+        // A grant that crosses a threshold announces the new stage.
+        let kid = adopt(&store, "Mo", "cat_luna", Stage::Kitten, Speed::Normal, serde_json::json!({})).unwrap();
+        store.with_db(|db| db.execute("UPDATE pets SET progress=10.5 WHERE id=?1", [kid])).unwrap();
+        assert!(grow(&store, &cfg, kid, day).is_some_and(|l| l.contains("Mo")));
+        assert_eq!(pet(&store, kid).unwrap().stage(Speed::Normal).0, Stage::Juvenile);
+    }
+
+    #[test]
+    fn quests_and_focus_are_goals_and_a_long_absence_is_reported_once() {
+        let (store, cfg, luna) = setup("goal_events");
+        let now = chrono::Local::now().timestamp() as f64;
+        assert!(!seen(&store, "goal_done"));
+        // A daily task claimed by crate::quests: one goal, every pet at home grows one day.
+        assert!(claim(&store, &format!("qdone:{}:pet", local_day(now).format("%Y-%m-%d"))));
+        tick(&store, &cfg, now);
+        tick(&store, &cfg, now + 60.0);
+        assert!(seen(&store, "goal_done"));
+        assert_eq!((active(&store, 1), active(&store, luna)), (1, 1));
+        // Back after 9 h: the story hears it on the next goals tick, exactly once.
+        let t = pet(&store, 1).unwrap().care_ts + 9.0 * 3600.0;
+        super::super::sim::tick(&store, &cfg, t);
+        assert!(!seen(&store, "return_after_absence"), "not during the catch-up itself");
+        tick(&store, &cfg, t);
+        assert!(seen(&store, "return_after_absence"));
+        assert!(store.get_stat("absence_return").is_none());
     }
 
     #[test]
@@ -409,6 +551,8 @@ mod tests {
         let c1 = crate::quests::treats(&store);
         assert!(c1 >= c0 + FOCUS_REWARD);
         assert!(focus(&store).is_none());
+        assert!(seen(&store, "goal_done"));
+        assert_eq!(active(&store, 1), 1, "the focus pet grows one day");
         // Restoring the same session can't pay again.
         store.set_stat("focus:until", &(t0 + FOCUS_MIN * 60.0).to_string());
         tick(&store, &cfg, t0 + 27.0 * 60.0);
