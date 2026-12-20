@@ -323,6 +323,12 @@ pub fn profile(cfg: &Config) -> String {
     if cfg.get_str("game.mode", "story") == "sandbox" { "sandbox".into() } else { "main".into() }
 }
 
+/// Single entry point for game code: report a confirmed game event to the story (day scenes,
+/// event-completed actions). Cheap; never blocks on UI.
+pub fn fire(store: &MemoryStore, cfg: &Config, name: &str) {
+    Story::new(store, profile(cfg)).event(name);
+}
+
 impl<'a> Story<'a> {
     pub fn new(store: &'a MemoryStore, profile: impl Into<String>) -> Self {
         Self { store, profile: profile.into(), env: HashMap::new() }
