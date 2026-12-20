@@ -9,7 +9,7 @@ use super::*;
 use crate::game::{self, Pet, Speed, Stage};
 use crate::sprites::CHARACTERS;
 use crate::story::puzzles::{self, Answer};
-use crate::story::{self, Opt, Puzzle, Scene, Step, StepKind, Story, Text};
+use crate::story::{self, norm, Opt, Puzzle, Scene, Step, StepKind, Story, Text};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -481,6 +481,11 @@ impl StoryUi {
             self.play = None;
             return;
         }
+        let end = play.finished || play.idx >= s.steps.len();
+        self.picture(ui, st, cfg, s, play.idx, end);
+        if !end && play.reply.is_empty() {
+            self.recent_lines(ui, st, cfg, s, play.idx);
+        }
         // Lines of the option just picked come first.
         if !play.reply.is_empty() {
             for r in play.reply.iter() {
@@ -554,6 +559,9 @@ impl StoryUi {
                 if let Some(o) = picked {
                     if !play.replay {
                         st.choose(k, &o.v);
+                        if k == "d07_antwort" {
+                            visit_answer(st, &self.pets, o.v == "gern");
+                        }
                     } else if play.may_choose.as_deref() == Some(k.as_str()) {
                         // The one deliberate replay write (H01 gesture after a skipped intro).
                         st.saved().set(k, &o.v);
@@ -623,6 +631,34 @@ impl StoryUi {
         if let Some(sec) = self.revealed.clone() {
             self.secret_reveal(ui, cfg, &sec);
         }
+    }
+
+    /// The last few lines before step `i` stay on screen, faded: gestures, pauses and objects
+    /// between the bubbles are part of each voice (stops at the last choice, puzzle or action).
+    fn recent_lines(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config, s: &Scene, i: usize) {
+        let mut back = Vec::new();
+        for k in (0..i).rev() {
+            match s.steps[k].kind {
+                StepKind::Say { .. } | StepKind::Dir { .. } | StepKind::Note { .. } if st.visible_step(s, k) => back.push(k),
+                StepKind::Set { .. } | StepKind::Inc { .. } | StepKind::Reward { .. } => continue,
+                _ if !st.visible_step(s, k) => continue,
+                _ => break,
+            }
+            if back.len() == 3 {
+                break;
+            }
+        }
+        if back.is_empty() {
+            return;
+        }
+        ui.scope(|ui| {
+            ui.multiply_opacity(0.55);
+            for k in back.into_iter().rev() {
+                let step = s.steps[k].clone();
+                self.line(ui, cfg, &step, None);
+            }
+        });
+        ui.separator();
     }
 
     fn end_card(&mut self, ui: &mut egui::Ui, st: &Story, play: &Play) {
@@ -857,6 +893,7 @@ impl StoryUi {
                 if let Some(r) = remove {
                     pz.order.remove(r);
                 }
+                strips(ui, &items, &pz.order);
                 if pz.order.len() == len && check(ui) {
                     return Some(Answer::Order(pz.order.clone()));
                 }
@@ -916,13 +953,7 @@ impl StoryUi {
             "toggles" => {
                 let lamps = texts(&d["lamps"]);
                 let state = puzzles::toggles_state(d, &pz.presses);
-                ui.horizontal_wrapped(|ui| {
-                    for (i, on) in state.iter().enumerate() {
-                        let name = lamps.get(i).cloned().unwrap_or_else(|| format!("{}", i + 1));
-                        let txt = if *on { bi("offen", "open") } else { bi("zu", "closed") };
-                        ui.label(RichText::new(format!("{} {name}: {txt}", if *on { "💡" } else { "⚫" })).color(COL_TEXT()));
-                    }
-                });
+                shutters(ui, &lamps, &state);
                 let mut pressed = false;
                 ui.horizontal_wrapped(|ui| {
                     for (i, b) in d["buttons"].as_array().into_iter().flatten().enumerate() {
@@ -1185,6 +1216,9 @@ impl StoryUi {
                         st.set(&format!("daypost:{id}"), "1");
                     }
                     if ui.button(bi("Heute nicht", "Not today")).clicked() {
+                        if s.trigger.as_deref() == Some("visit_invite") {
+                            visit_answer(st, &self.pets, false);
+                        }
                         st.del(&format!("daypost:{id}"));
                         st.dismiss_day(&id);
                     }
@@ -1481,6 +1515,245 @@ impl StoryUi {
     }
 }
 
+// ---------- scene pictures ----------
+//
+// Small drawn moments for the key interactions. Each picture is a pure function of the saved
+// state and the step being shown (nothing is written), so it survives a restart and a replay.
+// Reduced motion: the same pictures as two clear static states, no sliding.
+
+const PAPER: Color32 = Color32::from_rgb(250, 244, 228);
+const INK: Color32 = Color32::from_rgb(70, 52, 36);
+const WOOD: Color32 = Color32::from_rgb(176, 124, 84);
+const DOOR: Color32 = Color32::from_rgb(246, 200, 64);
+
+/// Index of the action step `id` in `s`.
+fn action_at(s: &Scene, id: &str) -> Option<usize> {
+    s.steps.iter().position(|x| matches!(&x.kind, StepKind::Action { id: a, .. } if a == id))
+}
+
+/// Eases towards `target`; jumps with reduced motion.
+fn ease(ui: &egui::Ui, id: impl std::hash::Hash, target: f32) -> f32 {
+    let t = if crate::theme::reduced_motion() { 0.0 } else { 0.6 };
+    ui.ctx().animate_value_with_time(egui::Id::new(("story_pic", id)), target, t)
+}
+
+fn caption(p: &egui::Painter, at: egui::Pos2, text: &str) {
+    p.text(at, egui::Align2::CENTER_TOP, text, egui::FontId::proportional(12.5), INK);
+}
+
+fn envelope(p: &egui::Painter, r: egui::Rect, fill: Color32) {
+    p.rect_filled(r, 2.0, fill);
+    p.rect_stroke(r, 2.0, Stroke::new(1.0, INK), egui::StrokeKind::Inside);
+    p.line_segment([r.left_top(), r.center()], Stroke::new(1.0, INK));
+    p.line_segment([r.right_top(), r.center()], Stroke::new(1.0, INK));
+}
+
+impl StoryUi {
+    /// The picture for step `i` of `s`, if this moment has one. `end`: the scene's end card.
+    fn picture(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config, s: &Scene, i: usize, end: bool) {
+        match s.id.as_str() {
+            "H01" => {
+                let Some(a) = action_at(s, "h01_rutschen") else { return };
+                // From the paper strip crawling out until the star is found behind the cushion.
+                if end || i + 3 < a || i > a + 3 {
+                    return;
+                }
+                let moved = i > a || st.event_seen("cushion_moved") && i == a;
+                self.cushion(ui, cfg, moved, true);
+            }
+            "H12" => {
+                let gap = s.steps.get(i).is_some_and(|x| x.when.as_deref().is_some_and(|w| w.contains("h01_geste=platz") || w.trim() == "!h01_geste"));
+                if gap && !end {
+                    // The remembered detail: exactly one paw width, like on the very first day.
+                    self.cushion(ui, cfg, true, false);
+                } else if end || action_at(s, "h12_eroeffnen").is_some_and(|a| i > a) {
+                    Self::breakfast_card(ui, st);
+                }
+            }
+            "H08" => {
+                let first_note = s.steps.iter().position(|x| matches!(x.kind, StepKind::Note { .. })).unwrap_or(0);
+                if end || i >= first_note {
+                    Self::pigeonholes(ui, st, s, if end { s.steps.len() } else { i });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Kylie on her cushion. `moved`: she has slid one paw width to the left and the yellow door
+    /// shows in the wood; before that the first letter creeps out from under the cushion.
+    fn cushion(&mut self, ui: &mut egui::Ui, cfg: &Config, moved: bool, letter: bool) {
+        let w = ui.available_width().clamp(240.0, 420.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 150.0), egui::Sense::hover());
+        let tex = self.portrait(ui.ctx(), "cat_mochi");
+        let baby = self.stage_of("cat_mochi", cfg) <= Stage::Baby;
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 10.0, PAPER.gamma_multiply(0.6));
+        // Windowsill wood, the cushion on four buttons.
+        let sill = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 34.0), rect.max);
+        p.rect_filled(sill, 4.0, WOOD);
+        let cx = rect.center().x;
+        let paw = 16.0; // one paw width
+        let cushion = egui::Rect::from_center_size(egui::pos2(cx, sill.top() - 6.0), Vec2::new(150.0, 22.0));
+        // The yellow door in the wood, right where the cushion used to cover it.
+        let shift = ease(ui, "kylie_slide", if moved { 1.0 } else { 0.0 });
+        let door = egui::Rect::from_min_size(egui::pos2(cushion.right() - 34.0, sill.top() + 4.0), Vec2::new(20.0, 26.0));
+        if shift > 0.05 {
+            p.rect_filled(door, CornerRadius { nw: 9, ne: 9, sw: 1, se: 1 }, DOOR.gamma_multiply(shift));
+            p.circle_filled(egui::pos2(door.right() - 5.0, door.center().y + 3.0), 1.6, INK.gamma_multiply(shift));
+        }
+        let c = cushion.translate(Vec2::new(-paw * shift, 0.0));
+        p.rect_filled(c, 11.0, Color32::from_rgb(236, 150, 160));
+        for k in 0..4 {
+            p.circle_filled(egui::pos2(c.left() + 24.0 + k as f32 * 34.0, c.center().y), 2.4, Color32::from_rgb(200, 110, 120));
+        }
+        // Kylie (the original calico from the renderer), smaller as a baby.
+        let size = if baby { 70.0 } else { 96.0 };
+        let kylie = egui::Rect::from_center_size(egui::pos2(c.center().x, c.top() - size * 0.42), Vec2::splat(size));
+        p.image(tex, kylie, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        if letter && !moved {
+            // The torn paper strip creeping out from under the cushion.
+            let out = ease(ui, "letter_out", 1.0);
+            let strip = egui::Rect::from_min_size(egui::pos2(cushion.right() - 40.0 + 46.0 * out, cushion.bottom() - 4.0), Vec2::new(44.0, 10.0));
+            p.rect_filled(strip, 1.0, Color32::WHITE);
+            p.rect_stroke(strip, 1.0, Stroke::new(1.0, INK), egui::StrokeKind::Inside);
+            caption(&p, egui::pos2(cx, rect.top() + 6.0), bi("Ein Papierstreifen kriecht unter dem Kissen hervor …", "A paper strip creeps out from under the cushion …"));
+        }
+        if moved {
+            // The gap: exactly one paw width.
+            let y = c.bottom() + 4.0;
+            let (x0, x1) = (c.right(), cushion.right());
+            if shift > 0.95 {
+                p.line_segment([egui::pos2(x0, y), egui::pos2(x1, y)], Stroke::new(1.5, INK));
+                for x in [x0, x1] {
+                    p.line_segment([egui::pos2(x, y - 3.0), egui::pos2(x, y + 3.0)], Stroke::new(1.5, INK));
+                }
+            }
+            caption(&p, egui::pos2(cx, rect.top() + 6.0), bi("Eine Pfotenbreite nach links.", "One paw width to the left."));
+        }
+    }
+
+    /// H12: the first gesture, the detail on the table (H05) and the festival (H10), as one card.
+    fn breakfast_card(ui: &mut egui::Ui, st: &Story) {
+        let geste = match st.get("h01_geste").as_deref() {
+            Some("pfote") => ("🐾", bi("Pfote mit Knopf", "Paw with a button")),
+            Some("nase") => ("👃", bi("Nase an der Scheibe", "Nose on the glass")),
+            _ => ("↔", bi("Eine Pfotenbreite Platz", "One paw width of room")),
+        };
+        let tisch = match st.get("h05_antwort").as_deref() {
+            Some("seil") => ("🫖", bi("Kanne mit Seilschleife", "Pot with a rope bow")),
+            Some("buch") => ("📖", bi("Buch mit Zettel", "Book with a note")),
+            Some("platz") => ("☕", bi("Kleine Untertasse", "Little saucer")),
+            _ => ("☕", bi("Die Messingtasse", "The brass cup")),
+        };
+        let fest = match st.get("h10_fest").as_deref() {
+            Some("B") => ("🧺", bi("Wanderfrühstück", "Travelling breakfast")),
+            Some("C") => ("🪟", bi("Fensterfrühstück", "Window breakfast")),
+            _ => ("🍽", bi("Langer Tisch", "Long table")),
+        };
+        Self::paper(ui, |ui| {
+            ui.columns(3, |cols| {
+                for (col, (icon, text)) in cols.iter_mut().zip([geste, tisch, fest]) {
+                    col.vertical_centered(|ui| {
+                        ui.label(RichText::new(icon).size(30.0));
+                        ui.label(RichText::new(text).size(13.0));
+                    });
+                }
+            });
+        });
+    }
+
+    /// H08: two pigeonholes; each real delivery click empties one and marks it delivered.
+    fn pigeonholes(ui: &mut egui::Ui, st: &Story, s: &Scene, i: usize) {
+        let passed = |id: &str| s.steps.iter().enumerate().any(|(k, x)| k < i && st.visible_step(s, k) && matches!(&x.kind, StepKind::Action { id: a, .. } if a == id));
+        let weg = st.get("h08_weg");
+        let (first, second) = (passed("h08_zustellung_1"), passed("h08_zustellung_2"));
+        let milla_first = weg.as_deref() == Some("milla");
+        // (label, delivered, condition crossed out by its sender)
+        let holes = [
+            (bi("Von Milla an Luna", "From Milla to Luna"), if milla_first { first } else { second }, milla_first),
+            (bi("Von Luna an Milla", "From Luna to Milla"), if milla_first { second } else { first }, weg.as_deref() == Some("luna")),
+        ];
+        let w = ui.available_width().clamp(260.0, 440.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 112.0), egui::Sense::hover());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 8.0, WOOD);
+        let cell_w = (w - 36.0) / 2.0;
+        for (k, (name, delivered, crossed)) in holes.iter().enumerate() {
+            let cell = egui::Rect::from_min_size(egui::pos2(rect.left() + 12.0 + k as f32 * (cell_w + 12.0), rect.top() + 10.0), Vec2::new(cell_w, 70.0));
+            p.rect_filled(cell, 4.0, Color32::from_rgb(92, 62, 40));
+            let env = egui::Rect::from_center_size(cell.center() + Vec2::new(0.0, 6.0), Vec2::new(64.0, 40.0));
+            if *delivered {
+                p.text(cell.center(), egui::Align2::CENTER_CENTER, format!("✔ {}", bi("zugestellt", "delivered")), egui::FontId::proportional(14.0), PAPER);
+            } else {
+                envelope(&p, env, Color32::from_rgb(120, 160, 220));
+                if *crossed {
+                    p.line_segment([env.left_bottom() + Vec2::new(6.0, -8.0), env.right_bottom() + Vec2::new(-6.0, -8.0)], Stroke::new(2.0, Color32::from_rgb(170, 40, 40)));
+                }
+            }
+            caption(&p, egui::pos2(cell.center().x, cell.bottom() + 6.0), name);
+        }
+        if weg.as_deref() == Some("neu") {
+            let third = passed("h08_neu_brief");
+            p.text(rect.right_top() + Vec2::new(-8.0, 4.0), egui::Align2::RIGHT_TOP, if third { bi("✉ Guten Morgen ✔", "✉ Good morning ✔") } else { bi("✉ Guten Morgen", "✉ Good morning") }, egui::FontId::proportional(12.0), PAPER);
+        }
+    }
+}
+
+/// Edge symbols of a torn strip ("A · Mond | kommt bitte | Stern").
+fn edge_icon(word: &str) -> &'static str {
+    match norm(word).as_str() {
+        "MOND" | "MOON" => "☾",
+        "STERN" | "STAR" => "★",
+        "BLATT" | "LEAF" => "❦",
+        "GLATT" | "SMOOTH" => "▏",
+        _ => "?",
+    }
+}
+
+/// Order puzzles with torn strips: the laid strips side by side, edges facing each other.
+fn strips(ui: &mut egui::Ui, items: &[String], order: &[usize]) {
+    let parts: Vec<Vec<&str>> = order.iter().filter_map(|&i| items.get(i)).map(|t| t.split('|').map(str::trim).collect()).collect();
+    if parts.is_empty() || parts.iter().any(|p| p.len() != 3) {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for p in &parts {
+            let left = p[0].rsplit(' ').next().unwrap_or("");
+            egui::Frame::new().fill(PAPER).stroke(Stroke::new(1.0, INK)).inner_margin(Margin::symmetric(6, 6)).show(ui, |ui| {
+                ui.label(RichText::new(format!("{} {} {}", edge_icon(left), p[1], edge_icon(p[2]))).color(INK).size(14.5));
+            });
+        }
+    });
+}
+
+/// Three windows with shutters for toggle puzzles: open = lit pane, closed = slats.
+fn shutters(ui: &mut egui::Ui, names: &[String], state: &[bool]) {
+    let n = state.len().max(1) as f32;
+    let w = ui.available_width().clamp(220.0, 360.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 96.0), egui::Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, 6.0, Color32::from_rgb(60, 54, 70));
+    let cw = w / n;
+    for (k, on) in state.iter().enumerate() {
+        let win = egui::Rect::from_center_size(egui::pos2(rect.left() + cw * (k as f32 + 0.5), rect.top() + 40.0), Vec2::new(cw * 0.6, 56.0));
+        if *on {
+            p.rect_filled(win, 4.0, Color32::from_rgb(255, 222, 130));
+            p.text(win.center(), egui::Align2::CENTER_CENTER, "★", egui::FontId::proportional(22.0), INK);
+        } else {
+            p.rect_filled(win, 4.0, Color32::from_rgb(110, 100, 120));
+            for j in 1..6 {
+                let y = win.top() + j as f32 * win.height() / 6.0;
+                p.line_segment([egui::pos2(win.left() + 3.0, y), egui::pos2(win.right() - 3.0, y)], Stroke::new(1.5, Color32::from_rgb(70, 62, 80)));
+            }
+        }
+        let name = names.get(k).cloned().unwrap_or_else(|| (k + 1).to_string());
+        let txt = format!("{name}: {}", if *on { bi("offen", "open") } else { bi("zu", "closed") });
+        p.text(egui::pos2(win.center().x, rect.bottom() - 6.0), egui::Align2::CENTER_BOTTOM, txt, egui::FontId::proportional(12.5), PAPER);
+    }
+}
+
 /// "Zug zurück" / "Neu aufstellen" for lamp and window puzzles.
 fn undo_reset(ui: &mut egui::Ui, pz: &mut Pz) {
     ui.horizontal(|ui| {
@@ -1510,6 +1783,23 @@ fn receipt(st: &Story) -> String {
 /// Next step a replay shows: visible, not silent. Never writes.
 fn next_visible(st: &Story, s: &Scene, from: usize) -> Option<usize> {
     (from..s.steps.len()).find(|&i| st.visible_step(s, i) && !matches!(s.steps[i].kind, StepKind::Set { .. } | StepKind::Inc { .. }))
+}
+
+/// D07: Luna asked to visit. "Gern" starts the visit right now (a confirmed click is the only
+/// way a visit starts); "Heute nicht" is remembered for the day, so neither a late AI answer nor a
+/// restart brings the invitation back. The post route stays open either way.
+fn visit_answer(st: &Story, pets: &[Pet], yes: bool) {
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    if !yes {
+        st.set("visit_no", &today);
+        return;
+    }
+    if st.get("visit_no").as_deref() == Some(today.as_str()) {
+        return;
+    }
+    if let Some(luna) = pets.iter().find(|p| p.species == "cat_luna" && p.id != 1) {
+        game::goals::invite(st.store, luna.id, chrono::Local::now().timestamp() as f64);
+    }
 }
 
 /// Game facts the content conditions read (refreshed with the pet list, once a second):
