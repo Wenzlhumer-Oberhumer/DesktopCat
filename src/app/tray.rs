@@ -35,6 +35,8 @@ thread_local! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuCmd {
     OpenLife,
+    /// "✉ Post": Life dialog on the Post tab.
+    OpenPost,
     Feed,
     Play,
     Yarn,

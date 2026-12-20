@@ -90,6 +90,7 @@ impl LifeUi {
                     ui.label(house::label(kind));
                     ui.label(RichText::new(format!("{placed}/{n} {}", bi("aufgestellt", "placed"))).color(COL_MUTED()));
                     if ui.add_enabled(placed < *n, egui::Button::new(bi("➕ Aufstellen", "➕ Place"))).clicked() {
+                        crate::story::fire(store, cfg, "furniture_placed");
                         let k = kind.clone();
                         change = Some(Box::new(move |h: &mut House| h.furniture.push(Placed { kind: k, pos: None })));
                     }
@@ -104,6 +105,26 @@ impl LifeUi {
                     ui.end_row();
                 }
             });
+            // Same as clicking the piece on the desktop, for keyboard users.
+            if p.id == 1 {
+                ui.horizontal_wrapped(|ui| {
+                    for (kind, _) in &owned {
+                        let text = match kind.as_str() {
+                            "porto" if house::porto_barks(cfg, store) => bi("🐕 Porto: Bellen aus", "🐕 Porto: bark off"),
+                            "porto" => bi("🐕 Porto: Bellen an", "🐕 Porto: bark on"),
+                            "presse" => bi("📰 Heute drucken", "📰 Print today"),
+                            _ => continue,
+                        };
+                        if ui.button(text).clicked() {
+                            if let Some(line) = house::use_piece(cfg, store, kind) {
+                                self.say(line, true);
+                                // Redraw Porto's switch on the desktop.
+                                cfg.set_i64("game.house_rev", cfg.get_i64("game.house_rev", 0) + 1);
+                            }
+                        }
+                    }
+                });
+            }
         });
 
         if let Some(f) = change {

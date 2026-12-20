@@ -126,6 +126,22 @@ impl GoalsUi {
                 ui.label(RichText::new(bi(de, en)).color(COL_MUTED()).size(12.5));
             }
         });
+        // The story itself starts in the post (H01, the egg); this card only points there, so
+        // there is one beginning. The tips below are getting-started help, not a second story.
+        let st = crate::story::Story::new(store, crate::story::profile(cfg));
+        if !st.done("H01") && st.get("intro_skipped").is_none() {
+            section_card(ui, |ui| {
+                title(ui, "📬 Kylies Geschichte beginnt in der Post", "📬 Kylie’s story begins in the post");
+                ui.label(RichText::new(bi(
+                    "Alles beginnt mit einem Kissen und einem Ei – und der erste Brief liegt schon bereit.",
+                    "It all begins with a cushion and an egg – and the first letter is already waiting.",
+                )).color(COL_TEXT()));
+                if accent_button(ui, bi("✉ Zur Post", "✉ To the post")).clicked() {
+                    *jump = Some(super::POST_TAB);
+                }
+            });
+            return;
+        }
         let step = goals::story_step(cfg);
         if cur != "story" || step >= goals::STORY_STEPS {
             return;

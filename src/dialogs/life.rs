@@ -132,6 +132,10 @@ impl LifeUi {
         }
     }
 
+    pub fn go_post(&mut self) {
+        self.tab = POST_TAB;
+    }
+
     /// The dialog window was opened again.
     pub fn reopened(&mut self) {
         self.story.reopened();
@@ -219,7 +223,7 @@ impl LifeUi {
         ui.add_space(4.0);
         // Quiet "new post" dot on the tab (checked twice a second).
         if self.news.1.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
-            self.news = (crate::story::Story::new(store, crate::story::profile(cfg)).has_news(), Some(Instant::now()));
+            self.news = (crate::app::post_news(store, cfg), Some(Instant::now()));
         }
         let mut rects = Vec::new();
         ui.horizontal_wrapped(|ui| {

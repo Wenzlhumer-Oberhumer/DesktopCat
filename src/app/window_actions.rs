@@ -45,6 +45,8 @@ impl App {
                     cfg.set_i64("furniture.bed_x", x as i64);
                     cfg.set_i64("furniture.bed_y", y as i64);
                     *cfg_dirty = true; // flushed ≤1s later / on exit
+                    // Kylie's bed is her cushion: moving it is the H01 "Rutschen" in the real game.
+                    crate::story::fire(&store, &cfg, "cushion_moved");
                 }
                 WindowAction::ClickedBed => {
                     let (stats, text) = feed_pet(&cfg, Some(&store));

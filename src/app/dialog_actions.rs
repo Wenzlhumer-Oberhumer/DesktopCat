@@ -11,7 +11,11 @@ impl App {
         for d_act in dialogs.drain_actions() {
             match d_act {
                 DialogAction::SendChat(msg) => win_actions.push(WindowAction::SendChat(msg)),
-                DialogAction::ConfigChanged | DialogAction::OnboardingFinished => {
+                act @ (DialogAction::ConfigChanged | DialogAction::OnboardingFinished) => {
+                    // A fresh profile meets the egg in the post right after the welcome (H01).
+                    if matches!(act, DialogAction::OnboardingFinished) && !seasons_only && super::post_news(store, cfg) {
+                        dialogs.open_post();
+                    }
                     let cid = cfg.get_str("pet.character", "cat_mochi");
                     let char_changed = cid != pet.character_id;
                     if char_changed {

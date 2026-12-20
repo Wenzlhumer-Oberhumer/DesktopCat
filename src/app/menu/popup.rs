@@ -59,7 +59,7 @@ fn step(rows: &[Item], current: Option<Target>, up: bool) -> Target {
 }
 
 impl Popup {
-    pub(super) fn open(point: (i32,i32), seasons_only: bool, pet:&PetWindow, cfg:&Config) -> Self {
+    pub(super) fn open(point: (i32,i32), seasons_only: bool, pet:&PetWindow, cfg:&Config, news: bool) -> Self {
         let state = State {
             seasons_only,
             sleeping: pet.physics.sleep_override,
@@ -68,6 +68,7 @@ impl Popup {
             world: SeasonWorldConfig::from_config_value(&cfg.snapshot()),
             hidden: crate::game::hidden_until(cfg) > 0.0,
             indoors: crate::windows::house::indoors(cfg),
+            news,
         };
         let page = state.root();
         let rows = state.rows(page);

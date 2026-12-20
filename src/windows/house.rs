@@ -217,14 +217,76 @@ pub fn owned(cfg: &Config, store: &MemoryStore, pet_id: i64) -> Vec<(String, i64
         for (kind, _) in furniture::parse_items(&cfg.get_str("room.items", "")) {
             *m.entry(kind).or_default() += 1;
         }
+        let st = crate::story::Story::new(store, crate::story::profile(cfg));
+        for (id, ..) in STORY_PIECES {
+            if st.get(&format!("item:{id}")).is_some() {
+                m.insert(id.to_string(), 1);
+            }
+        }
     }
     m.into_iter().collect()
+}
+
+/// Story rewards that arrive as real furniture in Kylie's room (id, German, English).
+/// ponytail: the other story furniture rewards stay album keepsakes until they get a drawing.
+pub const STORY_PIECES: [(&str, &str, &str); 4] = [
+    ("handtuch", "🧺 Gefaltetes Handtuch", "🧺 Folded towel"),
+    ("posttuer", "🚪 Gelbe Posttür", "🚪 Yellow post door"),
+    ("porto", "🐕 Porto, der Spielzeughund", "🐕 Porto, the toy dog"),
+    ("presse", "📰 Druckerpresse", "📰 Printing press"),
+];
+
+/// Door, Porto and press arrive by themselves, once each, in Kylie's room (the towel is the
+/// player's own H02 placing). Putting one away later does not bring it back.
+pub fn arrive_story_pieces(cfg: &Config, store: &MemoryStore) {
+    let st = crate::story::Story::new(store, crate::story::profile(cfg));
+    for id in ["posttuer", "porto", "presse"] {
+        if st.get(&format!("item:{id}")).is_some() && st.claim(&format!("placed:{id}")) {
+            update(cfg, store, 1, |h| h.furniture.push(Placed { kind: id.to_string(), pos: None }));
+        }
+    }
+}
+
+/// Porto's bark switch (story key; no hunger, wallet or growth).
+pub fn porto_barks(cfg: &Config, store: &MemoryStore) -> bool {
+    crate::story::Story::new(store, crate::story::profile(cfg)).get("porto:bark").as_deref() == Some("1")
+}
+
+/// Clicking a story piece (also the House tab buttons). Returns a bubble line, None = nothing to do.
+/// Porto toggles his bark; the press prints one stamp motif into the album per day.
+pub fn use_piece(cfg: &Config, store: &MemoryStore, kind: &str) -> Option<String> {
+    let st = crate::story::Story::new(store, crate::story::profile(cfg));
+    match kind {
+        "porto" => {
+            let on = !porto_barks(cfg, store);
+            st.set("porto:bark", if on { "1" } else { "0" });
+            crate::sound::play_sound(if on { "squeak" } else { "pop" }, Some(cfg));
+            Some(if on { bi("Porto: Wuff! (Bellen an)", "Porto: Woof! (bark on)") } else { bi("Porto ist jetzt still. (Bellen aus)", "Porto is quiet now. (bark off)") }.to_string())
+        }
+        "presse" => {
+            let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+            if !st.keys_with_prefix(&format!("item:druck_{today}_")).is_empty() {
+                return Some(bi("Die Presse ruht bis morgen – heute ist schon gedruckt.", "The press rests until tomorrow – today’s print is done.").to_string());
+            }
+            // Motif: one of the collected stamps, a different one each day; Kylie before the first.
+            let stamps: Vec<String> = st.keys_with_prefix("stamp:").into_iter().map(|(k, _)| k[6..].to_string()).collect();
+            let day = chrono::Datelike::ordinal(&chrono::Local::now()) as usize;
+            let motif = stamps.get(day % stamps.len().max(1)).cloned().unwrap_or_else(|| "kylie".into());
+            st.reward(&format!("druck_{today}_{motif}"), "album");
+            crate::sound::play_sound("chime", Some(cfg));
+            Some(bi("Ratsch-klack! Ein frischer Druck liegt im Album.", "Clack-clunk! A fresh print is in the album.").to_string())
+        }
+        _ => None,
+    }
 }
 
 /// "🪴 Zimmerpflanze" for shop and legacy ids alike.
 pub fn label(kind: &str) -> String {
     if let Some(it) = shop::item(kind) {
         return format!("{} {}", it.icon, it.name());
+    }
+    if let Some(p) = STORY_PIECES.iter().find(|p| p.0 == kind) {
+        return bi(p.1, p.2).to_string();
     }
     furniture::CATALOG.iter().find(|c| c.0 == kind).map_or_else(|| kind.to_string(), |c| bi(c.1, c.2).to_string())
 }
@@ -696,5 +758,33 @@ mod tests {
         assert_eq!(fall_for(ActiveTheme::Summer, Some("Schneefall")), Fall::Snow);
         assert_eq!(fall_for(ActiveTheme::Winter, None), Fall::Snow);
         assert_eq!(fall_for(ActiveTheme::Summer, Some("Sunny")), Fall::None);
+    }
+
+    /// Story furniture arrives in Kylie's room; Porto's switch and the daily print survive a reload.
+    #[test]
+    fn story_pieces_arrive_and_keep_state() {
+        let store = crate::game::test_store("house_story_pieces");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        let st = crate::story::Story::new(&store, crate::story::profile(&cfg));
+        for id in ["porto", "presse", "handtuch"] {
+            st.reward(id, "furniture");
+        }
+        let owned = owned(&cfg, &store, 1);
+        assert!(["porto", "presse", "handtuch"].iter().all(|k| owned.iter().any(|(o, _)| o == k)));
+        arrive_story_pieces(&cfg, &store);
+        arrive_story_pieces(&cfg, &store);
+        let room = desktop_room(&cfg, &store);
+        assert_eq!(room.iter().filter(|p| p.kind == "porto").count(), 1, "arrives once");
+        assert!(room.iter().all(|p| p.kind != "handtuch"), "the towel is the player's own placing");
+        assert!(!porto_barks(&cfg, &store));
+        assert!(use_piece(&cfg, &store, "porto").is_some());
+        assert!(porto_barks(&cfg, &store), "switch kept in the save");
+        use_piece(&cfg, &store, "presse");
+        use_piece(&cfg, &store, "presse");
+        let prints = crate::story::Story::new(&store, "main").keys_with_prefix("item:druck_");
+        assert_eq!(prints.len(), 1, "one print per day: {prints:?}");
+        assert_eq!(prints[0].1, "album");
+        assert!(use_piece(&cfg, &store, "plant").is_none());
     }
 }
