@@ -792,11 +792,11 @@
     },
     {
      "t": "reward",
-     "id": "t17_tresenplatz",
+     "id": "t17_beleg",
      "kind": "item",
      "when": "t17_wahl=sitzen",
-     "de": "Ein Untersetzer vom Platz am Ende des Tresens",
-     "en": "A coaster from the seat at the end of the counter"
+     "de": "Ein Beleg mit einem kleinen Bild: zwei am Ende des Tresens",
+     "en": "A receipt with a little picture: two at the end of the counter"
     },
     {
      "t": "set",
