@@ -92,6 +92,15 @@ fn choice_opts(scene: &str, key: &str) -> Vec<Opt> {
 
 /// Label of a reward id anywhere in the book (album captions).
 fn reward_label(id: &str) -> String {
+    // Prints from the press: druck_<date>_<stamp id or "kylie">.
+    if let Some((date, motif)) = id.strip_prefix("druck_").and_then(|r| r.split_once('_')) {
+        let what = match motif.strip_prefix('T').and_then(|n| n.parse::<usize>().ok()) {
+            Some(n) => CHARACTERS.get(n.wrapping_sub(1)).map_or_else(|| motif.to_string(), |c| c.name.to_string()),
+            None if motif == "kylie" => "Kylie".into(),
+            None => motif.to_string(),
+        };
+        return format!("{} {what} · {date}", bi("🖨 Druck: Marke", "🖨 Print: stamp"));
+    }
     let b = story::book();
     b.scenes
         .iter()

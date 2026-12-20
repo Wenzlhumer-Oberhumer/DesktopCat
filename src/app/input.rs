@@ -4,7 +4,7 @@ impl App {
     /// Win32 messages, hotkey and raw window events → actions/world events.
     pub(super) fn handle_input(&mut self) {
         let seasons_only = self.seasons_only;
-        let App { cfg, store, pet, bed, yarn, bubble, input_bar, icard, update_prompt, season_world, dialogs, collectible, companions, room, raw_events, win_actions, sw_events, .. } = self;
+        let App { cfg, store, pet, bed, yarn, bubble, input_bar, icard, update_prompt, season_world, dialogs, collectible, companions, room, post_signal, raw_events, win_actions, sw_events, .. } = self;
         pump_messages();
         if take_hotkey() {
             { global_qwen_manager().prewarm(&cfg); dialogs.open(DialogPage::Chat) };
@@ -53,9 +53,19 @@ impl App {
                 let mut moved = false;
                 for f in &mut *room {
                     moved |= f.handle_event(ev);
+                    if std::mem::take(&mut f.clicked) {
+                        if let Some(line) = crate::windows::house::use_piece(&cfg, &store, &f.kind) {
+                            f.set_on(crate::windows::house::porto_barks(&cfg, &store));
+                            bubble.show(&line, f.x + crate::windows::furniture::W / 2, f.y + 20, Some(4.0));
+                        }
+                    }
                 }
                 if moved {
                     crate::windows::house::save_positions(&cfg, &store, &room);
+                    crate::story::fire(&store, &cfg, "furniture_placed");
+                }
+                if post_signal.handle_event(ev) {
+                    dialogs.open_post();
                 }
             }
             season_world.handle_event(ev, &mut *sw_events);

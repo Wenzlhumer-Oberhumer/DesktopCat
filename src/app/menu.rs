@@ -13,6 +13,7 @@ impl App {
         let App {
             running,
             cfg,
+            store,
             raw_events,
             pet,
             bubble,
@@ -55,7 +56,7 @@ impl App {
                 }
             }
             if let Some(point) = pending_menu_at {
-                th.menu = Some(Popup::open(point, seasons_only, pet, cfg));
+                th.menu = Some(Popup::open(point, seasons_only, pet, cfg, !seasons_only && crate::app::post_news(store, cfg)));
                 return;
             }
             let Some(menu) = th.menu.as_mut() else { return };
@@ -70,6 +71,7 @@ impl App {
             let sw = SeasonWorldConfig::from_config_value(&cfg.snapshot());
             match cmd {
                 tray::MenuCmd::OpenLife | tray::MenuCmd::Feed => dialogs.open(DialogPage::Life),
+                tray::MenuCmd::OpenPost => dialogs.open_post(),
                 tray::MenuCmd::Play => {
                     pet.physics.set_reaction(PetState::Dance, 2.5);
                     play_sound("purr", Some(&cfg));

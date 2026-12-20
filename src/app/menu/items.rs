@@ -36,6 +36,8 @@ pub(super) struct State {
     pub hidden: bool,
     /// Pet is indoors (cfg game.indoors).
     pub indoors: bool,
+    /// Story post has news (letter, day scene, or the egg still waiting).
+    pub news: bool,
 }
 
 impl State {
@@ -56,6 +58,11 @@ impl State {
                 }
                 v.extend([
                 I::new(bi("Kylies Welt","Kylie’s world"), '\u{E80F}', Run(OpenLife)),
+                if self.news {
+                    I::new(bi("✉ Post · neu","✉ Post · new"), '\u{E715}', Run(OpenPost))
+                } else {
+                    I::new(bi("✉ Post","✉ Post"), '\u{E715}', Run(OpenPost))
+                },
                 I::new(bi("Chat öffnen","Open chat"), '\u{E8BD}', Run(OpenChat)),
                 if self.indoors {
                     I::new(bi("Nach draußen gehen","Go outside"), '\u{E706}', Run(ToggleIndoors))

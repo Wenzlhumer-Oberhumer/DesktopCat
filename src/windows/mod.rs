@@ -6,6 +6,7 @@ pub mod house;
 pub mod interaction_card;
 pub mod pet_window;
 pub mod photobooth;
+pub mod post_signal;
 pub mod speech_bubble;
 pub mod toys;
 pub mod update_prompt;

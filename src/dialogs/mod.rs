@@ -53,6 +53,8 @@ pub enum DialogAction {
 
 enum DialogCmd {
     Open(DialogPage),
+    /// After `Open(Life)`: jump to the "✉ Post" tab.
+    PostTab,
     ChatReply(String),
     ChatPartial(String),
     ChatUser(String),
@@ -110,6 +112,17 @@ impl DialogHost {
         self.cmd_tx = Some(cmd_tx);
         self.act_rx = Some(act_rx);
         self.thread = Some(handle);
+    }
+
+    /// "✉ Post" from the pet menu, tray or desktop envelope: the Life dialog on its Post tab
+    /// (the seasons-only edition keeps its post in the Season hub).
+    pub fn open_post(&mut self) {
+        if self.seasons_only {
+            self.open(DialogPage::SeasonHub);
+        } else {
+            self.open(DialogPage::Life);
+            self.send(DialogCmd::PostTab);
+        }
     }
 
     /// Forward chat traffic to the chat window (no-op if the dialog thread never started).
@@ -813,6 +826,7 @@ impl eframe::App for DialogHostApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
+                DialogCmd::PostTab => self.life.go_post(),
                 DialogCmd::ChatReply(t) => {
                     self.chat_state.push_reply(t);
                     ctx.request_repaint();

@@ -132,6 +132,10 @@ impl LifeUi {
         }
     }
 
+    pub fn go_post(&mut self) {
+        self.tab = POST_TAB;
+    }
+
     /// The dialog window was opened again.
     pub fn reopened(&mut self) {
         self.story.reopened();
