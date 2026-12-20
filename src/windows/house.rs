@@ -759,4 +759,32 @@ mod tests {
         assert_eq!(fall_for(ActiveTheme::Winter, None), Fall::Snow);
         assert_eq!(fall_for(ActiveTheme::Summer, Some("Sunny")), Fall::None);
     }
+
+    /// Story furniture arrives in Kylie's room; Porto's switch and the daily print survive a reload.
+    #[test]
+    fn story_pieces_arrive_and_keep_state() {
+        let store = crate::game::test_store("house_story_pieces");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        let st = crate::story::Story::new(&store, crate::story::profile(&cfg));
+        for id in ["porto", "presse", "handtuch"] {
+            st.reward(id, "furniture");
+        }
+        let owned = owned(&cfg, &store, 1);
+        assert!(["porto", "presse", "handtuch"].iter().all(|k| owned.iter().any(|(o, _)| o == k)));
+        arrive_story_pieces(&cfg, &store);
+        arrive_story_pieces(&cfg, &store);
+        let room = desktop_room(&cfg, &store);
+        assert_eq!(room.iter().filter(|p| p.kind == "porto").count(), 1, "arrives once");
+        assert!(room.iter().all(|p| p.kind != "handtuch"), "the towel is the player's own placing");
+        assert!(!porto_barks(&cfg, &store));
+        assert!(use_piece(&cfg, &store, "porto").is_some());
+        assert!(porto_barks(&cfg, &store), "switch kept in the save");
+        use_piece(&cfg, &store, "presse");
+        use_piece(&cfg, &store, "presse");
+        let prints = crate::story::Story::new(&store, "main").keys_with_prefix("item:druck_");
+        assert_eq!(prints.len(), 1, "one print per day: {prints:?}");
+        assert_eq!(prints[0].1, "album");
+        assert!(use_piece(&cfg, &store, "plant").is_none());
+    }
 }

@@ -2031,6 +2031,56 @@ mod tests {
         }
     }
 
+    /// "Heute nicht" holds for the day: a later "gern" (late AI answer, restart, new dialog) never
+    /// starts the visit; a "gern" on a fresh day does.
+    #[test]
+    fn declined_visit_never_starts() {
+        let store = crate::game::test_store("story_ui_visit");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        crate::game::adopt(&store, "Luna", "cat_luna", Stage::Adult, Speed::Normal, serde_json::json!({})).unwrap();
+        let now = || chrono::Local::now().timestamp() as f64;
+        {
+            let mut u = StoryUi::new();
+            let st = u.story(&cfg, &store, false);
+            visit_answer(&st, &u.pets, false);
+        }
+        let mut u = StoryUi::new();
+        let st = u.story(&cfg, &store, false);
+        visit_answer(&st, &u.pets, true);
+        assert!(game::goals::visitor(&store, now()).is_none(), "declined today stays declined");
+        st.set("visit_no", "2000-01-01");
+        visit_answer(&st, &u.pets, true);
+        assert!(game::goals::visitor(&store, now()).is_some(), "a new day, a yes: Luna comes");
+    }
+
+    /// The contract env keys reach the conditions; replays carry `replay`.
+    #[test]
+    fn env_facts_and_replay_flag() {
+        let store = crate::game::test_store("story_ui_env");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        let mut u = StoryUi::new();
+        let st = u.story(&cfg, &store, false);
+        assert_eq!(st.get("companion").as_deref(), Some("cat_mochi"));
+        assert!(st.get("stage").is_some() && st.cond("adopted:cat_mochi"));
+        assert!(!st.cond("fed") && !st.cond("has_photo") && !st.cond("replay"));
+        st.reward("foto_lichterfruehstueck", "album");
+        drop(st);
+        u.pets_at = None;
+        let s = scene(SCENE);
+        u.play = Some(Play { scene: s, idx: 0, replay: true, finished: false, env: Vec::new(), reply: Vec::new(), may_choose: None });
+        let st = u.story(&cfg, &store, false);
+        assert!(st.cond("has_photo") && st.cond("replay"));
+    }
+
+    #[test]
+    fn edge_symbols_in_both_languages() {
+        assert_eq!(edge_icon("Mond"), edge_icon("Moon"));
+        assert_eq!(edge_icon("glatt"), edge_icon("smooth"));
+        assert_ne!(edge_icon("Stern"), edge_icon("Blatt"));
+    }
+
     #[test]
     fn receipt_groups() {
         let store = crate::game::test_store("story_ui_receipt");
