@@ -1,1 +1,187 @@
-{}
+{
+  "letters": [
+    {"id": "B01", "after": "T01", "from": {"de": "Kylie", "en": "Kylie"},
+     "body": {"de": "Du hast dich heute im Schlaf umgedreht und ich bin fast vom Kissen gerutscht. Dann habe ich gemerkt, dass ich selber das war. Es gibt jetzt ein Foto von meiner Hinterpfote. Ich habe sie stellvertretend für mich unterschreiben lassen.",
+              "en": "You rolled over in your sleep today and I nearly slid off the pillow. Then I noticed it was me. There's a photo of my hind paw now. I let it sign on my behalf."},
+     "ps": {"de": "P. S. Ich hab den ganzen langen Platz auf der Decke ausprobiert. Am liebsten liege ich trotzdem ein bisschen an dir dran.",
+            "en": "P.S. I tried out the whole long spot on the blanket. I still like lying a little bit up against you best."}},
+    {"id": "B02", "after": "T02", "from": {"de": "Luna", "en": "Luna"},
+     "body": {"de": "Unter meinem Klavier wächst vielleicht etwas. Ich sage vielleicht, weil ich nicht nachsehen will, solange es so schön raschelt. Heute habe ich ihm den Walzer vorgespielt. Es hat auf der falschen Note dreimal gekratzt. Endlich wieder Fachpublikum.",
+              "en": "Something may be growing under my piano. I say may, because I don't want to look while it rustles so nicely. Today I played it the waltz. It scratched three times on the wrong note. An expert audience at last."}},
+    {"id": "B03", "after": "T03", "from": {"de": "Hachi", "en": "Hachi"},
+     "body": {"de": "Bin gerade an der Fähre. Frau Doktor Quak hat mir acht neue Enten vorgestellt. Ich habe alle Namen aufgeschrieben und den Zettel dann versehentlich als Schiffchen gefaltet. Falls er bei dir anlegt, bitte auf keinen Fall umbenennen.",
+              "en": "At the ferry right now. Dr. Quack introduced me to eight new ducks. I wrote down all their names and then accidentally folded the note into a little boat. If it docks at your place, please don't rename anyone, whatever you do."}},
+    {"id": "B04", "after": "T04", "from": {"de": "Balu", "en": "Balu"},
+     "body": {"de": "Ich habe heute ein Rennen gegen meinen eigenen Schatten gewonnen. Dann habe ich auf ihn gewartet. Wir sind zusammen nach Hause gelaufen. Später war er doppelt so groß wie ich. Wahrscheinlich hat er unterwegs gegessen.",
+              "en": "Today I won a race against my own shadow. Then I waited for him. We walked home together. Later he was twice as big as me. He probably ate something on the way."}},
+    {"id": "B05", "after": "T05", "from": {"de": "Drago", "en": "Drago"},
+     "body": {"de": "Seit gestern kann ich einen Rauchkringel machen, der aussieht wie eine Birne. Meine Schwester sagt, er sieht aus wie ein Rauchkringel, den jemand unten festhält. Bitte sag ihr, dass das im Grunde die Beschreibung einer Birne ist.",
+              "en": "Since yesterday I can blow a smoke ring that looks like a pear. My sister says it looks like a smoke ring someone is holding on to at the bottom. Please tell her that's basically the description of a pear."}},
+    {"id": "B06", "after": "T06", "from": {"de": "Byte", "en": "Byte"},
+     "body": {"de": "Technischer Bericht zum Donnerstag. Sämtliche Schrauben sind vorhanden. Sämtliche Vorbereitungen zur Abreise sind entfallen. Ich habe erstmals einen Koffer für die Aufbewahrung von Dingen verwendet, die hierbleiben dürfen. Die Socke liegt obenauf.",
+              "en": "Technical report for Thursday. All screws are present. All preparations for departure have been cancelled. For the first time I have used a suitcase to store things that are allowed to stay here. The sock is on top."}},
+    {"id": "B07", "after": "T07", "from": {"de": "Spooky", "en": "Spooky"},
+     "body": {"de": "Heute hat sich jemand während meines Stücks so erschrocken, dass er auf die Bühne geflogen ist. Kleine Korrektur vor der Drucklegung. Ich war das selbst. Der Vorhang ist von hinten wirklich sehr überraschend.",
+              "en": "Today someone got such a fright during my play that they flew up onto the stage. A small correction before going to print. It was me. The curtain is really very surprising from behind."}},
+    {"id": "B08", "after": "T08", "from": {"de": "Lotti", "en": "Lotti"},
+     "body": {"de": "Im letzten Brief meiner Schwester war ein Sandkorn. Du würdest staunen, wie anders die Welt aussieht, wenn man durch ein rundes Marmeladenglas auf ein einziges Sandkorn guckt. Ich habe es an den Strand gebracht. Es hat sich sofort unter die Leute gemischt.",
+              "en": "In my sister's last letter there was a grain of sand. You'd be amazed how different the world looks when you peer at a single grain of sand through a round jam jar. I took it to the beach. It mingled with the crowd straight away."}},
+    {"id": "B09", "after": "T09", "from": {"de": "Pip", "en": "Pip"},
+     "body": {"de": "Eine Hälfte von meinem Schal ist heute in der Wäsche. Die andere wartet daneben. Ich hab ihr einen Stuhl hingestellt, damit sie sich nicht die ganze Zeit im Kreis drehen muss, wenn sie hinterherguckt.",
+              "en": "One half of my scarf is in the wash today. The other half is waiting next to it. I put a chair out for it so it doesn't have to keep turning in circles while it watches."}},
+    {"id": "B10", "after": "T10", "from": {"de": "Mimi", "en": "Mimi"},
+     "body": {"de": "Regen! Es riecht nach meiner Tante, wenn sie die Gartenschuhe auszieht und auf der Türschwelle stehen bleibt, weil sie erst drinnen merkt, dass sie die Schuhe draußen schon ausgezogen hat. Mutzig hat jetzt zwei Blätter. Eins ist für dich.",
+              "en": "Rain! It smells like my aunt when she takes off her garden shoes and stops on the doorstep, because only once she's inside does she notice she already took her shoes off outside. Mutzig has two leaves now. One is for you."}},
+    {"id": "B11", "after": "T11", "from": {"de": "Kitsune", "en": "Kitsune"},
+     "body": {"de": "Zum ersten Mal hat ein Kunde gefragt, ob der Mond in einer größeren Flasche größer wird. Ich hab gesagt, wir könnten stattdessen einen Schritt zurücktreten, dann passt noch die ganze Stadt mit hinein. Wir sind so weit zurückgegangen, dass wir beide im Brunnen standen.",
+              "en": "For the first time a customer asked whether the moon gets bigger in a bigger bottle. I said we could take a step back instead, then the whole town would fit in too. We stepped back so far that we both ended up standing in the fountain."}},
+    {"id": "B12", "after": "T12", "from": {"de": "Pao", "en": "Pao"},
+     "body": {"de": "Unsere Suppe hat sich beruhigt. Mein Bruder und ich haben gleichzeitig umgerührt, jeder bei sich. Erst hinterher haben wir gemerkt, dass er gar keine Suppe gemacht hat. Es war Marmelade. Er sagt, es hat trotzdem geholfen.",
+              "en": "Our soup has calmed down. My brother and I stirred at the same time, each in our own kitchen. Only afterwards did we notice that he hadn't made soup at all. It was jam. He says it helped anyway."}},
+    {"id": "B13", "after": "T13", "from": {"de": "Hamsti", "en": "Hamsti"},
+     "body": {"de": "Habe heute für eine kleine Reise eine einzige Tasche gepackt. Darin ist natürlich eine zweite Tasche. Aber die ist zum Mitbringen. Das ist ein ganz anderes Gefühl.",
+              "en": "Packed a single bag for a little trip today. Inside it, of course, is a second bag. But that one is for bringing things back. That's a completely different feeling."}},
+    {"id": "B14", "after": "T14", "from": {"de": "Roki", "en": "Roki"},
+     "body": {"de": "Am Museum hängt jetzt mein Name. Ich bin gestern zwölfmal daran vorbeigelaufen. Beim dreizehnten Mal hat die Frau an der Kasse mir einen Stuhl rausgebracht. Ich fürchte, ich wohne jetzt werktags dort.",
+              "en": "My name hangs on the museum now. Yesterday I walked past it twelve times. On the thirteenth, the woman at the ticket desk brought a chair out for me. I'm afraid I live there on weekdays now."}},
+    {"id": "B15", "after": "T15", "from": {"de": "Kero", "en": "Kero"},
+     "body": {"de": "Um die Mittagszeit hat der Teich heute ganz von allein mit dem Konzert angefangen. Es gab Wind, einen Ast und dieses Geräusch, wenn man mit einem Fuß zu früh auf ein Seerosenblatt tritt. Ich war der Fuß.",
+              "en": "Around midday today the pond started the concert all by itself. There was wind, a branch, and that sound when you step onto a lily pad with one foot too early. I was the foot."}},
+    {"id": "B16", "after": "T16", "from": {"de": "Flocke", "en": "Flocke"},
+     "body": {"de": "Schnee ist eine ganz brauchbare Art, einen Brief zu schreiben, wenn der Empfänger sowieso gleich vorbeikommt. Ich habe dir heute Morgen einen sehr langen geschrieben. Dann bin ich selber hindurchgelaufen. Jetzt steht da nur noch Fuchs.",
+              "en": "Snow is a pretty handy way to write a letter when the recipient is coming by soon anyway. This morning I wrote you a very long one. Then I walked right through it myself. Now all it says is \"fox\"."}},
+    {"id": "B17", "after": "T17", "from": {"de": "Kakao", "en": "Kakao"},
+     "body": {"de": "Eine Frau hat heute am Ende meiner Theke gefragt, ob da noch frei ist. Ich habe gesagt, ich säße da schon. Sie hat sich einen zweiten Stuhl geholt und wir haben uns einen Kuchen geteilt. Ich habe die ganze Zeit vergessen, nach der Tür zu sehen.",
+              "en": "Today a woman at the end of my counter asked whether the seat there was free. I said I was already sitting there. She fetched a second chair and we shared a cake. The whole time, I forgot to look at the door."}}
+  ],
+  "scenes": [
+    {"id": "D01", "thread": "days", "trigger": "shop_first_open",
+     "title": {"de": "Der erste Einkauf", "en": "The first shopping trip"},
+     "steps": [
+       {"t": "dir", "de": "Kylie sitzt in einem leeren Einkaufskorb. Ihre Ohren reichen gerade bis zum Rand.", "en": "Kylie is sitting in an empty shopping basket. Her ears just about reach the rim.", "companion": true},
+       {"t": "say", "who": "kylie", "de": "Ich passe rein.", "en": "I fit.", "companion": true},
+       {"t": "say", "who": "other", "name": {"de": "Verkaufsperson", "en": "Shop assistant"}, "de": "Die Katze ist schon bezahlt?", "en": "Has the cat already been paid for?"},
+       {"t": "say", "who": "kylie", "de": "Ich gehöre zu der Person mit dem Einkaufszettel.", "en": "I belong to the person with the shopping list.", "companion": true},
+       {"t": "choice", "key": "d01_korb",
+        "prompt": {"de": "Erst wenn du etwas in den Korb legst, macht Kylie Platz.", "en": "Kylie only makes room once you put something in the basket."},
+        "opts": [
+          {"v": "legen", "de": "Etwas in den Korb legen", "en": "Put something in the basket",
+           "reply": [{"t": "dir", "de": "Kylie macht Platz.", "en": "Kylie makes room.", "companion": true}]},
+          {"v": "abbrechen", "de": "Abbrechen", "en": "Cancel",
+           "reply": [
+             {"t": "dir", "de": "Beim Abbrechen bleibt ihr ein kleines Stück Papier am Fuß kleben. Darauf steht:", "en": "As you cancel, a little scrap of paper sticks to her foot. It says:", "companion": true},
+             {"t": "note", "de": "Danke fürs Gucken", "en": "Thanks for looking"}
+           ]}
+        ]}
+     ]},
+    {"id": "D02", "thread": "days", "trigger": "cant_afford",
+     "title": {"de": "Kein Geld für Lachs", "en": "No money for salmon"},
+     "steps": [
+       {"t": "say", "who": "kylie", "de": "Ich hab erst mit meinen Augen eingekauft. Meine Geldbörse ist ein bisschen kleiner.", "en": "I did my shopping with my eyes first. My purse is a little smaller.", "companion": true},
+       {"t": "dir", "when": "affordable_alt", "de": "Kylie zeigt auf das passende Menü, das in die Geldbörse passt.", "en": "Kylie points at a menu that fits the purse.", "companion": true},
+       {"t": "dir", "when": "!affordable_alt", "de": "Die Vorratsansicht öffnet sich mit der erlaubten Reserve oder Notration.", "en": "The pantry view opens with the permitted reserve or emergency ration."},
+       {"t": "say", "who": "kylie", "when": "fed", "de": "Ich hab noch ein Bäuerchen übrig. Das heb ich mir auf.", "en": "I've still got a little burp left over. I'm saving it for later.", "companion": true}
+     ]},
+    {"id": "D03", "thread": "days", "trigger": "first_shift_paid", "unlock": "kylie_adult",
+     "title": {"de": "Die erste Schicht", "en": "The first shift"},
+     "steps": [
+       {"t": "dir", "de": "Kylie sitzt vor ihrer ersten Lohnabrechnung. Sie dreht sie mehrmals um.", "en": "Kylie is sitting in front of her first payslip. She turns it over several times.", "companion": true},
+       {"t": "say", "who": "kylie", "de": "Es ist mehr, als ich für einen Tag erwartet habe. Und weniger, als ich für einen Palast bräuchte.", "en": "It's more than I expected for one day. And less than I'd need for a palace.", "companion": true},
+       {"t": "choice", "key": "d03_wahl",
+        "prompt": {"de": "Was machst du jetzt mit Kylie?", "en": "What do you and Kylie do now?"},
+        "opts": [
+          {"v": "sparwunsch", "de": "Sparwunsch markieren", "en": "Mark a savings wish"},
+          {"v": "abrechnung", "de": "Die Abrechnung ansehen", "en": "Look at the payslip"},
+          {"v": "feierabend", "de": "Feierabend machen", "en": "Call it a day"}
+        ]},
+       {"t": "dir", "de": "Später zeichnet Kylie ein sehr kleines Schloss mit einer besonders großen Küche.", "en": "Later, Kylie draws a very small castle with an especially big kitchen.", "companion": true}
+     ]},
+    {"id": "D04", "thread": "days", "trigger": "boutique_product",
+     "title": {"de": "Das Schaufenster", "en": "The shop window"},
+     "steps": [
+       {"t": "dir", "de": "Im Schaufenster hängt das erste eigene Produkt. Kylie ist draußen. Luna ist drinnen. Sie betrachten einander durch das Glas.", "en": "The first product of your own hangs in the shop window. Kylie is outside. Luna is inside. They look at each other through the glass."},
+       {"t": "say", "who": "luna", "de": "Ich dachte, du wolltest den Laden aufschließen.", "en": "I thought you were going to unlock the shop."},
+       {"t": "say", "who": "kylie", "de": "Ich wollte vorher einmal eine Kundin sein, die das hier zum ersten Mal sieht.", "en": "First I wanted to be a customer seeing this for the very first time."},
+       {"t": "say", "who": "luna", "de": "Und?", "en": "And?"},
+       {"t": "say", "who": "kylie", "de": "Sehr schöne Verkäuferin.", "en": "Very lovely shop assistant."}
+     ]},
+    {"id": "D05", "thread": "days", "trigger": "depot_open", "unlock": "kylie_adult",
+     "title": {"de": "Die Kurve auf dem Bildschirm", "en": "The curve on the screen"},
+     "steps": [
+       {"t": "dir", "de": "Eine Kurslinie von MiauCoin hat heute zwei Spitzen.", "en": "Today a MiauCoin price line has two peaks."},
+       {"t": "say", "who": "kylie", "de": "Siehst du auch die Ohren?", "en": "Can you see the ears too?"},
+       {"t": "say", "who": "luna", "de": "Ja.", "en": "Yes."},
+       {"t": "say", "who": "kylie", "de": "Und ist das ein Grund, etwas zu kaufen?", "en": "And is that a reason to buy something?"},
+       {"t": "say", "who": "luna", "de": "Es ist ein Grund, der Zeichnung Schnurrhaare zu malen.", "en": "It's a reason to draw whiskers on the picture."},
+       {"t": "action", "id": "d05_schnurrhaare", "de": "Schnurrhaare auf die Folie malen", "en": "Draw whiskers on the film",
+        "done": {"de": "Die beiden zeichnen mit einer abwischbaren Folie über dem Diagramm. Die echten Spielwerte bleiben sichtbar.", "en": "The two of them draw on a wipeable film over the chart. The real game values stay visible."}}
+     ]},
+    {"id": "D06", "thread": "days", "trigger": "return_after_absence",
+     "title": {"de": "Die Rückkehr", "en": "The return"},
+     "steps": [
+       {"t": "dir", "de": "Kylie schläft auf der falschen Seite des Kissens. Ein Auge geht auf.", "en": "Kylie is asleep on the wrong side of the pillow. One eye opens.", "companion": true},
+       {"t": "say", "who": "kylie", "de": "Da bist du ja. Ich hab die gute Seite warm gehalten.", "en": "There you are. I kept the good side warm.", "companion": true}
+     ]},
+    {"id": "D07", "thread": "days", "trigger": "visit_invite",
+     "title": {"de": "Eine abgelehnte Einladung", "en": "A declined invitation"},
+     "steps": [
+       {"t": "say", "who": "luna", "de": "Darf ich mit meinem Buch vorbeikommen? Du müsstest nicht mal reden.", "en": "May I come over with my book? You wouldn't even have to talk."},
+       {"t": "choice", "key": "d07_antwort",
+        "opts": [
+          {"v": "heute_nicht", "de": "Heute nicht", "en": "Not today",
+           "reply": [
+             {"t": "say", "who": "luna", "de": "Dann lese ich die Stelle morgen einfach noch einmal.", "en": "Then I'll just read that passage again tomorrow."},
+             {"t": "dir", "de": "Sie bleibt zu Hause und fragt an diesem Tag nicht erneut.", "en": "She stays at home and doesn't ask again today."}
+           ]},
+          {"v": "gern", "de": "Komm gern vorbei", "en": "Do come over",
+           "reply": [
+             {"t": "dir", "de": "Luna bringt zwei Lesebändchen mit. Eines ist ein Spaghetto.", "en": "Luna brings two ribbon bookmarks. One of them is a spaghetto."}
+           ]}
+        ]}
+     ]},
+    {"id": "D08", "thread": "days", "trigger": "toy_stuck",
+     "title": {"de": "Ein viel zu kurzes Spiel", "en": "A far too short game"},
+     "steps": [
+       {"t": "dir", "de": "Ein Wollknäuel bleibt nach einer Bewegung unter einem Möbelstück hängen. Kylie steckt einen Arm darunter.", "en": "After a bit of play, a ball of wool gets stuck under a piece of furniture. Kylie reaches an arm underneath."},
+       {"t": "dir", "when": "has_photo", "de": "Beim Herausziehen hat sie ein altes Foto in der Pfote.", "en": "When she pulls it out, there's an old photo in her paw."},
+       {"t": "say", "who": "kylie", "when": "has_photo", "de": "Das ist ja von unserem ersten Tag. Guck mal, wie klein die Möbel damals waren.", "en": "Oh, that's from our first day. Look how small the furniture was back then."},
+       {"t": "dir", "when": "!has_photo", "de": "Beim Herausziehen kommt ein gefaltetes Papier mit einer Pfotenzeichnung zum Vorschein.", "en": "When she pulls it out, a folded piece of paper with a paw drawing comes to light."},
+       {"t": "dir", "de": "Das Knäuel rollt wieder hervor.", "en": "The ball of wool rolls back out."}
+     ]},
+    {"id": "D09", "thread": "days", "trigger": "snowstorm_outdoors",
+     "title": {"de": "Schneesturm", "en": "Snowstorm"},
+     "steps": [
+       {"t": "dir", "de": "Flocke hat sich eine kleine Mulde im Schnee gemacht. Drago steckt den Kopf hinein.", "en": "Flocke has made herself a little hollow in the snow. Drago sticks his head inside."},
+       {"t": "say", "who": "drago", "de": "Das ist aber ein kleines Haus.", "en": "That's a small house."},
+       {"t": "say", "who": "flocke", "de": "Es ist ein Hut für den Boden.", "en": "It's a hat for the ground."},
+       {"t": "action", "id": "d09_heim", "de": "Nach Hause gehen", "en": "Go home",
+        "done": {"de": "Bei der Heimkehr schließt sich das Bild draußen. Im Haus stößt Kylie mit der Nase gegen eine trockene Fußmatte.", "en": "As you head home, the outdoor picture closes. Inside the house, Kylie bumps her nose against a dry doormat."}}
+     ]},
+    {"id": "D10", "thread": "days", "trigger": "goal_done",
+     "title": {"de": "Der erste freie Nachmittag", "en": "The first free afternoon"},
+     "steps": [
+       {"t": "say", "who": "kylie", "de": "Soll ich eine Liste machen, was wir jetzt noch alles schaffen könnten?", "en": "Should I make a list of everything else we could get done now?", "companion": true},
+       {"t": "dir", "de": "Sie zieht das Papier zu sich, setzt eine Pfote darauf und schläft ein.", "en": "She pulls the paper towards her, puts a paw on it and falls asleep.", "companion": true},
+       {"t": "note", "de": "Auf der Liste\n1. Das hier.", "en": "On the list\n1. This."}
+     ]},
+    {"id": "D11", "thread": "days", "trigger": "adult_meets_baby",
+     "title": {"de": "Gegenseitig großziehen", "en": "Raising each other"},
+     "steps": [
+       {"t": "dir", "de": "Ein erwachsenes Tier und ein Baby begegnen sich. Das Baby versucht, ein Kissen auf dieselbe Weise zu kneten wie das große Tier. Es knetet stattdessen die eigene Hinterpfote.", "en": "A grown-up pet and a baby meet. The baby tries to knead a cushion the same way the big pet does. Instead, it kneads its own hind paw."},
+       {"t": "say", "who": "other", "name": {"de": "Erwachsenes Tier", "en": "Grown-up pet"}, "de": "Das hatte ich auch mal. Das geht vorbei.", "en": "I used to have that too. It passes."},
+       {"t": "dir", "de": "Zwei Bewegungen später knetet es die eigene Hinterpfote.", "en": "Two movements later, it is kneading its own hind paw."}
+     ]},
+    {"id": "D12", "thread": "days", "trigger": "evening_after_h12", "unlock": "done:H12",
+     "title": {"de": "Nach einem ziemlich normalen Tag", "en": "After a fairly ordinary day"},
+     "steps": [
+       {"t": "dir", "de": "Unter der gelben Tür erscheint eine Karte mit zwei vorgedruckten Kästchen.", "en": "A card with two pre-printed boxes appears under the yellow door."},
+       {"t": "note", "de": "War heute etwas Besonderes?\n□ Ja\n□ Es war ungefähr wie gestern, und das war schön.", "en": "Was today anything special?\n□ Yes\n□ It was about the same as yesterday, and that was lovely."},
+       {"t": "choice", "key": "d12_karte", "later": true,
+        "opts": [
+          {"v": "ja", "de": "Ja", "en": "Yes"},
+          {"v": "wie_gestern", "de": "Es war ungefähr wie gestern, und das war schön.", "en": "It was about the same as yesterday, and that was lovely."}
+        ]},
+       {"t": "dir", "de": "Irgendwo schließt sich leise eine Schublade.", "en": "Somewhere, a drawer quietly closes."}
+     ]}
+  ]
+}

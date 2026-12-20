@@ -1,1 +1,317 @@
-{}
+{
+  "scenes": [
+    {
+      "id": "T10.1",
+      "thread": "T10",
+      "unlock": "done:H02",
+      "title": {"de": "Der leere Stand", "en": "The Empty Stall"},
+      "steps": [
+        {"t": "dir", "when": "!adopted:animal_bunny", "de": "Über die Poststation erreichst du Mimi. Eine Postkarte mit ihrem Porträt lädt dich zum Blumenmarkt ein.", "en": "You reach Mimi through the post station. A postcard with her portrait invites you to the flower market."},
+        {"t": "dir", "de": "Mimi lernte das Gärtnern bei ihrer Tante im Hinterhof einer Schneiderei. Als die Tante umzog, schenkte sie ihr die letzte Handvoll Samen ihrer berühmten blauen Blüten. Mimi hat seitdem drei Monate auf einen Topf mit Erde geguckt.", "en": "Mimi learned gardening from her aunt, in the back yard of a tailor's shop. When her aunt moved away, she gave Mimi the last handful of seeds from her famous blue flowers. Since then, Mimi has spent three months staring at a pot of soil."},
+        {"t": "dir", "de": "Am Morgen des Blumenmarkts steht Mimi vor einem Tisch mit zwölf leeren Töpfen. Unter jedem steht in schönster Handschrift ein anderer Name.", "en": "On the morning of the flower market, Mimi stands in front of a table with twelve empty pots. Under each one, in her very best handwriting, is a different name."},
+        {"t": "say", "who": "mimi", "de": "Ich hab heute Nacht noch mal nachgesehen. Es ist alles sehr gut Erde geworden.", "en": "I checked again last night. It has all turned into very good soil."},
+        {"t": "dir", "de": "Ihr größter Wunsch war, der Tante ein Foto vom ersten eigenen Blumenstand zu schicken. Du darfst dich hinsetzen und zusammen mit ihr die Namen lesen.", "en": "Her greatest wish was to send her aunt a photo of her very first flower stall of her own. You may sit down and read the names together with her."},
+        {"t": "action", "id": "t10_namen", "de": "Neben Mimi hinsetzen und die Namen lesen", "en": "Sit down next to Mimi and read the names"},
+        {"t": "dir", "de": "Die kleinste Pflanze heißt „Mutzig“, weil beim Beschriften eine Fliege über das Papier gelaufen ist.", "en": "The smallest plant is called “Smudgy”, because a fly walked across the paper while she was writing the label."}
+      ]
+    },
+    {
+      "id": "T10.2",
+      "thread": "T10",
+      "title": {"de": "Der Duft am Boden", "en": "The Scent Near the Ground"},
+      "steps": [
+        {"t": "puzzle", "id": "T10"},
+        {"t": "dir", "de": "Unter dem schwersten Topf wächst eine matte blaue Blüte aus dem Abflussloch. Die Wurzeln haben sich im feuchten Filz der Tischdecke ausgebreitet.", "en": "Under the heaviest pot, a pale blue flower is growing out of the drainage hole. Its roots have spread through the damp felt of the tablecloth."},
+        {"t": "action", "id": "t10_decke", "de": "Die Tischdecke anheben", "en": "Lift the tablecloth"},
+        {"t": "dir", "de": "Du hebst die Decke an. Auf der Unterseite ist eine ganze Wiese.", "en": "You lift the cloth. On its underside is an entire meadow."},
+        {"t": "say", "who": "mimi", "de": "Darf ich kurz sehr laut sein?", "en": "May I be very loud for a moment?"},
+        {"t": "dir", "de": "Sie holt tief Luft. Aus ihr kommt ein unglaublich kleines „Hui“.", "en": "She takes a deep breath. Out comes an incredibly tiny “whee”."}
+      ]
+    },
+    {
+      "id": "T10.3",
+      "thread": "T10",
+      "title": {"de": "Der Markt unter dem Markt", "en": "The Market Beneath the Market"},
+      "steps": [
+        {"t": "choice", "key": "t10_wahl", "prompt": {"de": "Wähle Spiegel unter dem Tisch anbringen oder eine Führung auf Kniehöhe eröffnen.", "en": "Choose: fit mirrors under the table, or open a guided tour at knee height."}, "opts": [
+          {"v": "spiegel", "de": "Spiegel unter dem Tisch anbringen", "en": "Fit mirrors under the table", "reply": [
+            {"t": "dir", "de": "Du bringst die Spiegel unter dem Tisch an. Wer am Stand vorbeigeht, sieht die blaue Wiese, ohne sich zu bücken.", "en": "You fit the mirrors under the table. Anyone walking past the stall can see the blue meadow without bending down."}
+          ]},
+          {"v": "fuehrung", "de": "Eine Führung auf Kniehöhe eröffnen", "en": "Open a guided tour at knee height", "reply": [
+            {"t": "dir", "de": "Du eröffnest eine Führung auf Kniehöhe. Mimi geht voran, und die Gäste folgen ihr in die Hocke.", "en": "You open a guided tour at knee height. Mimi leads the way, and the visitors follow her down into a crouch."}
+          ]}
+        ]},
+        {"t": "action", "id": "t10_foto", "de": "Ein Foto vom Stand an die Tante schicken", "en": "Send the aunt a photo of the stall"},
+        {"t": "dir", "de": "Mimis Tante antwortet mit einem Foto ihres eigenen Gartens. Die Hälfte der Blüten schaut aus einem alten Gummistiefel.", "en": "Mimi's aunt replies with a photo of her own garden. Half of the flowers are peeking out of an old rubber boot."},
+        {"t": "note", "de": "Die Familie hat noch nie so genau gewusst, wo oben ist. Ich bin stolz auf dich. Besonders auf Mutzig.", "en": "This family has never known so precisely which way is up. I'm proud of you. Especially of Smudgy."},
+        {"t": "reward", "id": "T10", "kind": "stamp", "de": "Verkehrte Wiese", "en": "Upside-Down Meadow"},
+        {"t": "reward", "id": "t10_topf", "kind": "furniture", "de": "Umgedrehter Topf", "en": "Upturned Pot"},
+        {"t": "dir", "de": "Ein umgedrehter Topf wird als Dekoration verfügbar. An seinem Boden zeigt sich eine neue Blüte, wenn jemand darunter nachschaut.", "en": "An upturned pot is now available as a decoration. A new flower appears at its base whenever someone looks underneath."},
+        {"t": "set", "key": "t10_nachklang", "v": "1"}
+      ]
+    },
+    {
+      "id": "T11.1",
+      "thread": "T11",
+      "unlock": "done:H02",
+      "title": {"de": "Ein sehr alter Gutschein", "en": "A Very Old Voucher"},
+      "steps": [
+        {"t": "dir", "when": "!adopted:animal_fox", "de": "Über die Poststation erreichst du Kitsune. Sein Laden steht mitten auf dem Markt in der Marktgasse, und jeder darf an den Ladentisch treten.", "en": "You reach Kitsune through the post station. His shop stands right in the middle of the market lane, and anyone may step up to the counter."},
+        {"t": "dir", "de": "Kitsune wuchs zwischen Marktständen auf. Als junger Fuchs verkaufte er kleine Flaschen mit der Aufschrift „Echter Mondschein“. Ein Kunde verlangte damals sein Geld zurück. Seitdem schreibt Kitsune bei jedem Angebot so viel Kleingedrucktes, dass niemand mehr die Ware sieht.", "en": "Kitsune grew up among market stalls. As a young fox, he sold little bottles labelled “Genuine Moonshine”. Back then, one customer asked for their money back. Ever since, Kitsune has put so much small print on every offer that nobody can see the goods any more."},
+        {"t": "dir", "de": "Eine Schildkröte legt eine staubige Flasche auf den Ladentisch. Das Etikett trägt einen kleinen, schiefen Fuchspfotenabdruck.", "en": "A tortoise sets a dusty bottle down on the counter. The label bears a small, crooked fox paw print."},
+        {"t": "say", "who": "other", "name": {"de": "Schildkröte", "en": "Tortoise"}, "de": "Einmal Ersatz, bitte. Der Mond ist alle.", "en": "One replacement, please. The moon has run out."},
+        {"t": "dir", "de": "Kitsune spricht sehr leise.", "en": "Kitsune speaks very quietly."},
+        {"t": "say", "who": "kitsune", "de": "Das war mein allererster Kunde. Ich hab damals Wasser abgefüllt, wenn der Mond drin war. Ich dachte wirklich, er bliebe.", "en": "That was my very first customer. Back then I bottled water whenever the moon was in it. I honestly thought it would stay."},
+        {"t": "dir", "de": "Sie möchte den alten Kauf rückgängig machen. Die Geldbörse mit dem Erlös ist schon längst verschwunden. Ihr dürft das Rätsel ohne eigenes Spielgeld lösen.", "en": "The tortoise would like to undo the old purchase. The purse with the takings vanished long ago. You may solve the puzzle without spending any of your own game money."}
+      ]
+    },
+    {
+      "id": "T11.2",
+      "thread": "T11",
+      "title": {"de": "Das Hauptbuch", "en": "The Ledger"},
+      "steps": [
+        {"t": "puzzle", "id": "T11"},
+        {"t": "dir", "de": "Kitsune zählt das Geld aus seiner alten Marktkasse ab. Die Schildkröte legt dieselben Münzen zurück.", "en": "Kitsune counts the money out of his old market till. The tortoise puts the very same coins back."},
+        {"t": "say", "who": "other", "name": {"de": "Schildkröte", "en": "Tortoise"}, "de": "Ich hätte gern noch mal so einen Abend. Du hattest mir damals gezeigt, wie ich den Mond auf meiner Nasenspitze balanciere. Mein Enkel glaubt mir das nicht.", "en": "I'd like another evening like that. Back then you showed me how to balance the moon on the tip of my nose. My grandson doesn't believe me."},
+        {"t": "say", "who": "kitsune", "de": "Dann sehen wir uns heute am Brunnen. Das Wasser ist umsonst. Ich habe ungefähr vierzig Jahre Rückstand mit den Erklärungen.", "en": "Then we'll meet at the fountain tonight. The water is free. I'm about forty years behind on my explanations."},
+        {"t": "set", "key": "t11_brunnen", "v": "1"}
+      ]
+    },
+    {
+      "id": "T11.3",
+      "thread": "T11",
+      "title": {"de": "Die neue Ware", "en": "The New Goods"},
+      "steps": [
+        {"t": "dir", "de": "Erst nach vollzogener Rückzahlung kann die Familie selbst entscheiden, ob sie den neuen Gegenstand möchte. Du bezahlst nichts.", "en": "Only now that the money has been repaid can the family decide for themselves whether they want the new item. You pay nothing."},
+        {"t": "choice", "key": "t11_wahl", "prompt": {"de": "Wähle eine kostenlose Mondführung oder ein selbst bemaltes Fläschchen mit genauer Beschreibung.", "en": "Choose a free moon tour or a hand-painted little bottle with an exact description."}, "opts": [
+          {"v": "mondfuehrung", "de": "Eine kostenlose Mondführung", "en": "A free moon tour", "reply": [
+            {"t": "dir", "de": "Die Schildkröte nickt langsam. Zur Mondführung möchte sie ihren Enkel mitbringen.", "en": "The tortoise nods slowly. She would like to bring her grandson along to the moon tour."}
+          ]},
+          {"v": "flaeschchen", "de": "Ein selbst bemaltes Fläschchen mit genauer Beschreibung", "en": "A hand-painted little bottle with an exact description", "reply": [
+            {"t": "dir", "de": "Die Schildkröte nimmt das Fläschchen in beide Hände und liest die Beschreibung zweimal.", "en": "The tortoise takes the little bottle in both hands and reads the description twice."}
+          ]}
+        ]},
+        {"t": "dir", "de": "Kitsune hängt ein neues, sehr kurzes Schild auf.", "en": "Kitsune hangs up a new, very short sign."},
+        {"t": "note", "de": "Heute Abend echt. Morgen wieder leer. Bring deine Nase mit.", "en": "Real tonight. Empty again tomorrow. Bring your nose."},
+        {"t": "reward", "id": "T11", "kind": "stamp", "de": "Ein ehrlicher Mond", "en": "An Honest Moon"},
+        {"t": "dir", "de": "Am Markt gibt es jetzt zu einzelnen Produkten eine kleine Herkunftsgeschichte. Der Fuchs nennt zu jedem seiner Angebote zuerst den Preis.", "en": "At the market, some products now come with a little story of where they're from. The fox names the price of every one of his offers first."},
+        {"t": "set", "key": "t11_herkunft", "v": "1"}
+      ]
+    },
+    {
+      "id": "T12.1",
+      "thread": "T12",
+      "unlock": "done:H02",
+      "title": {"de": "Die fehlende Messerspitze", "en": "The Missing Pinch"},
+      "steps": [
+        {"t": "dir", "when": "!adopted:animal_panda", "de": "Über die Poststation erreichst du Pao. Eine Postkarte mit seinem Porträt lädt dich zum Probekochen in seine Küche ein.", "en": "You reach Pao through the post station. A postcard with his portrait invites you to a test cooking in his kitchen."},
+        {"t": "dir", "de": "Pao ist ein Kleiner Panda. In der Küche seiner Familie klang jeder Topf anders. Sein älterer Bruder leitete das Küchenorchester mit einer Bambuskelle. Seit der Bruder in einer anderen Stadt arbeitet, schmeckt Pao die gemeinsame Suppe nie wieder ganz richtig.", "en": "Pao is a red panda. In his family's kitchen, every pot sounded different. His older brother conducted the kitchen orchestra with a bamboo ladle. Ever since his brother started working in another town, their shared soup has never tasted quite right to Pao."},
+        {"t": "dir", "de": "Pao schüttet die fünfzehnte Probe in eine sehr geduldige Schüssel. Auf dem Rezept steht „zum Schluss eine Messerspitze …“. Die letzte Ecke des Blattes ist abgebissen.", "en": "Pao tips the fifteenth attempt into a very patient bowl. The recipe says “finally, a pinch of …”. The last corner of the page has been bitten off."},
+        {"t": "say", "who": "pao", "de": "Es gibt zwei Verdächtige. Mich und mich als Kleinkind.", "en": "There are two suspects. Me, and me as a toddler."},
+        {"t": "action", "id": "t12_film", "de": "Den alten Film abspielen", "en": "Play the old film"},
+        {"t": "dir", "de": "Ein alter Film zeigt die Kochenden von hinten. Sie springen, lachen und schlagen mit Holzlöffeln auf ihre Töpfe.", "en": "An old film shows the cooks from behind. They jump, laugh and bang on their pots with wooden spoons."},
+        {"t": "dir", "de": "Lautsprecher und Untertitel geben die Schläge in gleicher Folge wieder.", "en": "Speakers and subtitles play back the beats in the same order."}
+      ]
+    },
+    {
+      "id": "T12.2",
+      "thread": "T12",
+      "title": {"de": "Das Lied der Deckel", "en": "The Song of the Lids"},
+      "steps": [
+        {"t": "puzzle", "id": "T12"},
+        {"t": "dir", "de": "Während die Aufnahme an der ersten gemeinsamen Stelle der Töpfe stehen bleibt, dreht sich ein Kind um. Pao hat die Ecke vom Rezept im Mund.", "en": "As the recording pauses at the first beat the two pots share, a child turns around. Little Pao has the corner of the recipe in his mouth."},
+        {"t": "action", "id": "t12_ecke", "de": "Die Ecke im Bild genauer ansehen", "en": "Take a closer look at the corner in the picture"},
+        {"t": "dir", "de": "Auf der Rückseite sieht man die Schrift durchscheinen.", "en": "On the back, you can see the writing showing through."},
+        {"t": "note", "de": "Eine Messerspitze Platz für den zweiten Löffel lassen.", "en": "Leave a pinch of room for the second spoon."}
+      ]
+    },
+    {
+      "id": "T12.3",
+      "thread": "T12",
+      "title": {"de": "Eine Portion für zwei Küchen", "en": "One Portion for Two Kitchens"},
+      "steps": [
+        {"t": "dir", "de": "Pao gibt auf, noch ein Gewürz zu erraten.", "en": "Pao gives up trying to guess one more spice."},
+        {"t": "choice", "key": "t12_wahl", "prompt": {"de": "Du entscheidest zwischen einem gemeinsamen Kochanruf und zwei versiegelten Rezeptbriefen, die beide gleichzeitig öffnen.", "en": "You decide between a shared cooking call and two sealed recipe letters that are both opened at the same time."}, "opts": [
+          {"v": "anruf", "de": "Ein gemeinsamer Kochanruf", "en": "A shared cooking call", "reply": [
+            {"t": "dir", "de": "In zwei Küchen klingelt gleichzeitig das Telefon. Zwei Töpfe stehen auf zwei Herden, und beide dampfen.", "en": "The phone rings in two kitchens at once. Two pots stand on two stoves, and both are steaming."}
+          ]},
+          {"v": "briefe", "de": "Zwei versiegelte Rezeptbriefe, die beide gleichzeitig öffnen", "en": "Two sealed recipe letters that are both opened at the same time", "reply": [
+            {"t": "dir", "de": "In zwei Küchen bricht im selben Augenblick ein Siegel. Am Rand von Paos Rezept steht eine Nachschrift seines Bruders.", "en": "In two kitchens, a seal breaks at the very same moment. In the margin of Pao's recipe is a postscript from his brother."}
+          ]}
+        ]},
+        {"t": "dir", "de": "Der Bruder gesteht, dass er seit dem Umzug jede Suppe versehentlich für zwölf kocht.", "en": "His brother admits that ever since the move, he has accidentally been cooking every soup for twelve."},
+        {"t": "say", "who": "pao", "de": "Dann hast du elf Portionen zu viel.", "en": "Then you've got eleven portions too many."},
+        {"t": "say", "who": "other", "name": {"de": "Bruder", "en": "Brother"}, "de": "Zehn. Ich hatte großen Hunger.", "en": "Ten. I was very hungry."},
+        {"t": "dir", "de": "Pao probiert. Dann hält er den zweiten Löffel in Richtung des anderen Hauses.", "en": "Pao tastes it. Then he holds the second spoon out towards the other house."},
+        {"t": "reward", "id": "T12", "kind": "stamp", "de": "Küchenkonzert", "en": "Kitchen Concert"},
+        {"t": "reward", "id": "t12_toepfe", "kind": "furniture", "de": "Zwei Konzerttöpfe", "en": "Two Concert Pots"},
+        {"t": "dir", "de": "Zwei Töpfe können ein kleines, abschaltbares Rhythmusspiel starten. Bei ausgeschaltetem Ton hüpfen die Deckel im gleichen Muster.", "en": "Two pots can start a little rhythm game that can be switched off. With the sound off, the lids hop in the same pattern."},
+        {"t": "set", "key": "t12_kuechenkonzert", "v": "1"}
+      ]
+    },
+    {
+      "id": "T13.1",
+      "thread": "T13",
+      "unlock": "done:H02",
+      "title": {"de": "Das Fach, das zu voll war", "en": "The Compartment That Was Too Full"},
+      "steps": [
+        {"t": "dir", "when": "!adopted:animal_hamster", "de": "Über die Poststation erreichst du Hamsti. Eine Postkarte mit seinem Porträt bittet um Hilfe beim Einräumen.", "en": "You reach Hamsti through the post station. A postcard with his portrait asks for help with putting things away."},
+        {"t": "dir", "de": "Hamsti zog früher mit einem Wanderkiosk von Ort zu Ort. Eines Morgens verpasste er beim Packen den Wagen. Seitdem lagert er an jeder möglichen Abzweigung eine Reserve ein, sogar hinter seinem eigenen Namensschild.", "en": "Hamsti used to travel from place to place with a mobile kiosk. One morning, while packing, he missed the wagon. Ever since, he has stored a reserve at every possible turning, even behind his own name plate."},
+        {"t": "dir", "de": "Zimt bringt einen Schrank vorbei. In jeder Schublade liegt ein Sonnenblumenkern. Im letzten Fach liegt ein Schnittmuster für einen noch größeren Schrank.", "en": "Zimt drops off a cupboard. In every drawer lies a sunflower seed. In the last compartment lies a pattern for an even bigger cupboard."},
+        {"t": "say", "who": "hamsti", "de": "Du kannst ruhig lachen. Du hast ja auch Taschen an deiner Hose.", "en": "Go ahead and laugh. You've got pockets in your trousers, after all."},
+        {"t": "action", "id": "t13_dose", "de": "Die Dose aus dem Wanderkiosk ansehen", "en": "Look at the tin from the mobile kiosk"},
+        {"t": "dir", "de": "Das einzige Stück aus dem Wanderkiosk ist die Dose mit dem größten Kern der Stadt. Sie ist leer. An ihrem Boden haftet ein winziger Abdruck einer Sonne.", "en": "The only thing left from the mobile kiosk is the tin with the biggest seed in town. It is empty. Stuck to its bottom is a tiny print of a sun."}
+      ]
+    },
+    {
+      "id": "T13.2",
+      "thread": "T13",
+      "title": {"de": "Falsche Fährten", "en": "False Trails"},
+      "steps": [
+        {"t": "puzzle", "id": "T13"},
+        {"t": "action", "id": "t13_fach", "de": "Fach C öffnen", "en": "Open compartment C"},
+        {"t": "dir", "de": "Im richtigen Fach liegt der alte Kioskfahrplan. Daneben ein Foto von Hamsti selbst, der den Riesenkern vor vielen Monaten in den Boden drückt.", "en": "In the right compartment lies the old kiosk timetable. Next to it is a photo of Hamsti himself, many months ago, pressing the giant seed into the ground."},
+        {"t": "dir", "de": "Er hatte auf die Rückseite geschrieben „Damit der Wagen sieht, wo er beim nächsten Mal halten soll“.", "en": "On the back he had written “So the wagon can see where to stop next time”."},
+        {"t": "dir", "de": "Vor dem Fenster dreht sich die größte Sonnenblume der Stadt langsam zum Morgenlicht.", "en": "Outside the window, the biggest sunflower in town slowly turns towards the morning light."}
+      ]
+    },
+    {
+      "id": "T13.3",
+      "thread": "T13",
+      "title": {"de": "An der Haltestelle", "en": "At the Stop"},
+      "steps": [
+        {"t": "dir", "de": "Ein Wagen klingelt. Die frühere Kioskbesitzerin steigt aus, deutlich langsamer als in Hamstis Erinnerung.", "en": "A wagon rings its bell. The former kiosk owner climbs out, much more slowly than in Hamsti's memory."},
+        {"t": "dir", "de": "Sie hat über die Jahre an jeder Station ein Bild von Hamsti aufgehängt und nach ihm gesucht. Jetzt erkennt sie die gemalte Sonne im Fenster.", "en": "Over the years she has hung up a picture of Hamsti at every stop and searched for him. Now she recognises the painted sun in the window."},
+        {"t": "choice", "key": "t13_wahl", "prompt": {"de": "Du entscheidest dich für eine feste Kioskhaltestelle am Haus oder einen reisenden Verkaufsstand mit einem festen Heimfahrticket.", "en": "You choose between a permanent kiosk stop at the house and a travelling stall with a permanent ticket home."}, "opts": [
+          {"v": "haltestelle", "de": "Eine feste Kioskhaltestelle am Haus", "en": "A permanent kiosk stop at the house", "reply": [
+            {"t": "dir", "de": "Neben Hamstis Fenster steht jetzt ein Haltestellenschild mit einer gemalten Sonne.", "en": "Next to Hamsti's window there is now a stop sign with a painted sun."}
+          ]},
+          {"v": "reisestand", "de": "Einen reisenden Verkaufsstand mit einem festen Heimfahrticket", "en": "A travelling stall with a permanent ticket home", "reply": [
+            {"t": "dir", "de": "Der Verkaufsstand bekommt eine Fahrkarte, auf der als Ziel Hamstis Haus steht.", "en": "The stall gets a ticket with Hamsti's house written on it as the destination."}
+          ]}
+        ]},
+        {"t": "dir", "de": "Beide treffen sich zum Frühstück.", "en": "The two of them meet for breakfast."},
+        {"t": "say", "who": "hamsti", "de": "Ich hatte gedacht, ihr wärt einfach weitergefahren.", "en": "I thought you'd just driven on."},
+        {"t": "say", "who": "other", "name": {"de": "Kioskbesitzerin", "en": "Kiosk Owner"}, "de": "Wir haben an der falschen Ecke gewartet. Ach, mein Kleiner. An der falschen Ecke.", "en": "We waited at the wrong corner. Oh, my little one. At the wrong corner."},
+        {"t": "reward", "id": "T13", "kind": "stamp", "de": "Sonnenhaltestelle", "en": "Sun Stop"},
+        {"t": "reward", "id": "t13_fahrkartentasche", "kind": "furniture", "de": "Fahrkartentasche am Fenster", "en": "Ticket Pocket by the Window"},
+        {"t": "dir", "de": "Am Fenster gibt es eine Tasche für Fahrkarten. Manchmal steckt darin ein Kern und daneben in großer Schrift „Einer reicht für heute“.", "en": "By the window there is a pocket for tickets. Sometimes there's a seed inside, and next to it, in big letters, “One is enough for today”."},
+        {"t": "set", "key": "t13_sonnenhaltestelle", "v": "1"}
+      ]
+    }
+  ],
+  "puzzles": [
+    {
+      "id": "T10",
+      "easy": {
+        "q": {"de": "Wem wollte Mimi ein Bild schenken?", "en": "Who did Mimi want to give a picture to?"},
+        "opts": [
+          {"de": "Ihrer Tante", "en": "Her aunt"},
+          {"de": "Einem Zeitungsboten", "en": "A newspaper boy"},
+          {"de": "Dem Bürgermeister", "en": "The mayor"}
+        ],
+        "answer": 0
+      },
+      "hard": {
+        "q": {"de": "Drei gleich große Töpfe wiegen zusammen mit ihren Untersetzern verschieden viel. A und B zusammen wiegen 11, B und C zusammen 13, A und C zusammen 12 Gewichtseinheiten. Der schwerste Topf hat unter dem Boden etwas verborgen. Welcher ist es und wie viel wiegt er?", "en": "Three pots of the same size weigh different amounts together with their saucers. A and B together weigh 11, B and C together 13, A and C together 12 units. The heaviest pot is hiding something under its base. Which one is it, and how much does it weigh?"},
+        "kind": "numbers",
+        "data": {
+          "fields": [{"de": "Topf", "en": "Pot"}, {"de": "Gewicht", "en": "Weight"}],
+          "answers": [["C", "7"]]
+        }
+      },
+      "hints": [
+        {"de": "Addiere alle drei Paargewichte.", "en": "Add up all three pair weights."},
+        {"de": "36 enthält jeden Topf zweimal. Zieh von 18 das leichteste Paar ab.", "en": "36 contains every pot twice. Subtract the lightest pair from 18."}
+      ],
+      "solution": {
+        "de": "Alle drei Paare zusammen: 11 + 13 + 12 = 36.\n36 enthält jeden Topf zweimal. Alle drei Töpfe wiegen also 18.\nDas leichteste Paar sind A und B mit 11. 18 minus 11 ergibt 7.\nTopf C wiegt 7. A wiegt 5 und B wiegt 6.\nDer fehlende Topf im leichtesten Paar A und B muss der schwerste sein.",
+        "en": "All three pairs together: 11 + 13 + 12 = 36.\n36 contains every pot twice, so all three pots together weigh 18.\nThe lightest pair is A and B with 11. 18 minus 11 makes 7.\nPot C weighs 7. A weighs 5 and B weighs 6.\nThe pot missing from the lightest pair, A and B, has to be the heaviest."
+      }
+    },
+    {
+      "id": "T11",
+      "easy": {
+        "q": {"de": "Was war in der Flasche?", "en": "What was in the bottle?"},
+        "opts": [
+          {"de": "Wasser mit einer Spiegelung", "en": "Water with a reflection"},
+          {"de": "Milch", "en": "Milk"},
+          {"de": "Silberner Sand", "en": "Silver sand"}
+        ],
+        "answer": 0
+      },
+      "hard": {
+        "q": {"de": "Im alten Buch steht „Drei Flaschen und zwei Korken kosten 19. Eine Flasche und zwei Korken kosten 9.“ Was war der Preis einer Flasche ohne Korken? Was kostete ein Korken? Die Schildkröte hatte eine Flasche mit genau einem Korken gekauft. Berechne die Rückzahlung.", "en": "The old ledger says “Three bottles and two corks cost 19. One bottle and two corks cost 9.” What was the price of one bottle without a cork? What did one cork cost? The tortoise had bought one bottle with exactly one cork. Work out the repayment."},
+        "kind": "numbers",
+        "data": {
+          "fields": [{"de": "Flasche", "en": "Bottle"}, {"de": "Korken", "en": "Cork"}, {"de": "Rückzahlung", "en": "Repayment"}],
+          "answers": [["5", "2", "7"]]
+        }
+      },
+      "hints": [
+        {"de": "Vergleiche die beiden Rechnungen und beachte, was auf beiden gleich oft vorkommt.", "en": "Compare the two bills and notice what appears equally often on both."},
+        {"de": "Zwei Flaschen mehr kosten zehn.", "en": "Two extra bottles cost ten."}
+      ],
+      "solution": {
+        "de": "Beide Rechnungen enthalten zwei Korken. Der Unterschied sind zwei Flaschen.\nZwei Flaschen mehr kosten zehn, also kostet eine Flasche 5.\nFünf plus zweimal zwei ergibt neun. Ein Korken kostet 2.\nEine Flasche mit genau einem Korken: 5 plus 2 ergibt 7.\nFlasche 5, Korken 2, Rückzahlung 7.",
+        "en": "Both bills contain two corks. The difference is two bottles.\nTwo extra bottles cost ten, so one bottle costs 5.\nFive plus two times two makes nine. One cork costs 2.\nOne bottle with exactly one cork: 5 plus 2 makes 7.\nBottle 5, cork 2, repayment 7."
+      }
+    },
+    {
+      "id": "T12",
+      "easy": {
+        "q": {"de": "Wer dirigierte in der Familienküche?", "en": "Who conducted in the family kitchen?"},
+        "opts": [
+          {"de": "Paos Bruder", "en": "Pao's brother"},
+          {"de": "Herr Zimt", "en": "Mr Zimt"},
+          {"de": "Ein singender Topf", "en": "A singing pot"}
+        ],
+        "answer": 0
+      },
+      "hard": {
+        "q": {"de": "Der kleine Topf schlägt bei jeder dritten Zählzeit, der große bei jeder vierten. Beide starten mit einem Schlag auf Null. Die Bambuskelle schlägt bei 2, 6, 10 und so weiter, also alle vier Zählzeiten ab 2. Wann schlagen nach dem Start zuerst beide Töpfe gleichzeitig? Wann schlägt davor zum ersten Mal die Kelle zusammen mit dem kleinen Topf?", "en": "The small pot sounds on every third beat, the big one on every fourth. Both start with a beat on zero. The bamboo ladle sounds on 2, 6, 10 and so on, so every four beats starting at 2. After the start, when do both pots first sound at the same time? And before that, when does the ladle first sound together with the small pot?"},
+        "kind": "numbers",
+        "data": {
+          "fields": [{"de": "beide Töpfe", "en": "both pots"}, {"de": "Kelle und kleiner Topf", "en": "ladle and small pot"}],
+          "answers": [["12", "6"]]
+        }
+      },
+      "hints": [
+        {"de": "Schreibe die Vielfachen von drei und vier ab dem ersten positiven Schlag auf.", "en": "Write down the multiples of three and four, starting from the first beat after zero."},
+        {"de": "Der kleine Topf ist bei 3, 6, 9 und 12 zu hören. Die Kelle bei 2, 6 und 10.", "en": "The small pot can be heard at 3, 6, 9 and 12. The ladle at 2, 6 and 10."}
+      ],
+      "solution": {
+        "de": "Der kleine Topf schlägt bei 3, 6, 9, 12.\nDer große Topf schlägt bei 4, 8, 12.\nBeide Töpfe schlagen zuerst bei 12 gleichzeitig.\nDie Kelle schlägt bei 2, 6, 10. Mit dem kleinen Topf trifft sie sich zuerst bei 6, also vor der 12.\nBeide Töpfe bei 12, Kelle und kleiner Topf zuerst bei 6. Die Fragen in dieser Reihenfolge auswerten.",
+        "en": "The small pot sounds at 3, 6, 9, 12.\nThe big pot sounds at 4, 8, 12.\nBoth pots first sound together at 12.\nThe ladle sounds at 2, 6, 10. It first meets the small pot at 6, which is before 12.\nBoth pots at 12, ladle and small pot first at 6. Answer the questions in that order."
+      }
+    },
+    {
+      "id": "T13",
+      "easy": {
+        "q": {"de": "Was ist aus der Dose verschwunden?", "en": "What has gone missing from the tin?"},
+        "opts": [
+          {"de": "Ein Kern", "en": "A seed"},
+          {"de": "Ein Schlüssel", "en": "A key"},
+          {"de": "Ein Stofftier", "en": "A cuddly toy"}
+        ],
+        "answer": 0
+      },
+      "hard": {
+        "q": {"de": "Der Kern war gestern in einem der vier Fächer A, B, C und D. Nur eine der vier Beschriftungen stimmt. A sagt „Er war in B.“ B sagt „Er war nicht in C.“ C sagt „Er war in A oder D.“ D sagt „Er war in C oder D.“ Welches Fach muss untersucht werden?", "en": "Yesterday the seed was in one of the four compartments A, B, C and D. Only one of the four labels is true. A says “It was in B.” B says “It was not in C.” C says “It was in A or D.” D says “It was in C or D.” Which compartment has to be searched?"},
+        "kind": "pick",
+        "data": {
+          "opts": [{"de": "Fach A", "en": "Compartment A"}, {"de": "Fach B", "en": "Compartment B"}, {"de": "Fach C", "en": "Compartment C"}, {"de": "Fach D", "en": "Compartment D"}],
+          "answer": [2]
+        }
+      },
+      "hints": [
+        {"de": "Probiere Fach für Fach als Fundort und zähle jeweils die wahren Sätze.", "en": "Try each compartment in turn as the hiding place and count how many statements are true each time."},
+        {"de": "Bei A stimmen zwei Aussagen, bei B ebenfalls zwei.", "en": "With A, two statements are true; with B, also two."}
+      ],
+      "solution": {
+        "de": "Liegt der Kern in A, stimmen die Aussagen von B und C. Das sind zwei.\nLiegt er in B, stimmen die Aussagen von A und B. Auch zwei.\nLiegt er in C, stimmt nur die Aussage von D. Das ist genau eine.\nLiegt er in D, stimmen die Aussagen von B, C und D. Das sind drei.\nIn der Reihenfolge A, B, C, D ergeben sich 2, 2, 1, 3 Treffer.\nFach C. Dann stimmt nur die Aussage von D.",
+        "en": "If the seed is in A, the statements of B and C are true. That makes two.\nIf it is in B, the statements of A and B are true. Two again.\nIf it is in C, only D's statement is true. That is exactly one.\nIf it is in D, the statements of B, C and D are true. That makes three.\nIn the order A, B, C, D that gives 2, 2, 1, 3 true statements.\nCompartment C. Then only D's statement is true."
+      }
+    }
+  ]
+}

@@ -1,1 +1,1452 @@
-{}
+{
+ "scenes": [
+  {
+   "id": "S1",
+   "thread": "S1",
+   "unlock": "season:Winter",
+   "title": {
+    "de": "Winter · Zwei Spuren zu viel",
+    "en": "Winter · Two Tracks Too Many"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Im Neuschnee führen vier Pfotenspuren zur Bank und sechs zurück. An der Lehne hängt eine einzelne nasse Socke.",
+     "en": "In the fresh snow, four sets of paw prints lead to the bench and six lead back. A single wet sock hangs from the backrest."
+    },
+    {
+     "t": "action",
+     "id": "s1_socke",
+     "de": "Socke umdrehen",
+     "en": "Turn the sock inside out",
+     "done": {
+      "de": "Wenn du sie umdrehst, kommt eine zweite Socke zum Vorschein, in der ersten zusammengerollt. Beide tragen winzige aus Pappe geschnittene Pfotensohlen.",
+      "en": "When you turn it inside out, a second sock appears, rolled up inside the first. Both have tiny paw soles cut out of cardboard."
+     }
+    },
+    {
+     "t": "puzzle",
+     "id": "S1"
+    },
+    {
+     "t": "note",
+     "de": "Hier hat jemand im Schnee mit den Händen laufen geübt. Das ist sehr schwer. Vor allem das Stehenbleiben.",
+     "en": "Someone has been practising walking on their hands in the snow. It's very hard. Especially the stopping."
+    },
+    {
+     "t": "reward",
+     "id": "S1",
+     "kind": "stamp",
+     "mark": "Z",
+     "de": "Die erste Saisonmarke · Winter · Z",
+     "en": "The first season stamp · Winter · Z"
+    },
+    {
+     "t": "say",
+     "who": "pip",
+     "when": "edition=full & stamp:T09",
+     "de": "Noot. Da ist endlich mein zweites Paar Füße.",
+     "en": "Noot. There's my second pair of feet at last."
+    },
+    {
+     "t": "dir",
+     "when": "edition=seasons",
+     "de": "Die beiden Socken bleiben ordentlich nebeneinander auf der Lehne hängen. Daneben stehen sechs Spuren, und alle passen jetzt zusammen.",
+     "en": "The two socks stay hanging neatly side by side on the backrest. Next to them are six tracks, and now they all add up."
+    }
+   ]
+  },
+  {
+   "id": "S2",
+   "thread": "S2",
+   "unlock": "season:Spring",
+   "title": {
+    "de": "Frühling · Warten auf das kleinste Blatt",
+    "en": "Spring · Waiting for the Smallest Leaf"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Ein Bonsai hat einen Brief am Zweig.",
+     "en": "A bonsai has a letter hanging from one of its branches."
+    },
+    {
+     "t": "note",
+     "de": "Bitte erst lesen, wenn der Baum fertig ist.",
+     "en": "Please don't read until the tree is finished."
+    },
+    {
+     "t": "action",
+     "id": "s2_rueckseite",
+     "de": "Brief umdrehen",
+     "en": "Turn the letter over",
+     "done": {
+      "de": "An der Rückseite klebt die Ergänzung „Kann allerdings dauern.“",
+      "en": "Stuck to the back is an addendum: “Might take a while, though.”"
+     }
+    },
+    {
+     "t": "puzzle",
+     "id": "S2"
+    },
+    {
+     "t": "dir",
+     "de": "Beim Aufstehen fällt der Schatten eines schon vorhandenen Blatts auf einen weißen Fleck im Brief. Genau dort steht ein winziges „Jetzt“.",
+     "en": "As you stand up, the shadow of a leaf that was already there falls on a white spot in the letter. Right there, in tiny writing, it says “Now”."
+    },
+    {
+     "t": "note",
+     "de": "Ich dachte, ich müsste erst groß sein, damit jemand in meinem Schatten sitzen möchte. Danke für den Gegenbeweis.",
+     "en": "I thought I had to be big before anyone would want to sit in my shade. Thank you for proving me wrong."
+    },
+    {
+     "t": "reward",
+     "id": "S2",
+     "kind": "stamp",
+     "mark": "W",
+     "de": "Saisonmarke Frühling · W",
+     "en": "Season stamp · Spring · W"
+    },
+    {
+     "t": "choice",
+     "key": "s2_mimi",
+     "when": "edition=full & done:T10.1",
+     "later": true,
+     "prompt": {
+      "de": "Mimi bringt auf Wunsch einen Blumentopf mit einem Loch im Boden vorbei. Darf sie kommen?",
+      "en": "If you like, Mimi will drop by with a flowerpot that has a hole in the bottom. May she come?"
+     },
+     "opts": [
+      {
+       "v": "ja",
+       "de": "Ja, gern",
+       "en": "Yes, please",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Mimi bringt einen Blumentopf mit einem Loch im Boden vorbei und stellt ihn neben den Bonsai.",
+         "en": "Mimi brings over a flowerpot with a hole in the bottom and sets it down next to the bonsai."
+        }
+       ]
+      },
+      {
+       "v": "nein",
+       "de": "Heute nicht",
+       "en": "Not today",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Der Besuch bleibt aus. Der Bonsai hat es ohnehin nicht eilig.",
+         "en": "No visit, then. The bonsai is in no hurry anyway."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "dir",
+     "when": "edition=seasons",
+     "de": "Neben dem Bonsai steht jetzt ein Blumentopf mit einem Loch im Boden. Platz genug für Wurzeln, die es nicht eilig haben.",
+     "en": "Next to the bonsai there is now a flowerpot with a hole in the bottom. Room enough for roots that are in no hurry."
+    }
+   ]
+  },
+  {
+   "id": "S3",
+   "thread": "S3",
+   "unlock": "season:Summer",
+   "title": {
+    "de": "Sommer · Eine Lampe auf Urlaub",
+    "en": "Summer · A Lamp on Holiday"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Ein Glühwürmchen soll im Leuchtturm den Dienst übernehmen. Es hat auf einem Blatt einen Urlaubsantrag eingereicht.",
+     "en": "A firefly is supposed to take over the shift in the lighthouse. It has handed in a holiday request, written on a leaf."
+    },
+    {
+     "t": "dir",
+     "de": "Der Wärter hat mit winzigen Buchstaben „Wer springt ein?“ daruntergeschrieben.",
+     "en": "Underneath, in tiny letters, the keeper has written “Who's covering?”"
+    },
+    {
+     "t": "puzzle",
+     "id": "S3"
+    },
+    {
+     "t": "dir",
+     "de": "Das Mondlicht wandert vom Wasser über die Dachrinne in die Linse. Der Leuchtturm leuchtet.",
+     "en": "The moonlight travels from the water over the gutter and into the lens. The lighthouse shines."
+    },
+    {
+     "t": "note",
+     "de": "Urlaub bewilligt. Der Mond ist eingeteilt. Er möchte nur wissen, wem er morgens den Schlüssel gibt.",
+     "en": "Holiday approved. The moon is on the rota. He'd just like to know who to hand the key to in the morning."
+    },
+    {
+     "t": "reward",
+     "id": "S3",
+     "kind": "stamp",
+     "mark": "E",
+     "de": "Saisonmarke Sommer · E",
+     "en": "Season stamp · Summer · E"
+    },
+    {
+     "t": "dir",
+     "de": "Zwei Glühwürmchen lassen sich am Ufer auf einem umgedrehten Korken treiben.",
+     "en": "Down by the shore, two fireflies drift along on an upturned cork."
+    }
+   ]
+  },
+  {
+   "id": "S4",
+   "thread": "S4",
+   "unlock": "season:Autumn",
+   "title": {
+    "de": "Herbst · Im Briefkasten raschelt es",
+    "en": "Autumn · Something Rustles in the Letterbox"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Drei Blätter sind an den Baum adressiert, von dem sie gefallen sind. Das größte hat ein Loch.",
+     "en": "Three leaves are addressed to the tree they fell from. The biggest one has a hole in it."
+    },
+    {
+     "t": "dir",
+     "de": "Legst du die Größe als Reihenfolge zugrunde, fehlt ausgerechnet die Unterschrift.",
+     "en": "If you put them in order of size, the one thing missing is the signature."
+    },
+    {
+     "t": "puzzle",
+     "id": "S4"
+    },
+    {
+     "t": "note",
+     "de": "Uns geht's gut. Wir sehen zum ersten Mal deine Wurzeln. Du bist untenrum ja genauso schön.",
+     "en": "We're fine. We're seeing your roots for the first time. You're just as lovely down there, you know."
+    },
+    {
+     "t": "reward",
+     "id": "S4",
+     "kind": "stamp",
+     "mark": "I",
+     "de": "Saisonmarke Herbst · I",
+     "en": "Season stamp · Autumn · I"
+    },
+    {
+     "t": "dir",
+     "de": "Ein Blatt bleibt im Album, die anderen fliegen beim nächsten Windstoß noch ein Stück weiter.",
+     "en": "One leaf stays in the album; the others fly a little farther on the next gust of wind."
+    }
+   ]
+  },
+  {
+   "id": "S5",
+   "thread": "S5",
+   "unlock": "season:Halloween",
+   "title": {
+    "de": "Halloween · Eine Spur aus kleinen Schrecken",
+    "en": "Halloween · A Trail of Little Frights"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Ein Bettlaken mit zwei Löchern schwebt vor einer Haustür. Auf dem Boden liegen drei ausgeschnittene Münder, ein grimmiger, ein erstaunter und ein gähnender.",
+     "en": "A bedsheet with two holes in it floats in front of a front door. On the ground lie three cut-out mouths: a grim one, an astonished one and a yawning one."
+    },
+    {
+     "t": "puzzle",
+     "id": "S5"
+    },
+    {
+     "t": "say",
+     "who": "other",
+     "name": {
+      "de": "Laken · grimmig",
+      "en": "Sheet · grim"
+     },
+     "de": "Ich bewache die Marmelade.",
+     "en": "I'm guarding the jam."
+    },
+    {
+     "t": "say",
+     "who": "other",
+     "name": {
+      "de": "Laken · erstaunt",
+      "en": "Sheet · astonished"
+     },
+     "de": "Ach, du kannst mich sehen?",
+     "en": "Oh, you can see me?"
+    },
+    {
+     "t": "say",
+     "who": "other",
+     "name": {
+      "de": "Laken · gähnend",
+      "en": "Sheet · yawning"
+     },
+     "de": "Wenn du mich erschreckst, bin ich wenigstens wieder wach.",
+     "en": "If you give me a fright, at least I'll be awake again."
+    },
+    {
+     "t": "choice",
+     "key": "s5_ausdruck",
+     "prompt": {
+      "de": "Welcher Ausdruck bleibt auf dem Erinnerungsbild?",
+      "en": "Which expression stays on the memory picture?"
+     },
+     "opts": [
+      {
+       "v": "grimmig",
+       "de": "Der grimmige Mund",
+       "en": "The grim mouth"
+      },
+      {
+       "v": "erstaunt",
+       "de": "Der erstaunte Mund",
+       "en": "The astonished mouth"
+      },
+      {
+       "v": "gaehnend",
+       "de": "Der gähnende Mund",
+       "en": "The yawning mouth"
+      }
+     ]
+    },
+    {
+     "t": "reward",
+     "id": "S5",
+     "kind": "stamp",
+     "mark": "M",
+     "de": "Saisonmarke Halloween · M",
+     "en": "Season stamp · Halloween · M"
+    },
+    {
+     "t": "dir",
+     "when": "s5_ausdruck=grimmig",
+     "de": "Auf dem Erinnerungsbild bewacht das Laken mit grimmigem Mund die Haustür.",
+     "en": "On the memory picture, the sheet guards the front door with its grim mouth."
+    },
+    {
+     "t": "dir",
+     "when": "s5_ausdruck=erstaunt",
+     "de": "Auf dem Erinnerungsbild schaut das Laken mit erstauntem Mund, als hätte es gerade erst bemerkt, dass man es sieht.",
+     "en": "On the memory picture, the sheet wears its astonished mouth, as if it has only just noticed that it can be seen."
+    },
+    {
+     "t": "dir",
+     "when": "s5_ausdruck=gaehnend",
+     "de": "Auf dem Erinnerungsbild gähnt das Laken vor der Haustür, ein bisschen wacher als vorher.",
+     "en": "On the memory picture, the sheet yawns in front of the door, a little more awake than before."
+    },
+    {
+     "t": "dir",
+     "when": "edition=full & t07_wahl=komoedie",
+     "de": "Im Hut des Lakens entdeckst du eine kleine Tomate.",
+     "en": "In the sheet's hat you discover a little tomato."
+    }
+   ]
+  },
+  {
+   "id": "S6",
+   "thread": "S6",
+   "unlock": "season:NewYear",
+   "title": {
+    "de": "Silvester · Ein Funke für letztes Jahr",
+    "en": "New Year's Eve · A Spark for Last Year"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Neben den Raketen steht ein winziges Glas.",
+     "en": "Next to the rockets stands a tiny jar."
+    },
+    {
+     "t": "note",
+     "de": "Für die Wünsche, die letztes Jahr noch nicht fertig waren.",
+     "en": "For the wishes that weren't quite finished last year."
+    },
+    {
+     "t": "dir",
+     "de": "Im Glas liegt eine Feder und ein halb vollendeter Papierstern.",
+     "en": "Inside the jar lie a feather and a half-finished paper star."
+    },
+    {
+     "t": "puzzle",
+     "id": "S6"
+    },
+    {
+     "t": "note",
+     "de": "Die Gültigkeit deines Wunsches wurde auf unbestimmte Zeit verlängert.",
+     "en": "The validity of your wish has been extended indefinitely."
+    },
+    {
+     "t": "reward",
+     "id": "S6",
+     "kind": "stamp",
+     "mark": "A",
+     "de": "Saisonmarke Silvester · A",
+     "en": "Season stamp · New Year's Eve · A"
+    },
+    {
+     "t": "dir",
+     "when": "!reduced_motion",
+     "de": "Aus dem Glas steigt ein einzelner Funke und zerfällt leise über den Raketen zu einem ganzen Papierstern.",
+     "en": "A single spark rises from the jar and softly breaks apart above the rockets into a whole paper star."
+    },
+    {
+     "t": "dir",
+     "when": "reduced_motion",
+     "de": "Bei reduzierter Bewegung klappt ein ruhiges Papierpanorama auf. Es gibt keinen Blitz und keinen Knall.",
+     "en": "With reduced motion, a calm paper panorama unfolds instead. There is no flash and no bang."
+    }
+   ]
+  },
+  {
+   "id": "S7",
+   "thread": "S7",
+   "unlock": "season:StarryNight",
+   "title": {
+    "de": "Sternennacht · Die Lücke im großen Löffel",
+    "en": "Starry Night · The Gap in the Big Spoon"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Vier Sterne ergeben eine Tasse. Ein fünfter steht etwas abseits.",
+     "en": "Four stars make a cup. A fifth stands a little way off."
+    },
+    {
+     "t": "dir",
+     "de": "Auf der Karte ist neben ihm eine gestrichelte Linie mit der Aufschrift „Für den Rückweg“.",
+     "en": "On the map, next to it, is a dotted line labelled “For the way back”."
+    },
+    {
+     "t": "puzzle",
+     "id": "S7"
+    },
+    {
+     "t": "dir",
+     "de": "Die Linie ist die Spiegelung eines Löffels.",
+     "en": "The line is the reflection of a spoon."
+    },
+    {
+     "t": "action",
+     "id": "s7_loeffel",
+     "de": "Löffel umdrehen",
+     "en": "Turn the spoon over",
+     "done": {
+      "de": "Wer den Löffel umdreht, erkennt im verzerrten Spiegelbild eine gelbe Tür.",
+      "en": "Turn the spoon over, and in the distorted reflection you can make out a yellow door."
+     }
+    },
+    {
+     "t": "note",
+     "de": "Von hier oben muss man ganz schön genau hingucken, um ein Zuhause zu erkennen.",
+     "en": "From up here you have to look awfully closely to spot a home."
+    },
+    {
+     "t": "reward",
+     "id": "S7",
+     "kind": "stamp",
+     "mark": "L",
+     "de": "Saisonmarke Sternennacht · L",
+     "en": "Season stamp · Starry Night · L"
+    },
+    {
+     "t": "action",
+     "id": "s7_tuer",
+     "when": "edition=seasons",
+     "de": "Die gelbe Tür öffnen",
+     "en": "Open the yellow door",
+     "done": {
+      "de": "Die Tür öffnet ein Miniaturbild der sieben Welten aus der Sicht eines Briefträgers.",
+      "en": "The door opens onto a miniature picture of the seven worlds, seen through the eyes of a postman."
+     }
+    }
+   ]
+  },
+  {
+   "id": "H13",
+   "thread": "h13",
+   "unlock": "done:H12 & stamps_T>=17 & stamps_S>=7",
+   "title": {
+    "de": "H13 · Wer den linken Platz freigehalten hat",
+    "en": "H13 · Who Kept the Left-Hand Seat Free"
+   },
+   "steps": [
+    {
+     "t": "puzzle",
+     "id": "H13CODE"
+    },
+    {
+     "t": "dir",
+     "de": "Du klopfst zweimal an die kleine gelbe Tür und gibst den Satz vom Bon ein.",
+     "en": "You knock twice on the little yellow door and enter the sentence from the receipt."
+    },
+    {
+     "t": "note",
+     "de": "Du bist hier zu Hause",
+     "en": "Du bist hier zu Hause\n(You are at home here)"
+    },
+    {
+     "t": "dir",
+     "de": "Hinter der Posttür ist ein winziger Vorraum. Du bist auf Augenhöhe mit den Füßen eines Schreibtisches. An der Wand hängen siebzehn Briefe.",
+     "en": "Behind the post door is a tiny entrance hall. You are at eye level with the feet of a desk. Seventeen letters hang on the wall."
+    },
+    {
+     "t": "dir",
+     "de": "Milla zieht eine schmale Holzschublade auf. Sie ist von innen gepolstert. Darin liegt ein einzelnes Paar weißer Handschuhe. Einer davon hat eine kleine aufgenähte Fellpfote.",
+     "en": "Milla pulls open a narrow wooden drawer. It is padded on the inside. In it lies a single pair of white gloves. One of them has a little fur paw sewn onto it."
+    },
+    {
+     "t": "say",
+     "who": "milla",
+     "de": "Da sind sie ja. Ich dachte schon, die hätte ich mit den guten Tischdecken weggewaschen.",
+     "en": "There they are. I thought I'd washed them away with the good tablecloths."
+    },
+    {
+     "t": "dir",
+     "de": "Sie dreht das alte Bild vom Frühstück um. Hinter dem Foto steckt ein zweites Foto, aufgenommen von der anderen Seite der Teekanne.",
+     "en": "She turns the old breakfast picture over. Tucked behind the photo is a second photo, taken from the other side of the teapot."
+    },
+    {
+     "t": "dir",
+     "de": "Man sieht einen kleinen Maulwurf in Handschuhen auf einem umgedrehten Eimer vor dem offenen Fenster. In jeder Hand hält er eine weiße Papierspitze.",
+     "en": "It shows a little mole in gloves standing on an upturned bucket in front of the open window. In each hand he holds a white paper doily."
+    },
+    {
+     "t": "say",
+     "who": "zimt",
+     "de": "Ich hab versucht, den Leuten von hier oben zuzuwinken. Ohne Brille sehe ich ja selbst die andere Straßenseite kaum. Ich dachte, wenn ich sie nicht sehe, sehen sie mich auch nicht.",
+     "en": "I was trying to wave to the people from up here. Without my glasses I can barely see the other side of the street. I thought if I couldn't see them, they couldn't see me either."
+    },
+    {
+     "t": "say",
+     "who": "luna",
+     "de": "Darum haben die Sterne von damals so gewackelt.",
+     "en": "So that's why the stars back then were so wobbly."
+    },
+    {
+     "t": "say",
+     "who": "zimt",
+     "de": "Die Leute haben überhaupt nicht zurückgewinkt. Bis auf eine ganz kleine Hand, da unten im Teewagen.",
+     "en": "Nobody waved back at all. Except for one very small hand, down there in the tea trolley."
+    },
+    {
+     "t": "dir",
+     "de": "Milla hebt ihre Hand. Zimt hebt seine. Im alten Foto passen die beiden Handflächen genau aufeinander.",
+     "en": "Milla raises her hand. Zimt raises his. In the old photo, the two palms fit exactly against each other."
+    },
+    {
+     "t": "say",
+     "who": "milla",
+     "de": "Ich hatte gedacht, mich hätte niemand bemerkt.",
+     "en": "I'd thought nobody had noticed me."
+    },
+    {
+     "t": "say",
+     "who": "zimt",
+     "de": "Ich hab dir am nächsten Tag die kleine Tür gebaut. Du konntest doch die hohe Klinke nicht erreichen.",
+     "en": "The next day I built you the little door. You couldn't reach the high handle, after all."
+    },
+    {
+     "t": "dir",
+     "de": "Er zeigt auf die gelbe Tür. Sie war früher in der Seite des Teewagens. Später wanderte sie mit der alten Poststube um, bis sie genau unter Kylies allererstem Kissen landete.",
+     "en": "He points at the yellow door. It used to be in the side of the tea trolley. Later it moved along with the old post room, until it ended up right underneath Kylie's very first cushion."
+    },
+    {
+     "t": "dir",
+     "de": "Ihr habt die ganze Zeit durch Zimts erste kleine Einladung miteinander gesprochen.",
+     "en": "All this time, you've been talking to each other through Zimt's very first little invitation."
+    },
+    {
+     "t": "dir",
+     "de": "Zimt zieht die Schublade noch weiter heraus. Unter den Handschuhen steht eine winzige Druckerpresse.",
+     "en": "Zimt pulls the drawer out even further. Beneath the gloves stands a tiny printing press."
+    },
+    {
+     "t": "action",
+     "id": "h13_kurbel",
+     "de": "An der Kurbel drehen",
+     "en": "Turn the crank",
+     "done": {
+      "de": "Wer an der Kurbel dreht, erhält eine einzelne goldene Briefmarke. Darauf ist die bisherige Spielszene zu sehen, nur viel, viel kleiner. Auf dem winzigen Bild ist ein Platz für einen Stempel frei.",
+      "en": "Turn the crank and out comes a single golden stamp. On it is the scene you've been playing, only much, much smaller. On the tiny picture, one spot is left free for a mark."
+     }
+    },
+    {
+     "t": "say",
+     "who": "milla",
+     "de": "Wir haben alle unterschrieben. Eine Unterschrift fehlt noch.",
+     "en": "We've all signed. One signature is still missing."
+    },
+    {
+     "t": "choice",
+     "key": "h13_zeichen",
+     "prompt": {
+      "de": "Du darfst eine Pfote stempeln, einen Stern malen oder einfach einen Punkt setzen. Es wird kein echter Name benötigt.",
+      "en": "You may stamp a paw, draw a star or simply make a dot. No real name is needed."
+     },
+     "opts": [
+      {
+       "v": "pfote",
+       "de": "Eine Pfote stempeln",
+       "en": "Stamp a paw",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Eine kleine Pfote landet auf dem freien Platz.",
+         "en": "A little paw print lands on the free spot."
+        }
+       ]
+      },
+      {
+       "v": "stern",
+       "de": "Einen Stern malen",
+       "en": "Draw a star",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Ein kleiner Stern füllt den freien Platz. Er ist ein bisschen schief, wie alle Sterne dieser Post.",
+         "en": "A small star fills the free spot. It's a little crooked, like every star at this post office."
+        }
+       ]
+      },
+      {
+       "v": "punkt",
+       "de": "Einfach einen Punkt setzen",
+       "en": "Just make a dot",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Ein einzelner Punkt sitzt auf dem freien Platz. Mehr braucht es nicht.",
+         "en": "A single dot sits on the free spot. Nothing more is needed."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Jetzt wissen sie, dass du angekommen bist.",
+     "en": "Now they know you've arrived."
+    },
+    {
+     "t": "dir",
+     "de": "Draußen vor der Tür ist dasselbe Zimmer. Auf der Matte steht in winziger, leicht schiefer Schrift der entschlüsselte Satz.",
+     "en": "Outside the door is the same room. On the mat, in tiny, slightly crooked writing, is the decoded sentence."
+    },
+    {
+     "t": "note",
+     "de": "Du bist hier zu Hause",
+     "en": "Du bist hier zu Hause\n(You are at home here)"
+    },
+    {
+     "t": "dir",
+     "de": "Kylie legt ihre Vorderpfote so hin, dass das letzte Wort zu sehen bleibt.",
+     "en": "Kylie places her front paw so that the last word stays visible."
+    },
+    {
+     "t": "reward",
+     "id": "presse",
+     "kind": "furniture",
+     "de": "Die winzige Druckerpresse als interaktives Möbelstück. Sie druckt aus einer selbst gewählten Spielszene eine Marke fürs Album. Sie fotografiert weder private Fenster noch den echten Bildschirm.",
+     "en": "The tiny printing press, an interactive piece of furniture. It prints a stamp for the album from a game scene of your choice. It never photographs private windows or your real screen."
+    },
+    {
+     "t": "set",
+     "key": "h13_done",
+     "v": "1"
+    }
+   ]
+  }
+ ],
+ "puzzles": [
+  {
+   "id": "S1",
+   "hard": {
+    "q": {
+     "de": "Lege die beiden Sohlen auf die zwei kleinsten Spuren. Als Textalternative die beiden schmalen Abdrücke auswählen.",
+     "en": "Place the two soles on the two smallest tracks. As a text alternative, select the two narrow prints."
+    },
+    "kind": "bits",
+    "data": {
+     "n": 6,
+     "answer": "010010",
+     "labels": [
+      {
+       "de": "Spur 1 · runde Pfote",
+       "en": "Track 1 · round paw"
+      },
+      {
+       "de": "Spur 2 · schmaler Abdruck",
+       "en": "Track 2 · narrow print"
+      },
+      {
+       "de": "Spur 3 · runde Pfote",
+       "en": "Track 3 · round paw"
+      },
+      {
+       "de": "Spur 4 · runde Pfote",
+       "en": "Track 4 · round paw"
+      },
+      {
+       "de": "Spur 5 · schmaler Abdruck",
+       "en": "Track 5 · narrow print"
+      },
+      {
+       "de": "Spur 6 · runde Pfote",
+       "en": "Track 6 · round paw"
+      }
+     ]
+    }
+   },
+   "solution": {
+    "de": "Vier Spuren führen zur Bank, sechs zurück. Zwei sind also dazugekommen.\nDie beiden zusätzlichen Spuren sind die schmalen Abdrücke 2 und 5.\nGenau dort passen die beiden Papp-Sohlen.",
+    "en": "Four tracks lead to the bench and six lead back, so two were added.\nThe two extra tracks are the narrow prints, 2 and 5.\nThat's exactly where the two cardboard soles fit."
+   }
+  },
+  {
+   "id": "S2",
+   "hard": {
+    "q": {
+     "de": "Stelle die kleine Papierbank unter den Baum und wähle „Kurz sitzen“.",
+     "en": "Put the little paper bench under the tree and choose “Sit for a moment”."
+    },
+    "kind": "order",
+    "data": {
+     "items": [
+      {
+       "de": "Kurz sitzen",
+       "en": "Sit for a moment"
+      },
+      {
+       "de": "Aufstehen",
+       "en": "Stand up"
+      },
+      {
+       "de": "Die kleine Papierbank unter den Baum stellen",
+       "en": "Put the little paper bench under the tree"
+      }
+     ],
+     "answers": [
+      [
+       2,
+       0,
+       1
+      ]
+     ]
+    }
+   },
+   "solution": {
+    "de": "Zuerst kommt die kleine Papierbank unter den Baum.\nDann einmal kurz sitzen.\nBeim Aufstehen fällt der Schatten des Blatts auf den Brief.",
+    "en": "First the little paper bench goes under the tree.\nThen sit for a moment.\nAs you stand up, the leaf's shadow falls on the letter."
+   }
+  },
+  {
+   "id": "S3",
+   "hard": {
+    "q": {
+     "de": "Leite mit zwei Spiegeln das vorhandene Mondlicht vom Wasser an den Turm. Die drei Stationen sind Wasser, Dachrinne, Linse. Mit Textsteuerung werden die Ziele in dieser Reihenfolge verbunden.",
+     "en": "Use two mirrors to guide the moonlight from the water to the tower. The three stations are water, gutter, lens. With text controls, connect the targets in that order."
+    },
+    "kind": "order",
+    "data": {
+     "items": [
+      {
+       "de": "Linse",
+       "en": "Lens"
+      },
+      {
+       "de": "Wasser",
+       "en": "Water"
+      },
+      {
+       "de": "Dachrinne",
+       "en": "Gutter"
+      }
+     ],
+     "answers": [
+      [
+       1,
+       2,
+       0
+      ]
+     ]
+    }
+   },
+   "solution": {
+    "de": "Das Mondlicht liegt schon auf dem Wasser.\nDer erste Spiegel wirft es hinauf zur Dachrinne.\nDer zweite Spiegel lenkt es von dort in die Linse.",
+    "en": "The moonlight is already lying on the water.\nThe first mirror throws it up to the gutter.\nThe second mirror steers it from there into the lens."
+   }
+  },
+  {
+   "id": "S4",
+   "hard": {
+    "q": {
+     "de": "Ordne die Blätter nach der Zahl ihrer sichtbaren Adern von zwei über drei bis fünf. Die Zahl steht zusätzlich auf dem jeweiligen Etikett.",
+     "en": "Sort the leaves by the number of visible veins, from two to three to five. Each label also shows the number."
+    },
+    "kind": "order",
+    "data": {
+     "items": [
+      {
+       "de": "Großes Blatt mit Loch · Etikett 3",
+       "en": "Big leaf with a hole · label 3"
+      },
+      {
+       "de": "Kleines Blatt · Etikett 5",
+       "en": "Small leaf · label 5"
+      },
+      {
+       "de": "Mittleres Blatt · Etikett 2",
+       "en": "Medium leaf · label 2"
+      }
+     ],
+     "answers": [
+      [
+       2,
+       0,
+       1
+      ]
+     ]
+    }
+   },
+   "solution": {
+    "de": "Nach Größe gelesen fehlt die Unterschrift.\nDas mittlere Blatt hat zwei Adern, das große drei, das kleine fünf.\nIn dieser Reihenfolge ergibt sich ein ganzer Brief mit Unterschrift.",
+    "en": "Read by size, the signature is missing.\nThe medium leaf has two veins, the big one three, the small one five.\nIn that order they make a whole letter, signature included."
+   }
+  },
+  {
+   "id": "S5",
+   "hard": {
+    "q": {
+     "de": "Gib dem Laken nacheinander einen Ausdruck. Jeder führt zu einem anderen Satz. Der letzte ausgewählte Ausdruck bleibt auf dem Erinnerungsbild.",
+     "en": "Give the sheet one expression after another. Each one leads to a different sentence. The last expression you choose stays on the memory picture."
+    },
+    "kind": "free",
+    "data": {
+     "items": [
+      {
+       "de": "Grimmiger Mund",
+       "en": "Grim mouth"
+      },
+      {
+       "de": "Erstaunter Mund",
+       "en": "Astonished mouth"
+      },
+      {
+       "de": "Gähnender Mund",
+       "en": "Yawning mouth"
+      }
+     ]
+    }
+   },
+   "solution": {
+    "de": "Jede Reihenfolge ist richtig.\nProbiere alle drei Münder einmal aus.\nJeder Mund bringt das Laken zu einem anderen Satz.",
+    "en": "Any order is right.\nTry each of the three mouths once.\nEach mouth gets the sheet to say something different."
+   }
+  },
+  {
+   "id": "S6",
+   "hard": {
+    "q": {
+     "de": "Wähle eine vorgedruckte Fortsetzung. Eigene persönliche Ziele werden dafür weder gelesen noch gespeichert.",
+     "en": "Choose a pre-printed continuation. Your own personal goals are neither read nor stored for this."
+    },
+    "kind": "pick",
+    "data": {
+     "opts": [
+      {
+       "de": "Ich probiere es noch mal",
+       "en": "I'll give it another try"
+      },
+      {
+       "de": "Ich wollte inzwischen etwas anderes",
+       "en": "I've come to want something else"
+      },
+      {
+       "de": "Ich lasse mir Zeit",
+       "en": "I'm taking my time"
+      }
+     ],
+     "answer": [
+      0,
+      1,
+      2
+     ]
+    }
+   },
+   "solution": {
+    "de": "Alle drei Fortsetzungen sind richtig.\nDer halbe Papierstern wartet geduldig, egal welche du wählst.",
+    "en": "All three continuations are right.\nThe half-finished paper star waits patiently, whichever one you choose."
+   }
+  },
+  {
+   "id": "S7",
+   "hard": {
+    "q": {
+     "de": "Verbinde zuerst den Rand der Tasse, dann den einzelnen Stern mit der Tischkante.",
+     "en": "First connect the rim of the cup, then link the lone star to the edge of the table."
+    },
+    "kind": "order",
+    "data": {
+     "items": [
+      {
+       "de": "Tischkante",
+       "en": "Edge of the table"
+      },
+      {
+       "de": "Rand der Tasse",
+       "en": "Rim of the cup"
+      },
+      {
+       "de": "Einzelner Stern",
+       "en": "Lone star"
+      }
+     ],
+     "answers": [
+      [
+       1,
+       2,
+       0
+      ]
+     ]
+    }
+   },
+   "solution": {
+    "de": "Zuerst der Rand der Tasse.\nDann der einzelne Stern.\nZuletzt die Linie hinunter zur Tischkante: Das ist der Rückweg.",
+    "en": "First the rim of the cup.\nThen the lone star.\nLast, the line down to the edge of the table: that's the way back."
+   }
+  },
+  {
+   "id": "H13CODE",
+   "hard": {
+    "q": {
+     "de": "Eine kleine gezeichnete Wegkarte aus T17 zeigt zur Eingangstür.\n\nErste Spur · Die sieben Saisonmarken passen in der abgebildeten Reihenfolge Winter, Frühling, Sommer, Herbst, Halloween, Silvester, Sternennacht in den Deckel der Schachtel. Ihre Buchstaben ergeben ein Wort. Die Titel der Erinnerungsbriefe aus dem Geschichtenbuch sind nummeriert. Die jeweils ersten Wörter haben ungewöhnlich große Anfangsbuchstaben.\n\nZweite Spur · Auf der Rückseite des Kassenbons befinden sich siebzehn Felder in Gruppen von 2, 4, 4, 2 und 5. Die Marken geben die Reihenfolge der Briefe an. Der Bon nimmt auch ein manuell eingegebenes Lösungswort an.\n\nAuslösung · Klopfe entsprechend dem Saisonwort an der kleinen gelben Tür und gib den Satz vom Bon ein. Wer nur einen Tastendruck ausführen kann, wählt die gezählte Klopffolge aus einer Liste.",
+     "en": "A small hand-drawn route map from T17 points to the front door.\n\nFirst clue · The seven season stamps fit into the lid of the box in the order pictured there: Winter, Spring, Summer, Autumn, Halloween, New Year's Eve, Starry Night. Their letters spell a word. The memory letters in the storybook are numbered, and the first word of each one begins with an unusually large letter.\n\nSecond clue · On the back of the receipt there are seventeen boxes in groups of 2, 4, 4, 2 and 5. The stamps give the order of the letters. The receipt also accepts a solution typed in by hand.\n\nThe door · Knock on the little yellow door according to the season word and enter the sentence from the receipt. The stamp letters and the letter initials always stay German, even in English; the word cards show each German word with its translation. If you can only use a single key, pick the counted knock sequence from a list."
+    },
+    "kind": "phrase",
+    "data": {
+     "knock": 2,
+     "answers": [
+      "DUBISTHIERZUHAUSE"
+     ],
+     "cards": [
+      {
+       "de": "Du",
+       "en": "Du (you)"
+      },
+      {
+       "de": "bist",
+       "en": "bist (are)"
+      },
+      {
+       "de": "hier",
+       "en": "hier (here)"
+      },
+      {
+       "de": "zu",
+       "en": "zu (at)"
+      },
+      {
+       "de": "Hause",
+       "en": "Hause (home)"
+      }
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Sortiere die Jahreszeiten nach den Bildern auf der Schachtel. Das Neujahrsbild kommt vor den Sternen.",
+     "en": "Sort the seasons by the pictures on the box. The New Year picture comes before the stars."
+    },
+    {
+     "de": "Der erste Buchstabe eines Briefes ist manchmal genauso wichtig wie der letzte. Fang mit Kylie an und hör bei Kakao auf.",
+     "en": "The first letter of a letter is sometimes just as important as the last. Start with Kylie and stop at Kakao."
+    }
+   ],
+   "solution": {
+    "de": "Saisonmarken in der Reihenfolge der Schachtel: Winter Z, Frühling W, Sommer E, Herbst I, Halloween M, Silvester A, Sternennacht L.\nDas Saisonwort heißt ZWEIMAL: zweimal an die gelbe Tür klopfen. Kein Geschwindigkeitsfenster.\nDie ersten Buchstaben der siebzehn Brieftexte von Kylie bis Kakao: D U B I S T H I E R Z U H A U S E. Titel und Nachsätze zählen nicht.\nIn die Bonfelder 2, 4, 4, 2, 5 gelegt: DU / BIST / HIER / ZU / HAUSE.\nDer Satz lautet „Du bist hier zu Hause“. Großschreibung, Leerzeichen und Satzzeichen sind unwichtig. Die Schreibweise „zuhause“ ergibt dieselbe Buchstabenfolge.",
+    "en": "Season stamps in the order of the box: Winter Z, Spring W, Summer E, Autumn I, Halloween M, New Year's Eve A, Starry Night L.\nThe season word is ZWEIMAL, German for “twice”: knock on the yellow door twice. There's no time limit.\nThe first letters of the seventeen letter texts, from Kylie to Kakao (German originals): D U B I S T H I E R Z U H A U S E. Titles and postscripts don't count.\nLaid into the receipt boxes 2, 4, 4, 2, 5: DU / BIST / HIER / ZU / HAUSE.\nThe sentence is “Du bist hier zu Hause”: “You are at home here.” Capitals, spaces and punctuation don't matter, and writing “zuhause” as one word gives the same letters."
+   }
+  }
+ ],
+ "secrets": [
+  {
+   "id": "G01",
+   "when": "done:H01",
+   "hint": {
+    "de": "Ein Echo ist schlecht im Zählen.",
+    "en": "An echo is bad at counting."
+   },
+   "action": {
+    "de": "Kylies zusätzlichen Klopfer nachspielen oder das Ei im Album anklicken",
+    "en": "Replay Kylie's extra knock, or click the egg in the album"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Eine Pfote stempelt von innen „BEANTWORTET“ auf die Schale.",
+     "en": "From the inside, a paw stamps “ANSWERED” onto the shell."
+    }
+   ]
+  },
+  {
+   "id": "G02",
+   "when": "done:H02",
+   "hint": {
+    "de": "Die Post hat zwei Seiten.",
+    "en": "The post has two sides."
+   },
+   "action": {
+    "de": "Die sehr amtliche Bescheinigung umdrehen",
+    "en": "Turn over the very official certificate"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Auf der Rückseite steht:",
+     "en": "On the back it says:"
+    },
+    {
+     "t": "note",
+     "de": "Hat sie mich nett gefunden?\n☑ Ja  ☑ Ja  ☑ Ja  ☑ Vielleicht",
+     "en": "Did she think I was nice?\n☑ Yes  ☑ Yes  ☑ Yes  ☑ Maybe"
+    },
+    {
+     "t": "dir",
+     "de": "Milla hat dreimal Ja und einmal Vielleicht angekreuzt.",
+     "en": "Milla has ticked Yes three times and Maybe once."
+    }
+   ]
+  },
+  {
+   "id": "G03",
+   "when": "done:H02",
+   "hint": {
+    "de": "Der linke Bildrand hat Durst.",
+    "en": "The left edge of the picture is thirsty."
+   },
+   "action": {
+    "de": "Die Teekanne auf dem alten Foto vergrößern",
+    "en": "Zoom in on the teapot in the old photo"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "when": "!done:H07",
+     "de": "In der Teekanne erscheint ein Auge.",
+     "en": "An eye appears in the teapot."
+    },
+    {
+     "t": "dir",
+     "when": "done:H07",
+     "de": "Milla winkt aus der Spiegelung.",
+     "en": "Milla waves from the reflection."
+    }
+   ]
+  },
+  {
+   "id": "G04",
+   "when": "done:H03",
+   "hint": {
+    "de": "Drei Schritte sind zu viel.",
+    "en": "Three steps are too many."
+   },
+   "action": {
+    "de": "Den Saal zum zweiten Mal verlassen und noch einmal zur Tür zurückkehren",
+    "en": "Leave the hall a second time and go back to the door once more"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Zimt hält dem leeren Raum eine Probe seiner Begrüßungsrede.",
+     "en": "Zimt is rehearsing his welcome speech to the empty room."
+    },
+    {
+     "t": "say",
+     "who": "zimt",
+     "de": "Werte Brötchen, liebe Anwesende … ach.",
+     "en": "Esteemed bread rolls, dear guests … oh."
+    }
+   ]
+  },
+  {
+   "id": "G05",
+   "when": "done:H03",
+   "hint": {
+    "de": "Der Henkel hat heute frei.",
+    "en": "The handle has the day off."
+   },
+   "action": {
+    "de": "Tasse zwölf umdrehen",
+    "en": "Turn cup twelve over"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Ein Schlupfloch für eine einzelne Blumenknospe. Die Tasse lässt sich als Vase ausstellen.",
+     "en": "A little opening for a single flower bud. The cup can be displayed as a vase."
+    },
+    {
+     "t": "reward",
+     "id": "g05_vase",
+     "kind": "furniture",
+     "de": "Tasse zwölf als Vase",
+     "en": "Cup twelve as a vase"
+    }
+   ]
+  },
+  {
+   "id": "G06",
+   "when": "done:H04 & stamp:T10",
+   "hint": {
+    "de": "Ein kleines Stück vom Ganzen.",
+    "en": "A small piece of the whole."
+   },
+   "action": {
+    "de": "Die Tischdecke zusammen mit Mimis Marke ansehen",
+    "en": "Look at the tablecloth together with Mimi's stamp"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Unter der Decke sind die sieben Straßen als gestickte Wurzeln verbunden.",
+     "en": "Under the cloth, the seven streets are joined together as embroidered roots."
+    },
+    {
+     "t": "reward",
+     "id": "g06_teppich",
+     "kind": "furniture",
+     "de": "Frei platzierbarer Teppich",
+     "en": "Freely placeable rug"
+    }
+   ]
+  },
+  {
+   "id": "G07",
+   "when": "done:H05",
+   "hint": {
+    "de": "Man hört es auch mit den Augen.",
+    "en": "You can hear it with your eyes, too."
+   },
+   "action": {
+    "de": "Eine Klaviernote mit der stummen Vorschau abspielen",
+    "en": "Play a piano note with the silent preview"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Lunas Amulett bewegt sich auf genau der falschen Note ihrer eigenen Geschichte.",
+     "en": "Luna's amulet moves on exactly the wrong note from her own story."
+    }
+   ]
+  },
+  {
+   "id": "G08",
+   "when": "done:H06",
+   "hint": {
+    "de": "Für eine Schraube ziemlich weich.",
+    "en": "Rather soft for a screw."
+   },
+   "action": {
+    "de": "Bei Roki nach der Rosine fragen",
+    "en": "Ask Roki about the raisin"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Er gibt dir eine streng nummerierte Rosinenschachtel. Die Rosine selbst ist aus Holz.",
+     "en": "He hands you a strictly numbered raisin box. The raisin itself is made of wood."
+    },
+    {
+     "t": "reward",
+     "id": "g08_rosinenschachtel",
+     "kind": "item",
+     "de": "Streng nummerierte Rosinenschachtel",
+     "en": "Strictly numbered raisin box"
+    }
+   ]
+  },
+  {
+   "id": "G09",
+   "when": "done:H09",
+   "hint": {
+    "de": "Zwei Briefe, eine Büroklammer.",
+    "en": "Two letters, one paper clip."
+   },
+   "action": {
+    "de": "Beide blauen Umschläge übereinanderlegen",
+    "en": "Lay the two blue envelopes on top of each other"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Ihre Kaffeeflecken bilden zusammen ein Herz mit einem sehr langen Ohr.",
+     "en": "Together, their coffee stains form a heart with one very long ear."
+    }
+   ]
+  },
+  {
+   "id": "G10",
+   "when": "done:H12",
+   "hint": {
+    "de": "Achtzehn kleine Schatten.",
+    "en": "Eighteen little shadows."
+   },
+   "action": {
+    "de": "Zimts neue Tassenstange von unten anschauen",
+    "en": "Look at Zimt's new cup rail from below"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Jeder Tassenboden hat ein unterschiedliches Sternbild. Die Messingtasse zeigt die Posttür.",
+     "en": "Every cup has a different constellation on its base. The brass cup shows the post door."
+    }
+   ]
+  },
+  {
+   "id": "G11",
+   "when": "done:H12 & h10_fest=B",
+   "hint": {
+    "de": "Fast pünktlich.",
+    "en": "Almost on time."
+   },
+   "action": {
+    "de": "Vor dem Öffnen des Korbs anklopfen",
+    "en": "Knock before opening the basket"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Zimt ruft von innen:",
+     "en": "Zimt calls from inside:"
+    },
+    {
+     "t": "say",
+     "who": "zimt",
+     "de": "Bin nicht da",
+     "en": "Not in"
+    },
+    {
+     "t": "dir",
+     "de": "Danach bleibt ein Korb mit Sitzpolster.",
+     "en": "Afterwards, a basket with a seat cushion stays behind."
+    },
+    {
+     "t": "reward",
+     "id": "g11_korb",
+     "kind": "furniture",
+     "de": "Korb mit Sitzpolster",
+     "en": "Basket with seat cushion"
+    }
+   ]
+  },
+  {
+   "id": "G12",
+   "when": "done:H12 & h10_fest=A",
+   "hint": {
+    "de": "Es ist noch ein bisschen Platz am Rand.",
+    "en": "There's still a little room at the edge."
+   },
+   "action": {
+    "de": "Einen Teller ganz an die Tischkante schieben",
+    "en": "Push a plate right to the edge of the table"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Eine kleine Leiter erscheint. Milla nimmt die Einladung persönlich entgegen.",
+     "en": "A little ladder appears. Milla accepts the invitation in person."
+    }
+   ]
+  },
+  {
+   "id": "G13",
+   "when": "done:H12 & h10_fest=C",
+   "hint": {
+    "de": "Die Fensterscheibe ist eine Leinwand.",
+    "en": "The windowpane is a canvas."
+   },
+   "action": {
+    "de": "Im Beschlag einen Stern zeichnen oder „Stern zeichnen“ wählen",
+    "en": "Draw a star in the condensation, or choose “Draw a star”"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Gegenüber zeichnet jemand einen zweiten, ganz schiefen Stern.",
+     "en": "Across the way, someone draws a second, very crooked star."
+    }
+   ]
+  },
+  {
+   "id": "G14",
+   "when": "done:T11.3",
+   "hint": {
+    "de": "Ein Laden, der gar nichts kostet.",
+    "en": "A shop that costs nothing at all."
+   },
+   "action": {
+    "de": "Bei Nacht den Brunnen mit leerer oder voller Geldbörse besuchen",
+    "en": "Visit the fountain at night, with an empty purse or a full one"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Der Fuchs führt eine Mondvorstellung für Fische auf. Keine Abbuchung.",
+     "en": "The fox puts on a moon show for the fish. Nothing is charged."
+    }
+   ]
+  },
+  {
+   "id": "G15",
+   "when": "done:T12.3 & done:T15.3",
+   "hint": {
+    "de": "Zwei aus der Küche.",
+    "en": "Two from the kitchen."
+   },
+   "action": {
+    "de": "T12 und T15 im Album nebeneinanderlegen",
+    "en": "Lay T12 and T15 side by side in the album"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Ein stilles Küchenduett aus hüpfenden Topfdeckeln und einem sehr konzentrierten Frosch.",
+     "en": "A silent kitchen duet of hopping pot lids and a very focused frog."
+    }
+   ]
+  },
+  {
+   "id": "G16",
+   "when": "stamp:T03 & stamp:T08",
+   "hint": {
+    "de": "Wer hat den Brief getragen?",
+    "en": "Who carried the letter?"
+   },
+   "action": {
+    "de": "Hachis Entenstempel und Lottis Herzmuschel auf dem Flussbild kombinieren",
+    "en": "Combine Hachi's duck stamp and Lotti's heart shell on the river picture"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Eine Postente taucht auf. Sie liefert Briefe ausschließlich in wasserfesten Gläsern.",
+     "en": "A post duck turns up. She delivers letters only in waterproof jars."
+    }
+   ]
+  },
+  {
+   "id": "G17",
+   "when": "done:T13.3",
+   "hint": {
+    "de": "Die Reserve unter der Reserve.",
+    "en": "The reserve beneath the reserve."
+   },
+   "action": {
+    "de": "In Hamstis markierter Schublade den Einlegeboden anheben",
+    "en": "Lift the false bottom in Hamsti's marked drawer"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Darunter liegt ein Foto von einer gefüllten Schublade. Hamsti spart inzwischen Platz.",
+     "en": "Underneath lies a photo of a full drawer. These days Hamsti saves space."
+    }
+   ]
+  },
+  {
+   "id": "G18",
+   "when": "stamp:T06 & stamp:T07",
+   "hint": {
+    "de": "Eine Minute aus Papier.",
+    "en": "A minute made of paper."
+   },
+   "action": {
+    "de": "Bytes Marke an Spookys Theaterkarte legen",
+    "en": "Place Byte's stamp against Spooky's theatre ticket"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Ein stummer Vorhang mit zwei Schatten, die sich verbeugen. Bytes fehlende Sekunden bleiben privat.",
+     "en": "A silent curtain with two shadows taking a bow. Byte's missing seconds stay private."
+    }
+   ]
+  },
+  {
+   "id": "G19",
+   "when": "done:H12",
+   "hint": {
+    "de": "An den Absender zurück.",
+    "en": "Return to sender."
+   },
+   "action": {
+    "de": "Den allerersten Brief umdrehen und die kleine Adresse berühren",
+    "en": "Turn over the very first letter and touch the little address"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Kylie schreibt:",
+     "en": "Kylie writes:"
+    },
+    {
+     "t": "note",
+     "de": "Links von hier wohne inzwischen auch ich",
+     "en": "I live to the left of here now, too"
+    },
+    {
+     "t": "reward",
+     "id": "g19_tuerschild",
+     "kind": "furniture",
+     "de": "Signiertes Türschild",
+     "en": "Signed door sign"
+    }
+   ]
+  },
+  {
+   "id": "G20",
+   "when": "done:H12",
+   "hint": {
+    "de": "Das gehört zum Haus.",
+    "en": "That belongs to the house."
+   },
+   "action": {
+    "de": "Das erste Kissen einmal einlagern und wieder aufstellen (die kostenlose Decke genügt ebenfalls)",
+    "en": "Put the first cushion into storage once and set it up again (the free blanket works too)"
+   },
+   "reveal": [
+    {
+     "t": "dir",
+     "de": "Die Post hat ihre Eingangsmatte versetzt.",
+     "en": "The post office has moved its doormat."
+    },
+    {
+     "t": "note",
+     "de": "Wir ziehen mit.",
+     "en": "We're moving with you."
+    },
+    {
+     "t": "dir",
+     "de": "Die gelbe Tür bleibt immer erreichbar.",
+     "en": "The yellow door always stays within reach."
+    },
+    {
+     "t": "reward",
+     "id": "g20_matte",
+     "kind": "furniture",
+     "de": "Die Eingangsmatte der Post",
+     "en": "The post office doormat"
+    }
+   ]
+  }
+ ]
+}

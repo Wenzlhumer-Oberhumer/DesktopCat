@@ -1,1 +1,693 @@
-{}
+{
+  "scenes": [
+    {
+      "id": "H01",
+      "thread": "main",
+      "title": {"de": "Das Ei, das zurückklopfte", "en": "The Egg That Knocked Back"},
+      "steps": [
+        {"t": "dir", "when": "kylie_adult", "de": "Das Fotoalbum liegt aufgeschlagen. Die erwachsene Kylie legt sich neben dich und tippt mit der Pfote auf das allererste Bild.", "en": "The photo album lies open. Grown-up Kylie settles down beside you and taps the very first picture with her paw."},
+        {"t": "dir", "de": "Auf dem Desktop plumpst ein winziges, auf vier Knöpfe genähtes Kissen ins Bild. Darauf liegt ein Ei. Es rutscht langsam nach rechts. Eine unsichtbare Pfote schiebt es wieder in die Mitte. Von unten kommt ein gedämpftes „Au“.", "en": "A tiny cushion, sewn onto four buttons, plops onto the desktop. An egg lies on top of it. It slowly slides to the right. An invisible paw pushes it back into the middle. From underneath comes a muffled “Ow.”"},
+        {"t": "choice", "key": "h01_tat",
+          "prompt": {"de": "Du kannst anklopfen, die Hand davorhalten oder einfach warten.", "en": "You can knock, hold your hand up to it, or simply wait."},
+          "opts": [
+            {"v": "anklopfen", "de": "Anklopfen", "en": "Knock",
+              "reply": [
+                {"t": "dir", "de": "Du klopfst. Das Ei antwortet im gleichen Rhythmus.", "en": "You knock. The egg answers in the same rhythm."},
+                {"t": "dir", "de": "Beim vierten Mal schummelt es und klopft einmal mehr.", "en": "On the fourth go it cheats and knocks once more."}
+              ]},
+            {"v": "hand", "de": "Die Hand davorhalten", "en": "Hold your hand up to it",
+              "reply": [
+                {"t": "dir", "de": "Auf der Handfläche zeichnet sich ein winziger Pfotenabdruck im Beschlag ab.", "en": "A tiny paw print appears in the mist on your palm."}
+              ]},
+            {"v": "warten", "de": "Einfach warten", "en": "Simply wait",
+              "reply": [
+                {"t": "dir", "de": "Du wartest. Das Ei dreht sich um. Auf der Rückseite klebt ein Zettel.", "en": "You wait. The egg turns over. There's a note stuck to the back."},
+                {"t": "note", "de": "Hier aufmachen. Ich probier's von drinnen.", "en": "Open here. I'll try from the inside."}
+              ]}
+          ]},
+        {"t": "action", "id": "h01_wackeln", "event": "goal_done", "de": "Hilf dem Ei beim Wackeln", "en": "Help the egg wobble",
+          "done": {"de": "Ein Stück Schale fällt ab.", "en": "A piece of shell falls off."}},
+        {"t": "dir", "de": "Ein orangefarbenes Ohr kommt zum Vorschein. Dann ein gestreiftes. Die kleine Kylie hat die halbe Schale noch auf dem Po.", "en": "An orange ear appears. Then a striped one. Little Kylie still has half the shell on her bottom."},
+        {"t": "say", "who": "kylie", "de": "Mrrp?", "en": "Mrrp?"},
+        {"t": "dir", "de": "Sie betrachtet dich. Sie betrachtet ihre Füße. Sie zählt sie. Beim dritten Fuß verliert sie das Gleichgewicht.", "en": "She looks at you. She looks at her feet. She counts them. At the third foot she loses her balance."},
+        {"t": "say", "who": "narrator", "de": "Du hast gerade jemanden kennengelernt, der noch nie irgendwo gewesen ist. Und anscheinend findet sie es hier ziemlich gut.", "en": "You've just met someone who has never been anywhere before. And apparently she rather likes it here."},
+        {"t": "choice", "key": "h01_geste",
+          "prompt": {"de": "Deine erste Geste. Sie wird für das letzte Kapitel gespeichert.", "en": "Your first gesture. It will be remembered for the last chapter."},
+          "opts": [
+            {"v": "pfote", "de": "Pfötchen geben", "en": "Give a paw",
+              "reply": [
+                {"t": "dir", "de": "Kylie legt ihre winzige Pfote in deine Hand. Sie ist noch ein bisschen eierwarm.", "en": "Kylie puts her tiny paw in your hand. It's still a little egg-warm."}
+              ]},
+            {"v": "nase", "de": "Nase an Nase", "en": "Nose to nose",
+              "reply": [
+                {"t": "dir", "de": "Kylie streckt sich und stupst ihre Nase gegen deine.", "en": "Kylie stretches up and boops her nose against yours."}
+              ]},
+            {"v": "platz", "de": "Ein Stück Platz lassen", "en": "Leave a bit of room",
+              "reply": [
+                {"t": "dir", "de": "Du lässt ihr ein Stück Platz. Nach einer Weile setzt sich Kylie von selbst neben dich.", "en": "You leave her a bit of room. After a while Kylie sits down beside you all on her own."}
+              ]}
+          ]},
+        {"t": "dir", "de": "Ein gezackter Papierstreifen kriecht unter dem Kissen hervor.", "en": "A jagged strip of paper creeps out from under the cushion."},
+        {"t": "note", "de": "An die Katze auf meinem Dach\nBitte rück deinen Po um eine Pfotenbreite nach links.\nIch muss zur Arbeit.\n\nHochachtungsvoll\ndie Post", "en": "To the cat on my roof\nPlease shift your bottom one paw's width to the left.\nI need to get to work.\n\nYours most respectfully\nthe Post"},
+        {"t": "say", "who": "other", "name": {"de": "Die winzige Stimme", "en": "The tiny voice"}, "de": "Mein links. Entschuldigung.", "en": "My left. Sorry."},
+        {"t": "action", "id": "h01_rutschen", "event": "cushion_moved", "de": "Rutschen", "en": "Shift over",
+          "done": {"de": "Das Kissen rutscht zur Seite.", "en": "The cushion slides aside."}},
+        {"t": "dir", "de": "Im Holz ist eine kleine gelbe Tür. Auf der Innenseite klebt ein silberner Stern mit einem abgebrochenen Zacken.", "en": "In the wood there is a little yellow door. Stuck to the inside is a silver star with one broken point."},
+        {"t": "reward", "id": "stern", "kind": "item", "de": "Der silberne Stern mit dem abgebrochenen Zacken bleibt im Album.", "en": "The silver star with the broken point stays in your album."},
+        {"t": "reward", "id": "knopfschale", "kind": "item", "de": "Die Eierschale wird eine Schale für Knöpfe.", "en": "The eggshell becomes a bowl for buttons."},
+        {"t": "dir", "when": "kylie_adult", "de": "Kylie schnurrt bei dem Bild mit der halben Schale auf dem Po.", "en": "Kylie purrs at the picture with half a shell on her bottom."}
+      ]
+    },
+    {
+      "id": "H02",
+      "thread": "main",
+      "title": {"de": "Eine sehr amtliche Maus", "en": "A Very Official Mouse"},
+      "steps": [
+        {"t": "dir", "de": "Eine Siebenschläferin tritt heraus. Sie trägt ein winziges Brett mit der Aufschrift „Heute geöffnet“. Das Brett ist größer als sie und kippt sie langsam nach vorn.", "en": "A dormouse steps out. She is carrying a tiny board that says “Open today.” The board is bigger than she is and slowly tips her forward."},
+        {"t": "say", "who": "milla", "de": "Die Fensterbankpost bedankt sich für die Räumung des Luftraums.", "en": "The Windowsill Post thanks you for clearing the airspace."},
+        {"t": "dir", "de": "Kylie lehnt das Brett an die Wand.", "en": "Kylie leans the board against the wall."},
+        {"t": "say", "who": "milla", "de": "Danke. Persönlich auch.", "en": "Thank you. Personally, too."},
+        {"t": "dir", "de": "Milla erklärt die Post an einem Beispiel. Sie hat einen blauen Umschlag für Kylie vorbereitet.", "en": "Milla explains the post with an example. She has prepared a blue envelope for Kylie."},
+        {"t": "note", "de": "Außen steht „Wenn du zum ersten Mal etwas ganz allein an seinen Platz gestellt hast“.", "en": "On the outside it says, “When you have put something in its place all by yourself for the first time.”"},
+        {"t": "say", "who": "milla", "de": "Die Postordnung. Bitte einmal amtlich zur Kenntnis nehmen.", "en": "The postal regulations. Kindly take official note."},
+        {"t": "note", "de": "Die Regeln der Späterpost\n1. Ein normaler Brief geht beim nächsten Austragen mit.\n2. Auf einen blauen Umschlag schreibt der Absender außen eine Bedingung, etwa „Wenn du zum ersten Mal selbst etwas verkauft hast“. Die Post bewahrt ihn auf, bis die Bedingung erfüllt ist.\n3. Die Post darf nur den äußeren Vermerk lesen.\n4. Der Absender darf die Bedingung jederzeit zurücknehmen.\nEine bereits vorbereitete Antwort im blauen Fach zählt erst beim tatsächlichen Zustellen als Nachricht.", "en": "The Rules of the Later Post\n1. An ordinary letter goes out with the next round.\n2. On a blue envelope the sender writes a condition on the outside, such as “When you have sold something yourself for the first time.” The post keeps it until the condition is met.\n3. The post may only read the note on the outside.\n4. The sender may withdraw the condition at any time.\nAn answer already waiting in the blue compartment only counts as a message once it is actually delivered."},
+        {"t": "reward", "id": "handtuch", "kind": "furniture", "de": "Ein gefaltetes Handtuch (kostenlos)", "en": "A folded towel (free)"},
+        {"t": "dir", "de": "Du stellst ein kostenloses gefaltetes Handtuch oder ein gekauftes Kissen auf. Auch ein bestehendes Möbelstück darf umgestellt werden.", "en": "You set out a free folded towel or a cushion you bought. Moving a piece of furniture you already have counts too."},
+        {"t": "action", "id": "h02_platz", "event": "furniture_placed", "de": "Etwas an seinen Platz stellen", "en": "Put something in its place",
+          "done": {"de": "Danach öffnet sich der Umschlag.", "en": "Then the envelope opens."}},
+        {"t": "note", "de": "Bescheinigung über einen hervorragenden Platz.\nGeprüft durch die Post. Zum Schlafen zugelassen.\nGilt auch verkehrt herum.", "en": "Certificate for an excellent spot.\nInspected by the Post. Approved for sleeping.\nAlso valid upside down."},
+        {"t": "reward", "id": "bescheinigung", "kind": "album", "de": "Die Bescheinigung über einen hervorragenden Platz kommt ins Album.", "en": "The certificate for an excellent spot goes into your album."},
+        {"t": "dir", "de": "Kylie prüft die zweite Bestimmung sofort.", "en": "Kylie tests the second provision at once."},
+        {"t": "say", "who": "milla", "de": "Ich darf nur lesen, was außen steht. Und wenn sich jemand umentscheidet, darf der Absender sein Später streichen. Dann nehme ich den Brief gleich mit.", "en": "I'm only allowed to read what's on the outside. And if someone changes their mind, the sender may cross out their Later. Then I take the letter along straight away."},
+        {"t": "dir", "de": "Beim Einpacken fällt ein vergilbtes Foto heraus. Auf der Rückseite steht „Zum ersten Lichterfrühstück“.", "en": "As she packs up, a yellowed photo falls out. On the back it says “For the first Breakfast of Lights.”"},
+        {"t": "dir", "de": "Siebzehn Gedecke, eine schwarze Katze, ein Paar weiße Handschuhe. Am linken Bildrand spiegelt sich ein winziges Auge in einer Teekanne.", "en": "Seventeen place settings, a black cat, a pair of white gloves. At the left edge of the picture, a tiny eye is reflected in a teapot."},
+        {"t": "say", "who": "milla", "de": "Ach. Das war der Morgen, an dem die ganze Stadt verschlafen hat.", "en": "Oh. That was the morning the whole town overslept."},
+        {"t": "dir", "de": "Sie steckt das Foto verkehrt herum ein.", "en": "She tucks the photo away upside down."},
+        {"t": "choice", "key": "h02_auge",
+          "opts": [
+            {"v": "fragen", "de": "Nach dem Auge in der Teekanne fragen", "en": "Ask about the eye in the teapot",
+              "reply": [
+                {"t": "dir", "de": "Milla sagt ehrlich:", "en": "Milla answers honestly:"},
+                {"t": "say", "who": "milla", "de": "Da habe ich nie richtig hingesehen.", "en": "I never really looked at that."}
+              ]},
+            {"v": "lassen", "de": "Nichts sagen", "en": "Say nothing",
+              "reply": [
+                {"t": "dir", "de": "Du lässt das Foto, wo es ist. Milla streicht über die Tasche, in der es steckt.", "en": "You leave the photo where it is. Milla smooths the bag it's tucked into."}
+              ]}
+          ]},
+        {"t": "dir", "de": "Milla erlaubt eine Kopie fürs Album.", "en": "Milla allows a copy for your album."},
+        {"t": "reward", "id": "foto_lichterfruehstueck", "kind": "album", "de": "Kopie des Fotos „Zum ersten Lichterfrühstück“", "en": "Copy of the photo “For the first Breakfast of Lights”"}
+      ]
+    },
+    {
+      "id": "H03",
+      "thread": "main",
+      "title": {"de": "Frühstück für siebzehn", "en": "Breakfast for Seventeen"},
+      "steps": [
+        {"t": "note", "when": "intro_skipped", "de": "Eine Postkarte der Fensterbankpost\nUnter Kylies erstem Kissen wohnt die Post. Milla stellt zu.\nEin normaler Brief geht beim nächsten Austragen mit. Ein blauer Umschlag wartet, bis die Bedingung außen erfüllt ist.\nMilla darf nur den äußeren Vermerk lesen. Der Absender darf seine Bedingung jederzeit zurücknehmen.\nDie ersten beiden Kapitel kannst du im Album nachlesen.", "en": "A postcard from the Windowsill Post\nThe post lives under Kylie's first cushion. Milla does the deliveries.\nAn ordinary letter goes out with the next round. A blue envelope waits until the condition on the outside is met.\nMilla may only read the note on the outside. The sender may withdraw their condition at any time.\nYou can read the first two chapters in the album."},
+        {"t": "dir", "de": "Im Schaufenster der Bäckerei steht ein Schild. „Alter Wartesaal sucht neue Aufgabe. Auch als Backstube geeignet.“ Die letzte Zeile ist mit Mehl geschrieben.", "en": "There's a sign in the bakery window. “Old waiting room seeks new purpose. Also suitable as a bakehouse.” The last line is written in flour."},
+        {"t": "dir", "de": "Herr Zimt trägt einen Korb in den Saal. Er zählt die Tassen ohne hinzusehen und greift bei Nummer zwölf genau an die Stelle, an der der Henkel fehlt.", "en": "Mr Zimt carries a basket into the hall. He counts the cups without looking and, at number twelve, reaches for exactly the spot where the handle is missing."},
+        {"t": "say", "who": "zimt", "de": "Ich hab sie alle aufgehoben. Sogar die mit dem Sprung. Vielleicht ist ja mal jemand besonders durstig und braucht zwei.", "en": "I kept every one of them. Even the cracked one. Maybe someday someone will be especially thirsty and need two."},
+        {"t": "say", "who": "you", "de": "War hier wirklich niemand?", "en": "Was there really nobody here?"},
+        {"t": "say", "who": "zimt", "de": "Luna war da. Hat eine Tasse Tee bestellt und zwei Löffel. Sie saß bis Mittag hier. Als ich abgeschlossen hab, war ihr Tee noch bis oben voll.", "en": "Luna was here. Ordered a cup of tea and two spoons. She sat here till noon. When I locked up, her tea was still full to the brim."},
+        {"t": "dir", "de": "Er zieht eine Schublade auf. Darin liegen sieben zusammengerollte Servietten und sieben Zettel mit Uhrzeiten. Alle zwischen fünf Uhr zehn und fünf Uhr dreißig.", "en": "He pulls open a drawer. Inside are seven rolled-up napkins and seven slips of paper with times on them. All between ten past five and half past five."},
+        {"t": "say", "who": "zimt", "de": "Die Lieferungen hab ich selbst gemacht. Alle sieben Gassen waren wach.", "en": "I did the deliveries myself. All seven lanes were awake."},
+        {"t": "dir", "de": "Erste Wendung · Die Stadt hat nicht verschlafen.", "en": "First twist · The town did not oversleep."},
+        {"t": "choice", "key": "h03_weg",
+          "prompt": {"de": "Du kannst den Schlüssel ausleihen oder Zimt bitten, den Saal für euch aufzuschließen. Beide Wege kosten nichts.", "en": "You can borrow the key or ask Zimt to unlock the hall for you. Neither way costs anything."},
+          "opts": [
+            {"v": "schluessel", "de": "Den Schlüssel ausleihen", "en": "Borrow the key",
+              "reply": [
+                {"t": "dir", "companion": true, "de": "Zimt knotet eine Zuckerschnur an den Schlüssel. Daraus wird ein Schlüsselband für Kylie.", "en": "Zimt knots a sugar string to the key. It becomes a key lanyard for Kylie."}
+              ]},
+            {"v": "begleitung", "de": "Zimt bitten, den Saal aufzuschließen", "en": "Ask Zimt to unlock the hall",
+              "reply": [
+                {"t": "say", "who": "zimt", "de": "Dann komm ich mit. Wenn's drauf ankommt, halt ich euch die Tür auf.", "en": "Then I'll come along. When it matters, I'll hold the door for you."}
+              ]}
+          ]},
+        {"t": "reward", "id": "schluesselband", "kind": "item", "when": "h03_weg=schluessel", "de": "Schlüsselband aus Zuckerschnur", "en": "Sugar-string key lanyard"},
+        {"t": "dir", "de": "Als der Saal abgeschlossen wird, tippt etwas zweimal unter den Dielen.", "en": "As the hall is locked up, something taps twice beneath the floorboards."},
+        {"t": "dir", "companion": true, "de": "Kylie tippt zweimal zurück. Das Geräusch hört auf.", "en": "Kylie taps twice back. The sound stops."}
+      ]
+    },
+    {
+      "id": "H04",
+      "thread": "main",
+      "title": {"de": "Das seltsamste Alibi der Welt", "en": "The Strangest Alibi in the World"},
+      "steps": [
+        {"t": "dir", "de": "Hachi liefert eine gerollte Tischdecke. Darauf sind sieben winzige Karten festgesteckt. Unter jeder steckt ein eingetrockneter Krümel.", "en": "Hachi delivers a rolled-up tablecloth. Seven tiny cards are pinned to it. Under each one sits a dried-up crumb."},
+        {"t": "say", "who": "hachi", "de": "Das hier war früher die schwarze Tischdecke am Brett. Also das tischige Schwarzbrett an der Decke. Also …", "en": "This used to be the notice cloth on the board. I mean the tably notice board on the ceiling. I mean …"},
+        {"t": "say", "who": "hachi", "de": "Schwarzes Brett. Stoff. Du weißt schon. Ich bin den ganzen Weg gerannt und die Wörter sind noch hinten.", "en": "Notice board. Fabric. You know. I ran the whole way and the words are still back there somewhere."},
+        {"t": "dir", "de": "Du drehst drei beliebige Karten um. Die übrigen werden in einem späteren Albumblatt sichtbar.", "en": "You turn over three cards. The rest will show up on an album page later."},
+        {"t": "choice", "key": "h04_karte_1",
+          "prompt": {"de": "Welche Karte aus der oberen Reihe drehst du um?", "en": "Which card from the top row do you turn over?"},
+          "opts": [
+            {"v": "schneeberg", "de": "Am Schneeberg · Sieben Becher heiße Milch", "en": "Snowhill · Seven mugs of hot milk",
+              "reply": [{"t": "note", "de": "Am Schneeberg\n„Mützen auf. Beim zweiten Ton los.“", "en": "Snowhill\n“Hats on. Go at the second chime.”"}]},
+            {"v": "bonsaiweg", "de": "Bonsaiweg · Eine Minibirne mit Schleife", "en": "Bonsai Way · A mini pear with a bow",
+              "reply": [{"t": "note", "de": "Bonsaiweg\n„Auf die Glocke warten.“", "en": "Bonsai Way\n“Wait for the bell.”"}]},
+            {"v": "kai", "de": "Glühwürmchenkai · Lampions", "en": "Glow-worm Quay · Paper lanterns",
+              "reply": [{"t": "note", "de": "Glühwürmchenkai\n„Kinder wissen Bescheid. Zweimal!“", "en": "Glow-worm Quay\n“The kids know the drill. Twice!”"}]}
+          ]},
+        {"t": "choice", "key": "h04_karte_2",
+          "prompt": {"de": "Welche Karte aus der mittleren Reihe drehst du um?", "en": "Which card from the middle row do you turn over?"},
+          "opts": [
+            {"v": "blattgasse", "de": "Blattgasse · Marmelade", "en": "Leaf Lane · Jam",
+              "reply": [{"t": "note", "de": "Blattgasse\n„Gläser erst nach dem Läuten öffnen.“", "en": "Leaf Lane\n“Don't open the jars until the bell has rung.”"}]},
+            {"v": "schattengang", "de": "Schattengang · Ein viel zu langes Lied", "en": "Shadow Walk · A far too long song",
+              "reply": [{"t": "note", "de": "Schattengang\n„Nach dem zweiten Glockenton um die Ecke biegen.“", "en": "Shadow Walk\n“Turn the corner after the second chime.”"}]}
+          ]},
+        {"t": "choice", "key": "h04_karte_3",
+          "prompt": {"de": "Welche Karte aus der unteren Reihe drehst du um?", "en": "Which card from the bottom row do you turn over?"},
+          "opts": [
+            {"v": "funkenplatz", "de": "Funkenplatz · Papiersterne", "en": "Spark Square · Paper stars",
+              "reply": [{"t": "note", "de": "Funkenplatz\n„Noch nicht anzünden. Erst zweimal bimmeln lassen.“", "en": "Spark Square\n“Don't light them yet. Let it ding twice first.”"}]},
+            {"v": "sternenufer", "de": "Sternenufer · Eine geliehene Geige", "en": "Star Shore · A borrowed violin",
+              "reply": [{"t": "note", "de": "Sternenufer\n„Wir hören das Zeichen sogar vom Steg.“", "en": "Star Shore\n“We can hear the signal even from the jetty.”"}]}
+          ]},
+        {"t": "puzzle", "id": "P01"},
+        {"t": "dir", "companion": true, "de": "Auf der fertigen Einladung sind zwei kleine Glocken abgebildet. Kylie drückt ihre Nase unter die Zeichnung, als könnte sie daran riechen, wie laut das war.", "en": "The finished invitation shows two little bells. Kylie presses her nose under the drawing as if she could smell how loud it was."},
+        {"t": "say", "who": "hachi", "de": "Meine Oma hat die Milch dreimal warm gemacht.", "en": "My granny warmed the milk up three times."},
+        {"t": "dir", "de": "Im Album taucht die Frage auf, ob Luna damals überhaupt geläutet hat.", "en": "A question appears in the album: did Luna actually ring the bell back then?"},
+        {"t": "reward", "id": "h04_karten", "kind": "album", "de": "Albumblatt: alle sieben Karten der Tischdecke", "en": "Album page: all seven cards from the tablecloth"}
+      ]
+    },
+    {
+      "id": "H05",
+      "thread": "main",
+      "title": {"de": "Luna kann bis zwei zählen", "en": "Luna Can Count to Two"},
+      "steps": [
+        {"t": "dir", "de": "Luna sitzt an ihrem Fenster. Sie öffnet es gerade weit genug, um einen Platz auf der Fensterbank freizuwischen.", "en": "Luna is sitting at her window. She opens it just wide enough to wipe a clear spot on the sill."},
+        {"t": "choice", "key": "h05_treffen", "later": true,
+          "prompt": {"de": "Erst auf deine Einladung hin kommt es zum Treffen.", "en": "The meeting only happens if you invite her."},
+          "opts": [
+            {"v": "fenster", "de": "Luna zu einem Treffen am Fenster einladen", "en": "Invite Luna to meet at the window",
+              "reply": [
+                {"t": "dir", "de": "Luna nickt einmal. Sie rückt zur Seite, bis auf der Fensterbank Platz für euch beide ist.", "en": "Luna nods once. She shifts aside until there's room on the sill for both of you."}
+              ]},
+            {"v": "becher", "de": "Durch zwei Pappbecher telefonieren", "en": "Talk through two paper cups",
+              "reply": [
+                {"t": "dir", "de": "Ihr telefoniert durch zwei Pappbecher. Die Schnur spannt sich quer über die Gasse.", "en": "You talk through two paper cups. The string stretches tight across the lane."}
+              ]}
+          ]},
+        {"t": "say", "who": "luna", "de": "Man erinnert sich an viele Dinge nicht mehr so gut. Aber wenn du dich ein ganzes Jahr darauf freust, einmal an einer riesigen Glocke ziehen zu dürfen, dann weißt du hinterher noch, ob du es getan hast.", "en": "You don't remember a lot of things very well anymore. But if you've been looking forward for a whole year to being allowed to pull a giant bell just once, then afterwards you know whether you did it."},
+        {"t": "say", "who": "you", "de": "Was weißt du noch?", "en": "What do you remember?"},
+        {"t": "say", "who": "luna", "de": "Dass ich beim zweiten Mal mit allen vier Pfoten in der Luft hing. Und dass es nach warmem Staub roch. Milla sollte neben mir sitzen. Auf der linken Seite. Ich habe ihren Löffel warm gehalten.", "en": "That on the second pull I was hanging in the air with all four paws. And that it smelled of warm dust. Milla was supposed to sit next to me. On the left. I kept her spoon warm."},
+        {"t": "dir", "de": "Sie streicht mit einem Finger über eine alte Kerbe im Fensterlack.", "en": "She runs a finger over an old notch in the window paint."},
+        {"t": "dir", "de": "Eine Seite raschelt.", "en": "A page rustles."},
+        {"t": "say", "who": "luna", "de": "Hast du schon mal sehr lange so getan, als würdest du gleich anfangen, ein Buch zu lesen?", "en": "Have you ever spent a very long time pretending you were just about to start reading a book?"},
+        {"t": "choice", "key": "h05_antwort",
+          "opts": [
+            {"v": "platz", "de": "Soll ich mich kurz links von dir hinsetzen?", "en": "Shall I sit down on your left for a bit?",
+              "reply": [
+                {"t": "dir", "de": "Luna schiebt den Blumentopf zur Seite.", "en": "Luna pushes the flowerpot aside."}
+              ]},
+            {"v": "seil", "de": "Darf ich das Seil sehen?", "en": "May I see the rope?",
+              "reply": [
+                {"t": "dir", "de": "Luna gibt dir eine gestreifte Seilfaser.", "en": "Luna gives you a striped fibre from the rope."}
+              ]},
+            {"v": "buch", "de": "Wir müssen heute gar nichts klären.", "en": "We don't have to sort anything out today.",
+              "reply": [
+                {"t": "dir", "de": "Luna schließt das Fenster und öffnet es noch einmal.", "en": "Luna closes the window and opens it once more."},
+                {"t": "say", "who": "luna", "de": "Würdest du dann das Buch hierlassen?", "en": "Would you leave the book here, then?"}
+              ]}
+          ]},
+        {"t": "dir", "when": "h05_treffen=becher", "de": "Was sie dir geben will, lässt Luna in einem kleinen Korb an der Becherschnur über die Gasse gleiten.", "en": "Whatever she wants to give you, Luna sends sliding across the lane in a little basket on the cup string."},
+        {"t": "reward", "id": "seilfaser", "kind": "item", "when": "h05_antwort=seil", "de": "Gestreifte Seilfaser", "en": "Striped rope fibre"},
+        {"t": "dir", "de": "Sie gibt dir außerdem die kleine hölzerne Zugmarke der Glocke. Zwei tiefe Druckstellen belegen zwei Züge. Das Seil führt durch die Zimmerdecke in einen versiegelten Dachkasten.", "en": "She also gives you the bell's little wooden pull tag. Two deep dents prove two pulls. The rope runs up through the ceiling into a sealed roof box."},
+        {"t": "reward", "id": "zugmarke", "kind": "item", "de": "Hölzerne Zugmarke der Glocke", "en": "The bell's wooden pull tag"}
+      ]
+    },
+    {
+      "id": "H06",
+      "thread": "main",
+      "title": {"de": "Ein Einbruch mit Quittung", "en": "A Break-in with a Receipt"},
+      "steps": [
+        {"t": "dir", "when": "h03_weg=schluessel", "companion": true, "de": "Kylie trägt den Schlüssel am Zuckerschnurband. Er passt in die Flurtür. Sie springt mit einem Klick auf.", "en": "Kylie carries the key on her sugar-string lanyard. It fits the hallway door. The door springs open with a click."},
+        {"t": "dir", "when": "h03_weg=begleitung", "de": "Herr Zimt schließt die Flurtür auf und stemmt sich mit dem Rücken dagegen, damit sie offen bleibt.", "en": "Mr Zimt unlocks the hallway door and braces his back against it so it stays open."},
+        {"t": "say", "who": "zimt", "when": "h03_weg=begleitung", "de": "Geht nur. Ich halte.", "en": "Go on. I've got it."},
+        {"t": "dir", "de": "Die Tür zum Dachkasten ist auf. Auf dem Boden liegen winzige Fußabdrücke aus Ruß. Ein Waschbär quetscht gerade etwas Glänzendes durch ein viel zu kleines Lüftungsgitter.", "en": "The door to the roof box is open. Tiny sooty footprints cover the floor. A raccoon is busy squeezing something shiny through a far too small vent grille."},
+        {"t": "say", "who": "roki", "de": "Für einen Einbruch wäre das ganz schön früh am Nachmittag.", "en": "For a break-in, this would be awfully early in the afternoon."},
+        {"t": "say", "who": "you", "de": "Was machst du da?", "en": "What are you doing?"},
+        {"t": "say", "who": "roki", "de": "Einen Einbau.", "en": "A put-in."},
+        {"t": "dir", "de": "Er öffnet die Pfoten. Darin ist ein neuer Messingbolzen. In seiner Tasche stecken sechs weitere und eine Quittung über sieben Stück.", "en": "He opens his paws. In them is a new brass bolt. In his bag are six more and a receipt for seven."},
+        {"t": "dir", "de": "Sein Reparaturauftrag stammt von Zimt. Das Siegel lag bereits gelöst auf dem Boden.", "en": "His repair order comes from Zimt. The seal was already lying loose on the floor."},
+        {"t": "say", "who": "roki", "de": "Guck mal da oben. Die Glocke ist gar nicht weg.", "en": "Look up there. The bell isn't gone at all."},
+        {"t": "dir", "de": "Zuerst sieht man nur zwei platte Druckstellen in roter Wolle. Dann wird das Bild weiter: Im Inneren der Glocke steckt ein fest verschnürter roter Fäustling.", "en": "At first all you see are two flattened dents in red wool. Then the view widens: inside the bell is a tightly tied red mitten."},
+        {"t": "dir", "de": "Die Wolle ist dort, wo der Klöppel aufschlägt, an zwei Stellen platt. Am Saum fehlt ein kleines, fingerlanges Stück. Das Muster sieht genauso aus wie Millas Tasche.", "en": "The wool is flattened in two places, right where the clapper strikes. A small, finger-length piece is missing from the hem. The pattern looks exactly like Milla's bag."},
+        {"t": "dir", "de": "Zweite Wendung · Das Zeichen wurde gegeben. Niemand konnte es hören.", "en": "Second twist · The signal was given. Nobody could hear it."},
+        {"t": "choice", "key": "h06_fund",
+          "prompt": {"de": "Was machst du mit dem Fäustling?", "en": "What do you do with the mitten?"},
+          "opts": [
+            {"v": "foto", "de": "Den Fäustling zunächst fotografieren", "en": "Photograph the mitten first",
+              "reply": [
+                {"t": "dir", "de": "Du fotografierst den Fäustling, ohne ihn zu berühren.", "en": "You photograph the mitten without touching it."}
+              ]},
+            {"v": "loeffel", "de": "Den Fäustling vorsichtig über einen Holzlöffel stülpen", "en": "Carefully slip the mitten over a wooden spoon",
+              "reply": [
+                {"t": "dir", "de": "Du stülpst den Fäustling vorsichtig über einen Holzlöffel. Er hängt daran wie eine sehr müde Handpuppe.", "en": "You carefully slip the mitten over a wooden spoon. It hangs there like a very tired hand puppet."}
+              ]}
+          ]},
+        {"t": "reward", "id": "foto_faeustling", "kind": "album", "when": "h06_fund=foto", "de": "Foto des roten Fäustlings", "en": "Photo of the red mitten"},
+        {"t": "reward", "id": "faeustling_loeffel", "kind": "item", "when": "h06_fund=loeffel", "de": "Der rote Fäustling auf dem Holzlöffel", "en": "The red mitten on the wooden spoon"},
+        {"t": "dir", "de": "In beiden Fällen bleibt die Glocke vorerst still. Die Stoffprobe zeigt einen blauen Stern mit einem fehlenden Zacken.", "en": "Either way, the bell stays silent for now. The fabric sample shows a blue star with one point missing."},
+        {"t": "dir", "de": "Roki schiebt einen Zettel unter die Tür.", "en": "Roki slides a note under the door."},
+        {"t": "note", "de": "„Übrigens, ich habe einen Bolzen übrig. Es waren sechs Schrauben und eine Rosine.“", "en": "“By the way, I've got one bolt left over. It was six screws and a raisin.”"}
+      ]
+    },
+    {
+      "id": "H07",
+      "thread": "main",
+      "title": {"de": "Das Dach über den Eiern", "en": "The Roof over the Eggs"},
+      "steps": [
+        {"t": "dir", "when": "!h06_fund=loeffel", "companion": true, "de": "Zurück an der gelben Tür hält Milla das Foto des Fäustlings so lange still, dass Kylie prüft, ob sie eingeschlafen ist.", "en": "Back at the yellow door, Milla holds the photo of the mitten still for so long that Kylie checks whether she's fallen asleep."},
+        {"t": "dir", "when": "h06_fund=loeffel", "companion": true, "de": "Zurück an der gelben Tür hält Milla den Holzlöffel mit dem Fäustling so lange still, dass Kylie prüft, ob sie eingeschlafen ist.", "en": "Back at the yellow door, Milla holds the wooden spoon with the mitten still for so long that Kylie checks whether she's fallen asleep."},
+        {"t": "say", "who": "milla", "de": "Den Knoten mache ich heute noch so. Da darfst du an der falschen Seite ziehen, ohne dass alles aufgeht.", "en": "I still tie that knot the same way today. You can pull on the wrong end and it won't all come undone."},
+        {"t": "say", "who": "milla", "de": "Über dem Saal war damals das Nestzimmer. In der Nacht hatten wir einen Sturm. Sieben Körbchen voll Eier und Jungtiere kamen zu uns. Beim ersten Probeläuten hat eines vor Schreck aufgehört, von innen zu klopfen.", "en": "Back then the nest room was above the hall. That night we had a storm. Seven baskets full of eggs and little ones came to us. At the first trial ring, one of them got such a fright it stopped knocking from the inside."},
+        {"t": "dir", "de": "Sie streicht eine Falte aus der Tasche.", "en": "She smooths a crease out of her bag."},
+        {"t": "say", "who": "milla", "de": "Ich habe die Glocke eingepackt. Bis die Kleinen woanders untergebracht waren. Dann habe ich jedem Haus eine neue Uhrzeit bringen wollen.", "en": "I wrapped up the bell. Until the little ones had somewhere else to stay. Then I meant to bring every house a new time."},
+        {"t": "say", "who": "you", "de": "Hast du das geschafft?", "en": "Did you manage it?"},
+        {"t": "say", "who": "milla", "de": "Ich bin im letzten Körbchen eingeschlafen. Mit allen Zetteln unter dem Bauch.", "en": "I fell asleep in the last basket. With all the slips under my tummy."},
+        {"t": "dir", "de": "Im kleinen Nestbuch neben der Tür sind sieben winzige, sehr verschiedene Pfotenabdrücke und ein großer Kaffeefleck.", "en": "In the little nest book by the door are seven tiny, very different paw prints and a big coffee stain."},
+        {"t": "say", "who": "milla", "de": "Als ich aufgewacht bin, saß sie schon allein da. Ich hab durch den Teewagen geguckt. Ich wollte rein. Ich hab's bis zur Kanne geschafft.", "en": "When I woke up, she was already sitting there alone. I peeked through the tea trolley. I wanted to go in. I got as far as the teapot."},
+        {"t": "dir", "de": "Sie tippt zweimal mit dem Knöchel gegen die Tür. Es ist genau der Ton, den ihr beim Abschließen unter den Dielen gehört habt.", "en": "She taps twice on the door with her knuckle. It's exactly the sound you heard under the floorboards when the hall was locked."},
+        {"t": "say", "who": "milla", "de": "Und jetzt warst du neulich zum ersten Mal mit mir im Wartesaal. Du da oben, ich im Postgang unten. Ich hab mir vorgenommen, diesmal was zu sagen. Zwei Klopfer sind's geworden.", "en": "And then the other day you were in the waiting room with me for the first time. You up there, me down in the post passage. I made up my mind to say something this time. It came out as two knocks."},
+        {"t": "say", "who": "kylie", "companion": true, "de": "Ich hab dich gehört.", "en": "I heard you."},
+        {"t": "say", "who": "narrator", "de": "Das Auge im Foto gehört Milla. Der Stern unter Kylies Kissen stammt aus dem alten Nestzimmer.", "en": "The eye in the photo is Milla's. The star under Kylie's cushion comes from the old nest room."},
+        {"t": "say", "who": "narrator", "de": "Der Stoff wurde später für viele neue Kissen verwendet. Kylie war zu diesem Zeitpunkt noch nicht geschlüpft.", "en": "The fabric was later used for lots of new cushions. Kylie hadn't hatched yet at that time."},
+        {"t": "choice", "key": "h07_beistand",
+          "opts": [
+            {"v": "bleiben", "de": "Ich kann bei dir bleiben", "en": "I can stay with you",
+              "reply": [
+                {"t": "dir", "de": "Milla rückt ein Stück, damit du neben ihr Platz hast.", "en": "Milla shifts over a little so there's room for you beside her."}
+              ]},
+            {"v": "aufschreiben", "de": "Wir schreiben es zusammen auf", "en": "Let's write it down together",
+              "reply": [
+                {"t": "dir", "de": "Milla nimmt einen Stift aus der Tasche und hält ihn sehr fest.", "en": "Milla takes a pencil out of her bag and holds it very tightly."}
+              ]},
+            {"v": "selbst", "de": "Möchtest du es Luna selbst erzählen?", "en": "Would you like to tell Luna yourself?",
+              "reply": [
+                {"t": "dir", "de": "Milla nickt, bevor du ganz ausgeredet hast.", "en": "Milla nods before you've even finished."}
+              ]}
+          ]},
+        {"t": "dir", "de": "Milla bittet in jedem Fall darum, das Gespräch mit Luna selbst zu führen. Das wird respektiert.", "en": "Whatever you offered, Milla asks to have the conversation with Luna herself. That is respected."},
+        {"t": "dir", "de": "Draußen vor der Tür rutscht ein Brief aus dem Sortierfach. Zwei Zeilen sind zu lesen. Der Umschlag ist blau.", "en": "Outside the door, a letter slips out of the sorting rack. Two lines can be read. The envelope is blue."},
+        {"t": "note", "de": "An Luna.\nVon Milla.", "en": "To Luna.\nFrom Milla."}
+      ]
+    },
+    {
+      "id": "H08",
+      "thread": "main",
+      "title": {"de": "Der Brief, der auf sich selbst wartete", "en": "The Letter That Waited for Itself"},
+      "steps": [
+        {"t": "dir", "de": "Im Postzimmer sitzen zwei verschlossene blaue Briefe in zwei Fächern. Sie sind an den Kanten weich geworden. Sobald du eines herausziehst, kippt das andere nach vorn.", "en": "In the post room, two sealed blue letters sit in two compartments. Their edges have gone soft. As soon as you pull one out, the other tips forward."},
+        {"t": "say", "who": "milla", "de": "Meinen habe ich am Morgen danach einsortiert. Den anderen hat mein Vater angenommen. An mich gerichtete Späterbriefe muss ein Kollege verwalten. Heute hat er mir erlaubt, mit Lunas Einverständnis den Vermerk auf der Außenseite anzusehen.", "en": "I filed mine the morning after. My father accepted the other one. Later letters addressed to me have to be handled by a colleague. Today he's allowed me, with Luna's consent, to look at the note on the outside."},
+        {"t": "dir", "de": "Die Außenseiten sind lesbar.", "en": "The outsides can be read."},
+        {"t": "note", "de": "Von Milla an Luna\nBitte zustellen, wenn Luna mir zuerst geschrieben hat und ihr Brief bei mir angekommen ist.", "en": "From Milla to Luna\nPlease deliver once Luna has written to me first and her letter has reached me."},
+        {"t": "note", "de": "Von Luna an Milla\nBitte zustellen, sobald Millas erster Brief an mich hier angekommen ist.", "en": "From Luna to Milla\nPlease deliver as soon as Milla's first letter to me has arrived here."},
+        {"t": "puzzle", "id": "P02"},
+        {"t": "dir", "de": "Dritte Wendung · Beide haben am allerersten Morgen geschrieben. Beide hatten jahrelang gehofft, die andere würde den Anfang machen.", "en": "Third twist · Both of them wrote on the very first morning. Both had hoped for years that the other would make the first move."},
+        {"t": "say", "who": "milla", "de": "Das ist die dümmste, traurigste Sache, die ich je ordentlich abgeheftet habe.", "en": "That is the silliest, saddest thing I have ever filed properly."},
+        {"t": "dir", "de": "Kylie schiebt ihr die Eierschale mit den Knöpfen hin. Milla wählt einen kleinen blauen aus und hält ihn mit beiden Händen.", "en": "Kylie nudges the eggshell with the buttons over to her. Milla picks out a small blue one and holds it in both hands."},
+        {"t": "choice", "key": "h08_weg",
+          "prompt": {"de": "Drei gleichwertige Wege bestimmen den weiteren Verlauf.", "en": "Three equally good ways decide what happens next."},
+          "opts": [
+            {"v": "milla", "de": "Milla zuerst", "en": "Milla first",
+              "reply": [
+                {"t": "dir", "de": "Milla streicht ihre eigene Bedingung. Sie trägt den Brief selbst zum Fenster.", "en": "Milla crosses out her own condition. She carries the letter to the window herself."}
+              ]},
+            {"v": "luna", "de": "Luna zuerst", "en": "Luna first",
+              "reply": [
+                {"t": "dir", "de": "Du erklärst Luna nur den Mechanismus. Luna zieht die Zugmarke wie ein Lineal über ihren eigenen Vermerk und streicht ihn.", "en": "You only explain the mechanism to Luna. Luna draws the pull tag across her own note like a ruler and crosses it out."}
+              ]},
+            {"v": "neu", "de": "Ein neuer Anfang", "en": "A new beginning",
+              "reply": [
+                {"t": "dir", "de": "Kein alter Umschlag wird verändert. Milla fragt, ob sie einen gewöhnlichen Brief mit „Guten Morgen“ schreiben darf.", "en": "No old envelope is changed. Milla asks whether she may write an ordinary letter that says “Good morning.”"}
+              ]}
+          ]},
+        {"t": "note", "when": "h08_weg=neu", "de": "Guten Morgen.\nMilla", "en": "Good morning.\nMilla"},
+        {"t": "action", "id": "h08_neu_brief", "when": "h08_weg=neu", "de": "Den Guten-Morgen-Brief zu Luna bringen", "en": "Take the good-morning letter to Luna",
+          "done": {"de": "Luna bekommt ihn. Dadurch wird ihr blauer Brief frei.", "en": "Luna receives it. That frees her blue letter."}},
+        {"t": "action", "id": "h08_zustellung_1", "when": "h08_weg=milla", "de": "Millas Brief am Fenster übergeben", "en": "Hand over Milla's letter at the window",
+          "done": {"de": "Luna öffnet ihn allein. Danach darf ihr eigener Brief zugestellt werden.", "en": "Luna opens it alone. Now her own letter may be delivered."}},
+        {"t": "action", "id": "h08_zustellung_1", "when": "!h08_weg=milla", "de": "Lunas blauen Brief an Milla zustellen", "en": "Deliver Luna's blue letter to Milla",
+          "done": {"de": "Milla bekommt Post.", "en": "Milla gets mail."}},
+        {"t": "action", "id": "h08_zustellung_2", "when": "h08_weg=milla", "de": "Lunas blauen Brief an Milla zustellen", "en": "Deliver Luna's blue letter to Milla",
+          "done": {"de": "Milla bekommt Post.", "en": "Milla gets mail."}},
+        {"t": "action", "id": "h08_zustellung_2", "when": "!h08_weg=milla", "de": "Millas blauen Brief an Luna zustellen", "en": "Deliver Milla's blue letter to Luna",
+          "done": {"de": "Luna öffnet ihn allein.", "en": "Luna opens it alone."}},
+        {"t": "dir", "de": "Beide Briefe sind angekommen. Sie bleiben bis zur Erlaubnis ihrer Besitzerinnen privat.", "en": "Both letters have arrived. They stay private until their owners give permission."},
+        {"t": "dir", "when": "h07_beistand=bleiben", "de": "Bevor Milla zu Luna hinübergeht, setzt du dich neben sie. Sie lehnt sich ganz kurz gegen deinen Arm.", "en": "Before Milla goes over to Luna, you sit down beside her. For a moment she leans against your arm."},
+        {"t": "dir", "when": "h07_beistand=aufschreiben", "de": "Du bringst Papier mit. Milla faltet den Zettel mit euren Stichworten zweimal und steckt ihn in die Tasche. Für alle Fälle.", "en": "You bring paper. Milla folds the slip with your notes twice and tucks it into her bag. Just in case."},
+        {"t": "dir", "when": "h07_beistand=selbst", "de": "Du bleibst an der gelben Tür. Milla geht allein los und beginnt allein.", "en": "You stay at the yellow door. Milla sets off on her own and begins on her own."}
+      ]
+    },
+    {
+      "id": "H09",
+      "thread": "main",
+      "title": {"de": "Was auf den Innenseiten stand", "en": "What Was Written Inside"},
+      "steps": [
+        {"t": "choice", "key": "h09_vorlesen",
+          "prompt": {"de": "Milla und Luna halten ihre geöffneten Briefe. Möchtest du fragen, ob sie je eine Zeile vorlesen?", "en": "Milla and Luna are holding their opened letters. Would you like to ask whether they'll each read out one line?"},
+          "opts": [
+            {"v": "ja", "de": "Fragen, ob jede eine Zeile vorliest", "en": "Ask whether each will read one line",
+              "reply": [
+                {"t": "dir", "de": "Beide Tiere erlauben ausdrücklich, je eine Zeile vorzulesen.", "en": "Both of them expressly agree to read out one line each."}
+              ]},
+            {"v": "nein", "de": "Ihnen ihre Privatsphäre lassen", "en": "Leave them their privacy",
+              "reply": [
+                {"t": "dir", "de": "Du lässt ihnen ihre Privatsphäre. Beide lesen still. Ab und zu raschelt Papier.", "en": "You leave them their privacy. Both read in silence. Now and then paper rustles."}
+              ]}
+          ]},
+        {"t": "dir", "when": "h09_vorlesen=ja & !h08_weg=milla", "de": "Milla liest aus Lunas Brief.", "en": "Milla reads from Luna's letter."},
+        {"t": "say", "who": "milla", "when": "h09_vorlesen=ja & !h08_weg=milla", "de": "Ich war schrecklich wütend und habe trotzdem den Honig am Rand für dich gelassen.", "en": "I was terribly angry and I still left the honey at the edge for you."},
+        {"t": "dir", "when": "h09_vorlesen=ja", "de": "Luna liest aus Millas Brief.", "en": "Luna reads from Milla's letter."},
+        {"t": "say", "who": "luna", "when": "h09_vorlesen=ja", "de": "Ich habe mich so geschämt, dass ich nicht einmal wusste, wo ich meine Hände hinlegen soll.", "en": "I was so ashamed that I didn't even know where to put my hands."},
+        {"t": "dir", "when": "h09_vorlesen=ja & h08_weg=milla", "de": "Milla liest aus Lunas Brief.", "en": "Milla reads from Luna's letter."},
+        {"t": "say", "who": "milla", "when": "h09_vorlesen=ja & h08_weg=milla", "de": "Ich war schrecklich wütend und habe trotzdem den Honig am Rand für dich gelassen.", "en": "I was terribly angry and I still left the honey at the edge for you."},
+        {"t": "dir", "de": "Milla legt ihre Hände auf den Tisch. Luna betrachtet sie. Sie legt einen Löffel dazwischen.", "en": "Milla lays her hands on the table. Luna looks at them. She puts a spoon between them."},
+        {"t": "say", "who": "milla", "de": "Ich habe die Glocke still gemacht und dann habe ich mich versteckt. Das mit dem Verstecken hätte ich dir gern erspart. Es tut mir leid.", "en": "I silenced the bell and then I hid. The hiding part I'd have liked to spare you. I'm sorry."},
+        {"t": "say", "who": "luna", "de": "Ich hätte nach dir sehen können. Ich wollte, dass du merkst, wie böse ich bin.", "en": "I could have checked on you. I wanted you to notice how cross I was."},
+        {"t": "say", "who": "milla", "de": "Hat geklappt.", "en": "It worked."},
+        {"t": "dir", "de": "Luna lacht einmal durch die Nase. Milla auch. Es ist noch ein bisschen ungemütlich.", "en": "Luna laughs once through her nose. So does Milla. It's still a little uncomfortable."},
+        {"t": "choice", "key": "h09_besuch", "later": true,
+          "prompt": {"de": "Nun darfst du einen Besuch für beide bestätigen.", "en": "Now you may confirm a visit for the two of them."},
+          "opts": [
+            {"v": "besuch", "de": "Besuch für beide bestätigen", "en": "Confirm the visit for both",
+              "reply": [
+                {"t": "dir", "de": "Milla und Luna bleiben am selben Tisch sitzen. Zwischen ihnen liegt noch immer der Löffel.", "en": "Milla and Luna stay sitting at the same table. The spoon still lies between them."}
+              ]},
+            {"v": "post", "de": "Heute lieber per Post", "en": "Rather by post today",
+              "reply": [
+                {"t": "dir", "de": "Sie wechseln die letzten Zeilen in zwei kurzen Briefen. Die Versöhnung gehört ihnen auch dann.", "en": "They exchange the last lines in two short letters. The reconciliation is still theirs."}
+              ]}
+          ]},
+        {"t": "say", "who": "luna", "when": "h09_besuch=besuch", "de": "Ich bin übrigens noch ein bisschen böse. Geht das zusammen mit Frühstück?", "en": "By the way, I'm still a little cross. Does that go with breakfast?"},
+        {"t": "say", "who": "milla", "when": "h09_besuch=besuch", "de": "Für mich schon. Ich esse auch mit Krümeln im Bett.", "en": "It does for me. I eat with crumbs in bed too."},
+        {"t": "note", "when": "h09_besuch=post", "de": "Liebe Milla,\nich bin übrigens noch ein bisschen böse. Geht das zusammen mit Frühstück?\nLuna", "en": "Dear Milla,\nby the way, I'm still a little cross. Does that go with breakfast?\nLuna"},
+        {"t": "note", "when": "h09_besuch=post", "de": "Liebe Luna,\nfür mich schon. Ich esse auch mit Krümeln im Bett.\nMilla", "en": "Dear Luna,\nit does for me. I eat with crumbs in bed too.\nMilla"},
+        {"t": "reward", "id": "h09_bueroklammer", "kind": "album", "de": "Die beiden blauen Umschläge, mit einer Büroklammer zusammengeheftet", "en": "The two blue envelopes, held together with a paper clip"}
+      ]
+    },
+    {
+      "id": "H10",
+      "thread": "main",
+      "title": {"de": "Herr Zimt hat schon unterschrieben", "en": "Mr Zimt Has Already Signed"},
+      "steps": [
+        {"t": "dir", "de": "Über der Tür des Wartesaals steht „VERMIETET“. Die Tassen sind weg. Die Tischbeine liegen auf zwei Böcken. Zimt reicht dir wortlos einen Stift.", "en": "Above the door of the waiting room it says “RENTED.” The cups are gone. The table legs are lying across two trestles. Zimt hands you a pen without a word."},
+        {"t": "dir", "when": "h09_besuch=besuch", "de": "Milla und Luna sitzen nebeneinander auf der Bank vor der Bäckerei. Zwischen ihnen liegt der Löffel.", "en": "Milla and Luna are sitting side by side on the bench outside the bakery. The spoon lies between them."},
+        {"t": "dir", "when": "h09_besuch=post", "de": "In Zimts Schaufenster lehnen zwei kurze Briefe nebeneinander, einer von Milla und einer von Luna. Beide sind schon gelesen.", "en": "Two short letters lean side by side in Zimt's shop window, one from Milla and one from Luna. Both have already been read."},
+        {"t": "say", "who": "zimt", "de": "Hier bitte einmal die Öffnungszeiten eintragen.", "en": "Opening hours here, please."},
+        {"t": "dir", "de": "Die Rückseite des Vertrags wird sichtbar.", "en": "The back of the contract comes into view."},
+        {"t": "note", "de": "„Vermietet an die Bäckerei Zimt. Nutzung der Ofenwärme zur Beheizung der Poststube. Der vordere Raum bleibt für alle.“", "en": "“Rented to Zimt's Bakery. Use of the oven's heat to warm the post room. The front room remains open to all.”"},
+        {"t": "say", "who": "zimt", "de": "Ich habe euch doch seit letzter Woche gefragt, wie breit so eine Siebenschläferin ist. Wozu denkt ihr, habe ich das gefragt?", "en": "I've been asking you since last week how wide a dormouse is. Why do you think I was asking?"},
+        {"t": "dir", "de": "Es gibt jetzt eine kleine Tür in der großen Tür. Die siebzehn Tassen hängen an einer Stange direkt über dem Ofen. Den Tisch hat er niedriger gemacht.", "en": "There's now a little door in the big door. The seventeen cups hang from a rail right above the oven. He has made the table lower."},
+        {"t": "dir", "de": "Vierte Wendung · Die Person, die den Saal scheinbar verschwinden lassen wollte, hat den Platz für die Post längst mit eingeplant.", "en": "Fourth twist · The one who seemed to want the hall gone had long since planned room for the post."},
+        {"t": "say", "who": "zimt", "de": "Bloß bei dem Einladen wäre mir eine zweite Meinung ganz recht.", "en": "Only with the inviting, I wouldn't mind a second opinion."},
+        {"t": "choice", "key": "h10_fest",
+          "prompt": {"de": "Wähle die Art des Festes. Die Wahl bleibt bis zum Beginn von H12 veränderbar.", "en": "Choose what kind of party it will be. You can change your choice until H12 begins."},
+          "opts": [
+            {"v": "A", "de": "Langer Tisch", "en": "The long table",
+              "reply": [
+                {"t": "dir", "de": "Drei unterschiedlich hohe Plätze passend decken. Danach bleibt ein offener Frühstückstisch als wiederkehrender Treffpunkt.", "en": "Lay three places of different heights to fit their guests. Afterwards an open breakfast table stays as a regular meeting place."}
+              ]},
+            {"v": "B", "de": "Wanderfrühstück", "en": "Travelling breakfast",
+              "reply": [
+                {"t": "dir", "de": "Einen Korb so packen, dass nichts das Obst zerdrückt. Danach bleiben ein Lieferkorb und kleine Dankesbriefe aus den Gassen.", "en": "Pack a basket so that nothing squashes the fruit. Afterwards a delivery basket and little thank-you letters from the lanes remain."}
+              ]},
+            {"v": "C", "de": "Fensterfrühstück", "en": "Window breakfast",
+              "reply": [
+                {"t": "dir", "de": "Drei gut sichtbare Zeichen für die Fenster auswählen. Danach bleiben eine leuchtende Fensterbank und ruhige Treffen auf Distanz.", "en": "Choose three easy-to-see signs for the windows. Afterwards a glowing windowsill and calm meetings at a distance remain."}
+              ]}
+          ]},
+        {"t": "dir", "de": "Alle benötigten Dinge sind Leihgaben. Erwachsene Tiere mit eigenem Betrieb können zusätzlich ein Gericht aus ihrem Laden beisteuern. Das Angebot zeigt Kosten vorab. Das Ergebnis der Geschichte bleibt gleichwertig.", "en": "Everything you need is on loan. Grown-up pets with their own business can also contribute a dish from their shop. The offer shows the cost up front. The story turns out just as well either way."},
+        {"t": "puzzle", "id": "H10A", "when": "h10_fest=A"},
+        {"t": "puzzle", "id": "H10B", "when": "h10_fest=B"},
+        {"t": "puzzle", "id": "H10C", "when": "h10_fest=C"},
+        {"t": "say", "who": "zimt", "de": "So. Das kann ich mir vorstellen. Und wenn ihr's euch anders überlegt, sagt Bescheid, solange noch keiner sitzt.", "en": "There. I can picture that. And if you change your minds, just say so, as long as nobody's sitting down yet."}
+      ]
+    },
+    {
+      "id": "H11",
+      "thread": "main",
+      "title": {"de": "Das kleinste Geräusch der Stadt", "en": "The Smallest Sound in Town"},
+      "steps": [
+        {"t": "dir", "de": "Generalprobe. Zimt hebt den Holzlöffel. Hachi schließt die Augen. Luna nimmt das Seil. Aus dem neuen Nestzimmer kommt ein leises „Piep“.", "en": "Dress rehearsal. Zimt raises the wooden spoon. Hachi closes his eyes. Luna takes hold of the rope. From the new nest room comes a soft “Peep.”"},
+        {"t": "say", "who": "luna", "de": "Ach, du meine Güte.", "en": "Oh, my goodness."},
+        {"t": "dir", "de": "Milla springt auf, um die Glocke einzupacken. Diesmal bleibt sie in der Tür stehen.", "en": "Milla jumps up to wrap the bell. This time she stops in the doorway."},
+        {"t": "say", "who": "milla", "de": "Ich würde jetzt gern die Glocke einpacken. Weiß auch jemand, wie wir dann die anderen erreichen?", "en": "I'd really like to wrap up the bell now. Does anyone also know how we'd reach the others then?"},
+        {"t": "dir", "companion": true, "de": "Kylie schiebt den silbernen Stern mit dem abgebrochenen Zacken vor eine Lampe. An der Wand erscheint eine große, etwas schiefe, fünfeckige Lichtkatze.", "en": "Kylie pushes the silver star with the broken point in front of a lamp. A big, slightly lopsided, five-cornered cat of light appears on the wall."},
+        {"t": "say", "who": "kylie", "companion": true, "de": "Mrrp!", "en": "Mrrp!"},
+        {"t": "puzzle", "id": "P03"},
+        {"t": "dir", "de": "Das Zeichen geht als zwei dauerhaft sichtbare Sterne, zwei taktile Knöpfe und eine Textnachricht hinaus. Nichts flackert. Niemand muss schnell sein.", "en": "The signal goes out as two stars that stay visible, two tactile buttons and a text message. Nothing flickers. Nobody has to be quick."},
+        {"t": "dir", "companion": true, "de": "Ein Stern erscheint im Bäckereifenster. Der zweite ist krumm, weil Kylie sich draufgesetzt hat. Aus der Ferne antworten erst zwei Sterne. Dann vier. Dann ist der ganze Fluss voll.", "en": "A star appears in the bakery window. The second one is crooked because Kylie sat on it. From far away, first two stars answer. Then four. Then the whole river is full of them."},
+        {"t": "dir", "de": "Milla ist schon im Mantel.", "en": "Milla already has her coat on."},
+        {"t": "say", "who": "milla", "de": "Wenn ihr mich sucht, ich gehe jetzt die Leute holen.", "en": "If you're looking for me, I'm off to fetch everyone now."},
+        {"t": "say", "who": "luna", "de": "Ich komm mit. Dann haben wir je eine Hälfte vom Korb.", "en": "I'll come with you. Then we'll each have half of the basket."}
+      ]
+    },
+    {
+      "id": "H12",
+      "thread": "main",
+      "title": {"de": "Die erste Tasse", "en": "The First Cup"},
+      "steps": [
+        {"t": "choice", "key": "h10_fest",
+          "prompt": {"de": "Noch sitzt niemand. Bleibt es bei dieser Festart?", "en": "Nobody's sitting down yet. Are you sticking with this kind of party?"},
+          "opts": [
+            {"v": "A", "de": "Langer Tisch", "en": "The long table"},
+            {"v": "B", "de": "Wanderfrühstück", "en": "Travelling breakfast"},
+            {"v": "C", "de": "Fensterfrühstück", "en": "Window breakfast"}
+          ]},
+        {"t": "puzzle", "id": "H10A", "when": "h10_fest=A & !solved:H10A & !replay"},
+        {"t": "puzzle", "id": "H10B", "when": "h10_fest=B & !solved:H10B & !replay"},
+        {"t": "puzzle", "id": "H10C", "when": "h10_fest=C & !solved:H10C & !replay"},
+        {"t": "action", "id": "h12_eroeffnen", "de": "Frühstück eröffnen", "en": "Open the breakfast",
+          "done": {"de": "Das Fest beginnt.", "en": "The party begins."}},
+        {"t": "dir", "de": "Die Kamera bleibt unten auf Tischhöhe. Man hört Füße, Räder, das leise Plopp einer aus einem Glas gezogenen Erdbeere.", "en": "The camera stays low, at table height. You hear feet, wheels, the soft plop of a strawberry pulled out of a jar."},
+        {"t": "dir", "de": "Als erste kommt die achtzehnte Tasse ins Bild. Sie ist winzig und aus Messing.", "en": "The first thing to come into view is the eighteenth cup. It is tiny and made of brass."},
+        {"t": "dir", "when": "h05_antwort=platz", "de": "Am linken Platz steht eine kleine Untertasse.", "en": "At the place on the left stands a little saucer."},
+        {"t": "dir", "when": "h05_antwort=seil", "de": "Am linken Platz steht eine Kanne. Luna hat mit der gestreiften Seilfaser eine Schleife an ihren Griff gebunden.", "en": "At the place on the left stands a teapot. Luna has tied a bow to its handle with the striped rope fibre."},
+        {"t": "dir", "when": "h05_antwort=buch", "de": "Am linken Platz liegt ein Buch auf dem Tisch. Auf der letzten Seite steckt ein Zettel.", "en": "At the place on the left, a book lies on the table. A note is tucked into the last page."},
+        {"t": "note", "when": "h05_antwort=buch", "de": "„Heute bin ich tatsächlich bis hierhergekommen.“", "en": "“Today I actually made it this far.”"},
+        {"t": "dir", "de": "Die erste Geste kehrt wieder.", "en": "The first gesture returns."},
+        {"t": "dir", "when": "h01_geste=pfote", "de": "Kylie legt dir diesmal zuerst die Pfote hin. In der Pfote liegt ein Knopf für die Posttasche.", "en": "This time Kylie offers you her paw first. In it lies a button for the post bag."},
+        {"t": "dir", "when": "h01_geste=nase", "de": "Eine Nase drückt sich gegen die Scheibe. Im Beschlag malt Kylie zwei Ohren um deinen Fingerabdruck.", "en": "A nose presses against the glass. In the mist, Kylie draws two ears around your fingerprint."},
+        {"t": "dir", "when": "h01_geste=platz", "de": "Kylie rückt genau eine Pfotenbreite nach links. Es gibt neben ihr einen freien Platz.", "en": "Kylie shifts exactly one paw's width to the left. There's a free spot beside her."},
+        {"t": "dir", "when": "!h01_geste", "de": "Kylie rückt genau eine Pfotenbreite nach links. Es gibt neben ihr einen freien Platz.", "en": "Kylie shifts exactly one paw's width to the left. There's a free spot beside her."},
+        {"t": "dir", "when": "done:T01.3 & h01_geste=platz", "de": "Dann schiebt sie zusätzlich ihr eigenes kleines Kissen an den Tisch. Ihre Decke muss sie nicht teilen.", "en": "Then she also pushes her own little cushion up to the table. She doesn't have to share her blanket."},
+        {"t": "dir", "when": "done:T01.3 & !h01_geste", "de": "Dann schiebt sie zusätzlich ihr eigenes kleines Kissen an den Tisch. Ihre Decke muss sie nicht teilen.", "en": "Then she also pushes her own little cushion up to the table. She doesn't have to share her blanket."},
+        {"t": "dir", "when": "h10_fest=A", "de": "A · Der lange Tisch. Die Tassen klirren. Balu hat versehentlich einen Löffel mit einem weiteren Löffel gedeckt. Alle hängen ihre Lieblingsrezepte unter die Tischkante.", "en": "A · The long table. Cups clink. Balu has accidentally laid a spoon with another spoon. Everyone hangs their favourite recipes under the edge of the table."},
+        {"t": "choice", "key": "h12_teller", "when": "h10_fest=A", "opts": [
+          {"v": "zusehen", "de": "Einfach zusehen", "en": "Just watch"},
+          {"v": "rand", "de": "Einen Teller zurechtrücken", "en": "Straighten a plate"}]},
+        {"t": "action", "id": "h12_g12", "when": "h10_fest=A & h12_teller=rand", "secret": "G12", "de": "Einen Teller ganz an die Tischkante schieben", "en": "Push a plate right to the edge of the table"},
+        {"t": "dir", "when": "h10_fest=A", "de": "Luna stützt die Pfote auf den freien Stuhl neben sich, bis Milla oben ist.", "en": "Luna rests her paw on the empty chair beside her until Milla has climbed up."},
+        {"t": "dir", "when": "h10_fest=B", "de": "B · Der Korb auf Reisen. Jeder Korb kommt mit etwas anderem zurück. Eine Birne. Ein Brief. Ein winziger Schneeabdruck auf Papier. Am Ende ist der letzte Korb so voll, dass ihn vier tragen.", "en": "B · The basket on its travels. Every basket comes back with something different. A pear. A letter. A tiny snow print on paper. In the end the last basket is so full that it takes four to carry it."},
+        {"t": "choice", "key": "h12_korb", "when": "h10_fest=B", "opts": [
+          {"v": "oeffnen", "de": "Den Korb gleich öffnen", "en": "Open the basket right away"},
+          {"v": "warten", "de": "Den Korb erst einmal betrachten", "en": "Take a look at the basket first"}]},
+        {"t": "action", "id": "h12_g11", "when": "h10_fest=B & h12_korb=warten", "secret": "G11", "de": "Vor dem Öffnen am Korb anklopfen", "en": "Knock on the basket before opening it"},
+        {"t": "dir", "when": "h10_fest=B", "de": "Beim Öffnen sitzt Zimt darin.", "en": "When it's opened, Zimt is sitting inside."},
+        {"t": "say", "who": "zimt", "when": "h10_fest=B", "de": "Ich wollte auch mal abgeholt werden.", "en": "I wanted to be picked up for once too."},
+        {"t": "dir", "when": "h10_fest=C", "de": "C · Die Fenster. Hinter jedem Fenster brennt ein anderes Licht. Niemand muss vor die Tür. Milla und Luna führen über die Straße hinweg einen sehr ernsten Toast mit zwei verschieden großen Löffeln auf.", "en": "C · The windows. A different light burns behind every window. Nobody has to step outside. Across the street, Milla and Luna perform a very solemn toast with two spoons of different sizes."},
+        {"t": "dir", "when": "h10_fest=C", "companion": true, "de": "Kylie putzt ein kleines Stück vom Glas frei, damit ihre Nase mit anstoßen kann.", "en": "Kylie wipes a small patch of the glass clear so her nose can join the toast."},
+        {"t": "choice", "key": "h12_scheibe", "when": "h10_fest=C", "opts": [
+          {"v": "zusehen", "de": "Einfach zusehen", "en": "Just watch"},
+          {"v": "beschlag", "de": "Mit dem Finger in den Beschlag malen", "en": "Draw in the mist with a finger"}]},
+        {"t": "action", "id": "h12_g13", "when": "h10_fest=C & h12_scheibe=beschlag", "secret": "G13", "de": "Stern zeichnen", "en": "Draw a star"},
+        {"t": "reward", "id": "fruehstueckstisch", "kind": "furniture", "when": "h10_fest=A & !replay", "de": "Offener Frühstückstisch als wiederkehrender Treffpunkt", "en": "An open breakfast table as a regular meeting place"},
+        {"t": "reward", "id": "lieferkorb", "kind": "furniture", "when": "h10_fest=B & !replay", "de": "Lieferkorb mit kleinen Dankesbriefen aus den Gassen", "en": "A delivery basket with little thank-you letters from the lanes"},
+        {"t": "reward", "id": "leuchtende_fensterbank", "kind": "furniture", "when": "h10_fest=C & !replay", "de": "Eine leuchtende Fensterbank für ruhige Treffen auf Distanz", "en": "A glowing windowsill for calm meetings at a distance"},
+        {"t": "dir", "de": "Luna nimmt einen Schluck Tee. Der erste, den man sie in dieser Geschichte trinken sieht.", "en": "Luna takes a sip of tea. The first one you see her drink in this whole story."},
+        {"t": "say", "who": "luna", "de": "Kalt.", "en": "Cold."},
+        {"t": "dir", "de": "Eine halbe Sekunde Stille.", "en": "Half a second of silence."},
+        {"t": "say", "who": "luna", "de": "Milla, du hast achtzehn Plätze gedeckt und den Tee gestern gemacht.", "en": "Milla, you laid eighteen places and made the tea yesterday."},
+        {"t": "say", "who": "milla", "de": "Ja. Ich wollte unbedingt pünktlich sein.", "en": "Yes. I really wanted to be on time."},
+        {"t": "dir", "de": "Beide lachen. Der Abspann läuft als Kassenbon der Bäckerei.", "en": "They both laugh. The credits roll as a receipt from the bakery."},
+        {"t": "note", "de": "BÄCKEREI ZIMT · Wartesaal\n17 Tassen · aufgehoben · 0\n1 Messingtasse · Postdienst · 0\n6 Messingbolzen · eingebaut · 0\n1 Messingbolzen · übrig · 0\n1 Rosine · ausgebaut · 0\n2 blaue Briefe · zugestellt · 0\nTee von gestern · kalt · 0\nEin freier Platz · bleibt frei · 0", "en": "ZIMT'S BAKERY · Waiting Room\n17 cups · kept · 0\n1 brass cup · postal service · 0\n6 brass bolts · fitted · 0\n1 brass bolt · left over · 0\n1 raisin · removed · 0\n2 blue letters · delivered · 0\nYesterday's tea · cold · 0\nOne free place · stays free · 0"},
+        {"t": "reward", "id": "kassenbon", "kind": "album", "de": "Der Kassenbon der Bäckerei. Auch ohne Abspann ist der Bon im Album.", "en": "The bakery receipt. Even without the credits, the receipt is in your album."},
+        {"t": "dir", "de": "Nach dem Abspann · Zustellung erfolgreich", "en": "After the credits · Delivered successfully"},
+        {"t": "dir", "de": "Zurück zu Hause schiebt sich ein winziger Brief unter Kylies Kissen hervor.", "en": "Back home, a tiny letter slides out from under Kylie's cushion."},
+        {"t": "note", "de": "An die Post unter meinem Bett\nHeute darfst du später aufmachen.\nIch passe auf die Tür auf.\n\nK.", "en": "To the Post under my bed\nToday you may open later.\nI'll keep an eye on the door.\n\nK."},
+        {"t": "dir", "de": "Kylie setzt sich eine Pfotenbreite neben die Tür. Hinter dem Holz beginnt jemand so laut zu schnarchen, dass das „Heute geöffnet“-Schild im Takt wackelt.", "en": "Kylie sits down one paw's width from the door. Behind the wood, someone starts snoring so loudly that the “Open today” sign wobbles in time."},
+        {"t": "reward", "id": "posttuer", "kind": "furniture", "de": "Das gelbe Posttürchen", "en": "The little yellow post door"},
+        {"t": "reward", "id": "brief_zukunft", "kind": "item", "de": "Briefpapier für einen Brief an dein eigenes zukünftiges Tier", "en": "Writing paper for a letter to your own future pet"},
+        {"t": "reward", "id": "schlussfoto", "kind": "album", "de": "Ein frei wählbares Schlussfoto", "en": "A closing photo of your choice"},
+        {"t": "dir", "de": "Der Wartesaal bleibt nach dem Finale erreichbar. Persönliche Folgen und Geheimnisse haben kein Ablaufdatum.", "en": "The waiting room stays open after the finale. Personal episodes and secrets never expire."}
+      ]
+    }
+  ],
+  "puzzles": [
+    {
+      "id": "P01",
+      "easy": {
+        "q": {"de": "Was hatten alle vor dem Aufbruch abgewartet?", "en": "What had everyone been waiting for before setting off?"},
+        "opts": [
+          {"de": "Sonnenschein", "en": "Sunshine"},
+          {"de": "Zwei Glockentöne", "en": "Two chimes of the bell"},
+          {"de": "Die Zeitung", "en": "The newspaper"}
+        ],
+        "answer": 1
+      },
+      "hard": {
+        "q": {"de": "Die Einladung ist in vier Streifen gerissen. Auf jedem stehen links und rechts unterschiedliche Zeichen. Ordne sie so, dass die Enden zusammenpassen. Die Außenkanten sind glatt.", "en": "The invitation has been torn into four strips. Each has different symbols on its left and right edges. Arrange them so the ends match up. The outer edges are smooth."},
+        "kind": "order",
+        "data": {
+          "items": [
+            {"de": "A · Mond | kommt bitte | Stern", "en": "A · Moon | please come | Star"},
+            {"de": "B · Stern | zum alten Wartesaal. | glatt", "en": "B · Star | to the old waiting room. | smooth"},
+            {"de": "C · glatt | Wenn die Glocke | Blatt", "en": "C · smooth | When the bell | Leaf"},
+            {"de": "D · Blatt | zweimal läutet, | Mond", "en": "D · Leaf | rings twice, | Moon"}
+          ],
+          "answers": [[2, 3, 0, 1]]
+        }
+      },
+      "hints": [
+        {"de": "Wie sieht der Rand von einem Blatt aus, das keiner durchgerissen hat?", "en": "What does the edge of a sheet look like if nobody tore it?"},
+        {"de": "Die linke Kante von C ist glatt. Wer hat ein Blatt auf der linken Seite?", "en": "C's left edge is smooth. Who has a leaf on the left?"}
+      ],
+      "solution": {
+        "de": "Nur Karte C hat links eine glatte Kante. C steht vorn.\nC endet rechts mit Blatt. D beginnt links mit Blatt, also folgt D.\nD endet mit Mond. A beginnt mit Mond, also folgt A.\nA endet mit Stern. B beginnt mit Stern und endet glatt, also steht B hinten.\nC, D, A, B. Der Satz lautet „Wenn die Glocke zweimal läutet, kommt bitte zum alten Wartesaal.“\nDer gerichtete Anschluss jeder Karte ist eindeutig.",
+        "en": "Only card C has a smooth left edge. C goes first.\nC ends on the right with Leaf. D starts on the left with Leaf, so D comes next.\nD ends with Moon. A starts with Moon, so A comes next.\nA ends with Star. B starts with Star and ends smooth, so B goes last.\nC, D, A, B. The sentence reads “When the bell rings twice, please come to the old waiting room.”\nEach card connects in only one direction, so the order is unique."
+      }
+    },
+    {
+      "id": "P02",
+      "easy": {
+        "q": {"de": "Wer kann die Zustellung ermöglichen?", "en": "Who can make the delivery possible?"},
+        "opts": [
+          {"de": "Der Absender mit seiner eigenen Erlaubnis", "en": "The sender, with their own permission"},
+          {"de": "Jemand, der die Briefe aufreißt", "en": "Someone who rips the letters open"},
+          {"de": "Der Bäcker mit einer größeren Uhr", "en": "The baker, with a bigger clock"}
+        ],
+        "answer": 0
+      },
+      "hard": {
+        "q": {"de": "Benutze zunächst nur die beiden vorhandenen Briefe. Die Bedingung darf nur vom jeweiligen Absender gestrichen werden. Die Umschläge bleiben ungeöffnet. Wie viele Bedingungen müssen mindestens gestrichen werden, damit beide Briefe zugestellt werden können? Zeige den Ablauf mit den beiden Fächern. Hast du noch eine andere Idee, wenn du frisches Briefpapier verwenden darfst?", "en": "To begin with, use only the two letters you have. A condition may only be crossed out by the sender who wrote it. The envelopes stay sealed. What is the smallest number of conditions that must be crossed out so that both letters can be delivered? Show how it works with the two compartments. Do you have another idea if you're allowed to use fresh writing paper?"},
+        "kind": "pick",
+        "data": {
+          "opts": [
+            {"de": "0 Streichungen", "en": "0 crossings-out"},
+            {"de": "1 Streichung", "en": "1 crossing-out"},
+            {"de": "2 Streichungen", "en": "2 crossings-out"},
+            {"de": "0 Streichungen plus ein dritter, ganz gewöhnlicher Brief zwischen Milla und Luna", "en": "0 crossings-out plus a third, perfectly ordinary letter between Milla and Luna"}
+          ],
+          "answer": [1, 3]
+        }
+      },
+      "hints": [
+        {"de": "Beide Briefe warten darauf, dass der jeweils andere schon angekommen ist.", "en": "Each letter is waiting for the other one to have arrived already."},
+        {"de": "Stell dir vor, nur Millas Brief würde sofort zugestellt. Was stünde dann außen auf Lunas Brief?", "en": "Imagine only Milla's letter were delivered right away. What would the outside of Luna's letter say then?"}
+      ],
+      "solution": {
+        "de": "Ohne Streichung und ohne weiteren Brief kann keiner starten. Jeder Brief wartet auf den anderen.\nBei genau den zwei vorhandenen Briefen genügt eine Streichung. Entweder Milla oder Luna entfernt die eigene Bedingung.\nDieser Brief wird zugestellt. Die erste Zustellung erfüllt die andere Bedingung automatisch.\nDann darf auch der zweite Brief los. Erst die Person selbst darf die Streichung im Dialog bestätigen.\nZusätzliche kreative Lösung: Wer auf einen dritten, ganz gewöhnlichen Brief kommt, darf auch null Streichungen plus diesen Weg wählen.\nDer neue Brief muss von Milla an Luna oder umgekehrt gehen. Ein Gruß des Spielers erfüllt keine der beiden Bedingungen. Niemand liest fremde Post.",
+        "en": "Without crossing anything out and without another letter, neither can start. Each letter is waiting for the other.\nWith exactly the two letters you have, one crossing-out is enough. Either Milla or Luna removes her own condition.\nThat letter is delivered. The first delivery fulfils the other condition automatically.\nThen the second letter may go too. Only the sender herself may confirm the crossing-out in the dialogue.\nExtra creative solution: if you think of a third, perfectly ordinary letter, you may also choose zero crossings-out plus this route.\nThe new letter has to go from Milla to Luna or the other way round. A greeting from the player doesn't fulfil either condition. Nobody reads anyone else's post."
+      }
+    },
+    {
+      "id": "P03",
+      "easy": {
+        "q": {"de": "Wie erreicht ihr die anderen, ohne die Kleinen im Nestzimmer zu erschrecken?", "en": "How do you reach the others without frightening the little ones in the nest room?"},
+        "opts": [
+          {"de": "Zweimal viel heller läuten", "en": "Ring twice, much brighter"},
+          {"de": "Zwei sichtbare Sterne", "en": "Two visible stars"},
+          {"de": "Warten, bis alle zufällig kommen", "en": "Wait until everyone happens to turn up"}
+        ],
+        "answer": 1
+      },
+      "hard": {
+        "q": {"de": "Ein Brett hat die drei Fenster Links, Mitte und Rechts. Taster A wechselt links und in der Mitte zwischen offen und geschlossen, Taster B in der Mitte und rechts. Anfangs ist alles dunkel. Öffne nur die beiden äußeren Fenster.\n„Wechseln“ öffnet eine geschlossene Blende und schließt eine offene.", "en": "A board has three windows: Left, Middle and Right. Button A switches the left and middle windows between open and closed; button B does the same for the middle and right. At the start everything is dark. Open only the two outer windows.\n“Switching” opens a closed shutter and closes an open one."},
+        "kind": "toggles",
+        "data": {
+          "lamps": [
+            {"de": "Links", "en": "Left"},
+            {"de": "Mitte", "en": "Middle"},
+            {"de": "Rechts", "en": "Right"}
+          ],
+          "buttons": [
+            {"label": {"de": "A", "en": "A"}, "mask": [0, 1]},
+            {"label": {"de": "B", "en": "B"}, "mask": [1, 2]}
+          ],
+          "start": [0, 0, 0],
+          "goal": [1, 0, 1]
+        }
+      },
+      "hints": [
+        {"de": "Die Mitte gehört zu beiden Schaltern.", "en": "The middle belongs to both buttons."},
+        {"de": "Wenn du dieselbe Blende zweimal wechselst, ist sie wieder so wie vorher.", "en": "If you switch the same shutter twice, it's back to how it was."}
+      ],
+      "solution": {
+        "de": "Alle Blenden sind geschlossen.\nA öffnet links und die Mitte.\nB öffnet rechts und schließt die Mitte wieder.\nA dann B oder B dann A. Die Mitte schließt sich wieder.\nJede längere Folge, bei der beide Taster ungerade oft gedrückt wurden, ist ebenso richtig.\nJetzt sind links und rechts offen, die Mitte ist geschlossen.",
+        "en": "All shutters are closed.\nA opens the left and the middle.\nB opens the right and closes the middle again.\nA then B, or B then A. The middle closes again.\nAny longer sequence in which both buttons were pressed an odd number of times is just as right.\nNow left and right are open and the middle is closed."
+      }
+    },
+    {
+      "id": "H10A",
+      "hard": {
+        "q": {"de": "Langer Tisch: Drei unterschiedlich hohe Plätze passend decken. Ordne die Sitze dem kleinsten, dem mittleren und dem größten Gast zu (in dieser Reihenfolge).", "en": "Long table: lay three places of different heights to fit. Match the seats to the smallest, the middle-sized and the biggest guest (in that order)."},
+        "kind": "order",
+        "data": {
+          "items": [
+            {"de": "Freie Bodenmatte", "en": "Free floor mat"},
+            {"de": "Hohes Kissen", "en": "High cushion"},
+            {"de": "Niedriger Schemel", "en": "Low stool"}
+          ],
+          "answers": [[1, 2, 0]]
+        }
+      },
+      "hints": [
+        {"de": "Zimt: „Wer am kleinsten ist, braucht am meisten Höhe.“", "en": "Zimt: “Whoever is smallest needs the most height.”"},
+        {"de": "Zimt: „Das hohe Kissen für den kleinsten Gast. Der Größte kommt auch vom Boden aus an den Tisch.“", "en": "Zimt: “The high cushion for the smallest guest. The biggest can reach the table from the floor.”"}
+      ],
+      "solution": {
+        "de": "Der kleinste Gast braucht den höchsten Sitz: das hohe Kissen.\nDer mittlere Gast bekommt den niedrigen Schemel.\nDer größte Gast reicht auch von der freien Bodenmatte an den Tisch.",
+        "en": "The smallest guest needs the highest seat: the high cushion.\nThe middle-sized guest gets the low stool.\nThe biggest guest can reach the table from the free floor mat."
+      }
+    },
+    {
+      "id": "H10B",
+      "hard": {
+        "q": {"de": "Wanderfrühstück: Pack den Korb so, dass nichts das Obst zerdrückt. Ordne von unten nach oben.", "en": "Travelling breakfast: pack the basket so that nothing squashes the fruit. Arrange from bottom to top."},
+        "kind": "order",
+        "data": {
+          "items": [
+            {"de": "Beeren", "en": "Berries"},
+            {"de": "Geschlossene Brotdose", "en": "Closed lunch box"},
+            {"de": "Weiche Servietten", "en": "Soft napkins"}
+          ],
+          "answers": [[1, 2, 0]]
+        }
+      },
+      "hints": [
+        {"de": "Zimt: „Was am meisten aushält, kommt nach unten.“", "en": "Zimt: “Whatever can take the most goes at the bottom.”"},
+        {"de": "Zimt: „Die Brotdose unten. Und Beeren mögen nichts auf dem Kopf.“", "en": "Zimt: “The lunch box at the bottom. And berries don't like anything on their heads.”"}
+      ],
+      "solution": {
+        "de": "Die geschlossene Brotdose ist am festesten. Sie kommt nach unten.\nDie weichen Servietten polstern in der Mitte.\nDie Beeren kommen obenauf. Nichts liegt auf ihnen.",
+        "en": "The closed lunch box is the sturdiest. It goes at the bottom.\nThe soft napkins cushion the middle.\nThe berries go on top. Nothing lies on them."
+      }
+    },
+    {
+      "id": "H10C",
+      "hard": {
+        "q": {"de": "Fensterfrühstück: Zwei Sterne, eine Papierkatze und eine Tasse sind als gemeinsames Fensterbild verfügbar. Ordne sie, wie es dir gefällt. Die Position darf frei gewählt werden.", "en": "Window breakfast: two stars, a paper cat and a cup are available for a shared window picture. Arrange them however you like. Any position is fine."},
+        "kind": "free",
+        "data": {
+          "items": [
+            {"de": "Zwei Sterne", "en": "Two stars"},
+            {"de": "Papierkatze", "en": "Paper cat"},
+            {"de": "Tasse", "en": "Cup"}
+          ]
+        }
+      },
+      "hints": [
+        {"de": "Zimt: „Hier gibt's kein Falsch. Hauptsache, man sieht alles von drüben.“", "en": "Zimt: “There's no wrong here. As long as you can see everything from across the street.”"},
+        {"de": "Zimt: „Nimm alle drei. Wo sie hängen, entscheidest du.“", "en": "Zimt: “Use all three. Where they hang is up to you.”"}
+      ],
+      "solution": {
+        "de": "Jede Anordnung ist richtig.\nAlle drei Zeichen kommen ins Fenster: die zwei Sterne, die Papierkatze und die Tasse.",
+        "en": "Any arrangement is right.\nAll three signs go in the window: the two stars, the paper cat and the cup."
+      }
+    }
+  ]
+}

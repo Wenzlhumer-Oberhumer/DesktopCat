@@ -1,1 +1,291 @@
-{}
+{
+  "scenes": [
+    {
+      "id": "T06.1", "thread": "T06", "unlock": "done:H02",
+      "title": {"de": "Byte und die neun Sekunden · Donnerstagabend", "en": "Byte and the Nine Seconds · Thursday Evening"},
+      "steps": [
+        {"t": "dir", "when": "!adopted:fantasy_byte", "de": "Über die Poststation erreichst du die kleine Reparaturwerkstatt am Bahnhof. Byte sitzt auf der Werkbank.", "en": "Through the post station you reach the little repair workshop at the train station. Byte is sitting on the workbench."},
+        {"t": "dir", "de": "Byte wurde in der kleinen Reparaturwerkstatt am Bahnhof eingeschaltet. Auf seinem ersten Gehäuse klebte ein Schild.", "en": "Byte was switched on in the little repair workshop at the train station. A label was stuck to his very first casing."},
+        {"t": "note", "de": "Leihgerät, bitte bis Freitag zurückbringen.", "en": "Loan unit, please return by Friday."},
+        {"t": "dir", "de": "Jeden Donnerstag packt er unauffällig seine Kleinteile zusammen.", "en": "Every Thursday he quietly packs up his small parts."},
+        {"t": "dir", "de": "Byte ordnet sieben Schrauben nach ihrer Fähigkeit, einen Tisch herunterzurollen.", "en": "Byte is sorting seven screws by how good they are at rolling off a table."},
+        {"t": "dir", "de": "In seinem Koffer liegt genau eine Socke. Er trägt keine Füße, die man in eine Socke stecken könnte.", "en": "In his suitcase lies exactly one sock. He has no feet that could ever go into a sock."},
+        {"t": "say", "who": "byte", "de": "Biep. Bei der letzten Wartung fehlen neun Sekunden. Wenn sie mich zurücksetzen, könntest du mich bitte daran erinnern, warum ich diese Socke behalte?", "en": "Beep. Nine seconds are missing from my last maintenance. If they reset me, could you please remind me why I keep this sock?"},
+        {"t": "action", "id": "t06_datensatz", "de": "Den defekten Datensatz abspielen", "en": "Play the damaged record"},
+        {"t": "dir", "de": "Ein defekter Datensatz enthält Geräusche einer Tür, einer Schere und eines leisen Lachens.", "en": "The damaged record holds the sounds of a door, a pair of scissors and a quiet laugh."},
+        {"t": "dir", "de": "Die alte Werkstatt sendet auf Nachfrage ein Stück Papier mit vier gelochten Spalten.", "en": "When asked, the old workshop sends over a piece of paper with four punched columns."}
+      ]
+    },
+    {
+      "id": "T06.2", "thread": "T06",
+      "title": {"de": "Byte und die neun Sekunden · Ein sehr kleines Archiv", "en": "Byte and the Nine Seconds · A Very Small Archive"},
+      "steps": [
+        {"t": "puzzle", "id": "T06"},
+        {"t": "dir", "de": "Der Streifen entriegelt eine mechanische Klappe in Bytes Bauch. Darin steckt ein Zettel mit schiefer Handschrift.", "en": "The strip unlocks a mechanical hatch in Byte's belly. Inside is a note in crooked handwriting."},
+        {"t": "note", "de": "Freitag. Etikett abgeschnitten. Byte hat zum ersten Mal selbst entschieden, wo er morgen aufwacht. Die neun Sekunden gehören ihm. Er hat um eine Erinnerung gebeten, die niemand abspielen kann.", "en": "Friday. Label cut off. For the first time, Byte decided for himself where he wakes up tomorrow. The nine seconds belong to him. He asked for a memory that nobody can play back."},
+        {"t": "dir", "de": "Die Reparateurin bestätigt, was sie noch weiß. Byte wollte beim Abschied zum ersten Mal jemanden umarmen.", "en": "The repairwoman confirms what she still remembers. When saying goodbye, Byte wanted to hug someone for the very first time."},
+        {"t": "dir", "de": "Die Werkstattkamera wurde absichtlich angehalten. Die Socke war über seine scharfkantige Antenne gezogen worden.", "en": "The workshop camera was stopped on purpose. The sock had been pulled over his sharp-edged antenna."}
+      ]
+    },
+    {
+      "id": "T06.3", "thread": "T06",
+      "title": {"de": "Byte und die neun Sekunden · Eine Sache zum Behalten", "en": "Byte and the Nine Seconds · Something to Keep"},
+      "steps": [
+        {"t": "say", "who": "byte", "de": "Die Lücke ist vollständig.", "en": "The gap is complete."},
+        {"t": "choice", "key": "t06_wahl",
+         "prompt": {"de": "Du kannst die Socke mit einem Stern besticken oder sie in der Klappe verstauen.", "en": "You can embroider a star on the sock or stow it away in the hatch."},
+         "opts": [
+           {"v": "stern", "de": "Die Socke mit einem Stern besticken", "en": "Embroider a star on the sock",
+            "reply": [{"t": "dir", "de": "Du stickst einen kleinen Stern auf die Socke.", "en": "You stitch a small star onto the sock."}]},
+           {"v": "klappe", "de": "Sie in der Klappe verstauen", "en": "Stow it in the hatch",
+            "reply": [{"t": "dir", "de": "Du verstaust die Socke in der Klappe.", "en": "You stow the sock away in the hatch."}]}
+         ]},
+        {"t": "dir", "de": "Byte entscheidet sich diesmal für einen anderen Umgang mit dem alten Schild. Er dreht es um und beschriftet die Rückseite mit „Privatbesitz von mir“.", "en": "This time Byte chooses a different way of dealing with the old label. He turns it over and writes on the back: “Private property of me”."},
+        {"t": "say", "who": "byte", "de": "Biep boop. Neun Sekunden frei?", "en": "Beep boop. Nine seconds free?"},
+        {"t": "choice", "key": "t06_geste",
+         "prompt": {"de": "Du kannst die Umarmung annehmen oder ihm einfach zunicken.", "en": "You can accept the hug or simply give him a nod."},
+         "opts": [
+           {"v": "umarmen", "de": "Die Umarmung annehmen", "en": "Accept the hug"},
+           {"v": "nicken", "de": "Ihm zunicken", "en": "Give him a nod"}
+         ]},
+        {"t": "dir", "de": "Byte legt selbst fest, dass es davon kein Foto gibt.", "en": "Byte decides for himself that there will be no photo of it."},
+        {"t": "reward", "id": "T06", "kind": "stamp", "de": "Neun freie Sekunden", "en": "Nine Free Seconds"},
+        {"t": "dir", "de": "Der Donnerstagabend wird zur Zeit für ein privates Hobby.", "en": "Thursday evening becomes time for a private hobby."},
+        {"t": "dir", "when": "t06_wahl=stern", "de": "Im Album steht eine mit Bedacht leere Seite mit einem kleinen gestickten Stern.", "en": "In the album there is a deliberately empty page with a small embroidered star."},
+        {"t": "dir", "when": "t06_wahl=klappe", "de": "Im Album steht eine mit Bedacht leere Seite mit einer geschlossenen Klappe.", "en": "In the album there is a deliberately empty page with a closed hatch."}
+      ]
+    },
+
+    {
+      "id": "T07.1", "thread": "T07", "unlock": "done:H02",
+      "title": {"de": "Spooky erschreckt sich zu Besuch · Sitz sechs", "en": "Spooky Scares Up a Visitor · Seat Six"},
+      "steps": [
+        {"t": "dir", "when": "!adopted:fantasy_spooky", "de": "Über die Poststation erreichst du das verlassene Puppentheater. Spooky wartet schon auf der Bühne.", "en": "Through the post station you reach the abandoned puppet theatre. Spooky is already waiting on the stage."},
+        {"t": "dir", "de": "Spooky wachte zum ersten Mal in einem verlassenen Puppentheater auf. Die kleinen Irrlichter spielten damals Publikum. Ein einzelner Sitz in der ersten Reihe klappte bei jeder Vorstellung herunter.", "en": "Spooky first woke up in an abandoned puppet theatre. Back then, the little will-o'-the-wisps played the audience. A single seat in the front row folded down at every performance."},
+        {"t": "dir", "de": "Spooky möchte wieder Theater spielen. Er malt auf den Boden eine Linie für das Publikum.", "en": "Spooky wants to put on a play again. He paints a line on the floor for the audience."},
+        {"t": "dir", "de": "Ein Stuhl bewegt sich von selbst darüber hinweg.", "en": "A chair moves across it all by itself."},
+        {"t": "say", "who": "spooky", "de": "Huuu. Falls hier jemand spukt, möchte ich das vorher wissen. Wegen der Rollenverteilung.", "en": "Whooo. If someone is haunting this place, I'd like to know beforehand. For the casting."},
+        {"t": "action", "id": "t07_gaestebuch", "de": "Im alten Gästebuch blättern", "en": "Leaf through the old guest book"},
+        {"t": "dir", "de": "Im alten Gästebuch steht nach jeder Vorstellung derselbe Satz.", "en": "After every performance, the old guest book holds the same sentence."},
+        {"t": "note", "de": "Ich war hier. Du warst wunderbar.", "en": "I was here. You were wonderful."},
+        {"t": "dir", "de": "Der Eintrag ist rückwärts geschrieben. Spooky hat stets geglaubt, dass eine andere kleine Geisterperson auf ihn wartet.", "en": "The entry is written backwards. Spooky always believed that another little ghost person was waiting for him."}
+      ]
+    },
+    {
+      "id": "T07.2", "thread": "T07",
+      "title": {"de": "Spooky erschreckt sich zu Besuch · Das Publikum unter der Bühne", "en": "Spooky Scares Up a Visitor · The Audience Under the Stage"},
+      "steps": [
+        {"t": "puzzle", "id": "T07"},
+        {"t": "dir", "de": "Hinter dem Schild „Ausverkauft“ liegt ein altes Theaterprogramm mit einer Handschriftprobe.", "en": "Behind the “Sold out” sign lies an old theatre programme with a sample of handwriting."},
+        {"t": "dir", "de": "Die Souffleuse war tagsüber Nachtwächterin und schrieb Spooky jeden Morgen etwas ins Gästebuch. Spiegelverkehrt, damit er es durch den Boden von der Unterbühne aus lesen konnte.", "en": "By day the prompter worked as a night watchwoman, and every morning she wrote something in the guest book for Spooky. In mirror writing, so that he could read it through the floor from under the stage."},
+        {"t": "dir", "de": "Der Sitz klappte wegen eines Seils herunter, mit dem sie im Keller den Vorhang bediente.", "en": "The seat folded down because of a rope she used down in the cellar to work the curtain."},
+        {"t": "dir", "de": "Es klopft.", "en": "There's a knock."},
+        {"t": "action", "id": "t07_tuer", "de": "Die Tür öffnen", "en": "Open the door"},
+        {"t": "dir", "de": "Die inzwischen pensionierte Souffleuse hat zwei Karten bestellt. Sie warte schon ewig darauf, endlich zu erfahren, wie das Stück von vorn aussieht.", "en": "The prompter, long since retired, has ordered two tickets. She says she has been waiting forever to finally find out what the play looks like from the front."}
+      ]
+    },
+    {
+      "id": "T07.3", "thread": "T07",
+      "title": {"de": "Spooky erschreckt sich zu Besuch · Das erste Mal vorn", "en": "Spooky Scares Up a Visitor · Out Front for the First Time"},
+      "steps": [
+        {"t": "choice", "key": "t07_wahl",
+         "prompt": {"de": "Wähle Gruseloper oder Komödie.", "en": "Choose a horror opera or a comedy."},
+         "opts": [
+           {"v": "gruseloper", "de": "Gruseloper", "en": "Horror opera"},
+           {"v": "komoedie", "de": "Komödie", "en": "Comedy"}
+         ]},
+        {"t": "dir", "de": "Spooky hebt den Hut, im Hut ist ein kleinerer Hut, im kleineren Hut steht auf einem Zettel „BUH“.", "en": "Spooky raises his hat; inside the hat is a smaller hat, and inside the smaller hat is a slip of paper that says “BOO”."},
+        {"t": "dir", "de": "Die Souffleuse lacht, bevor er ihn umdreht.", "en": "The prompter laughs before he even turns it around."},
+        {"t": "say", "who": "spooky", "de": "Du kennst die Stelle ja schon.", "en": "You already know this bit."},
+        {"t": "say", "who": "other", "name": {"de": "Souffleuse", "en": "Prompter"}, "de": "Schätzchen, ich kenne sogar die Stellen, die du jedes Mal vergisst.", "en": "Sweetheart, I even know the bits you forget every single time."},
+        {"t": "reward", "id": "T07", "kind": "stamp", "de": "Platz sechs", "en": "Seat Six"},
+        {"t": "dir", "de": "Der erste Sitz hat nun ein kleines Reserviert-Schild.", "en": "The first seat now has a little “Reserved” sign."},
+        {"t": "dir", "when": "t07_wahl=gruseloper", "de": "Nachts verbeugt sich Spooky vor einer einzelnen Rose.", "en": "At night, Spooky takes a bow before a single rose."},
+        {"t": "dir", "when": "t07_wahl=komoedie", "de": "Nachts verbeugt sich Spooky vor einer Tomate mit Schleife.", "en": "At night, Spooky takes a bow before a tomato with a ribbon."}
+      ]
+    },
+
+    {
+      "id": "T08.1", "thread": "T08", "unlock": "done:H02",
+      "title": {"de": "Lotti und der Regen nach oben · Ein Brief voller Wasser", "en": "Lotti and the Rain Going Up · A Letter Full of Water"},
+      "steps": [
+        {"t": "dir", "when": "!adopted:fantasy_axolotl", "de": "Über die Poststation erreicht dich Post aus der runden Lagune unter dem Poststeg.", "en": "Through the post station, mail reaches you from the round lagoon under the post jetty."},
+        {"t": "dir", "de": "Lotti wuchs in der runden Lagune unter dem Poststeg auf. Wenn ihre große Schwester zur Wanderung aufbrach, schickte sie ihr kleine Muster aus Luftblasen. Inzwischen ist der alte Steg ausgebessert und die Botschaften sind verstummt.", "en": "Lotti grew up in the round lagoon under the post jetty. Whenever her big sister set off on her travels, she would send her little patterns of air bubbles. The old jetty has since been repaired, and the messages have gone quiet."},
+        {"t": "dir", "de": "Aus Millas Tasche tropft es.", "en": "Milla's bag is dripping."},
+        {"t": "dir", "de": "Lotti hat eine Postkarte in einem Marmeladenglas geschickt. Auf der Karte klebt eine zweite Karte, damit die erste nicht allein reisen muss.", "en": "Lotti has sent a postcard in a jam jar. A second card is stuck onto it, so the first one doesn't have to travel alone."},
+        {"t": "say", "who": "lotti", "de": "Blubb. Ich möchte wissen, ob das Wasser mein Lied noch weiß.", "en": "Blub. I want to know whether the water still knows my song."},
+        {"t": "action", "id": "t08_steg", "de": "Zum Poststeg gehen", "en": "Go down to the post jetty"},
+        {"t": "dir", "de": "Am Steg sind drei neue Rohre zu sehen. Bei jedem Versuch springen die Blasen ganz woanders aus dem Fluss.", "en": "Three new pipes can be seen at the jetty. With every try, the bubbles pop out of the river somewhere completely different."},
+        {"t": "dir", "de": "Am Ende des längsten Rohrs trägt ein sehr irritierter Frosch eine Krone aus Schaum.", "en": "At the end of the longest pipe, a very bewildered frog is wearing a crown of foam."}
+      ]
+    },
+    {
+      "id": "T08.2", "thread": "T08",
+      "title": {"de": "Lotti und der Regen nach oben · Unter dem Steg", "en": "Lotti and the Rain Going Up · Under the Jetty"},
+      "steps": [
+        {"t": "puzzle", "id": "T08"},
+        {"t": "dir", "de": "Am richtigen Ausgang steigen drei kurze und eine lange Blase auf. Lotti antwortet. Es kommt exakt dieselbe Botschaft zurück.", "en": "At the right outlet, three short bubbles and one long one rise up. Lotti answers. Exactly the same message comes back."},
+        {"t": "say", "who": "lotti", "de": "Das ist mein Echo. Ich hätte so gern, dass es sie ist.", "en": "That's my echo. I would so love for it to be her."},
+        {"t": "dir", "de": "Du darfst mit Lotti warten.", "en": "You may wait with Lotti."},
+        {"t": "action", "id": "t08_warten", "de": "Mit Lotti warten", "en": "Wait with Lotti"},
+        {"t": "dir", "de": "Eine unscheinbare Muschel am Rand klappt auf. Vier kleine gezeichnete Blasen stehen auf ihrer Innenseite. Die letzte ist ein Herz.", "en": "An unremarkable shell at the edge opens up. Four little drawn bubbles are on its inside. The last one is a heart."}
+      ]
+    },
+    {
+      "id": "T08.3", "thread": "T08",
+      "title": {"de": "Lotti und der Regen nach oben · Ein anderer Weg", "en": "Lotti and the Rain Going Up · Another Way"},
+      "steps": [
+        {"t": "dir", "de": "Die Schwester hatte die Reparatur bemerkt und seitdem an jedem neuen Steg eine Herzmuschel hinterlassen.", "en": "Her sister had noticed the repair and, ever since, had left a heart shell at every new jetty."},
+        {"t": "dir", "de": "Sie ist weiter auf Reisen. Es gibt keinen plötzlichen Heimkehrzauber.", "en": "She is still travelling. There is no sudden homecoming magic."},
+        {"t": "choice", "key": "t08_wahl",
+         "prompt": {"de": "Wähle eine Antwortmuschel oder einen schwimmenden Brief.", "en": "Choose a reply shell or a floating letter."},
+         "opts": [
+           {"v": "muschel", "de": "Eine Antwortmuschel", "en": "A reply shell",
+            "reply": [{"t": "dir", "de": "Du legst die Antwortmuschel an den Steg.", "en": "You place the reply shell at the jetty."}]},
+           {"v": "brief", "de": "Einen schwimmenden Brief", "en": "A floating letter",
+            "reply": [{"t": "dir", "de": "Du setzt den schwimmenden Brief aufs Wasser.", "en": "You set the floating letter on the water."}]}
+         ]},
+        {"t": "action", "id": "t08_besuch", "de": "Den Steg wieder besuchen", "en": "Visit the jetty again"},
+        {"t": "dir", "de": "Beim nächsten Besuch des Stegs ist der Gruß abgeholt. Im Glas liegt eine Postkarte aus einem Ort mit einem sehr langen Namen.", "en": "On your next visit to the jetty, the greeting has been collected. In the jar lies a postcard from a place with a very long name."},
+        {"t": "say", "who": "lotti", "de": "Sie hat sogar einen Fleck Wasser von da mitgeschickt.", "en": "She even sent along a little splash of water from there."},
+        {"t": "reward", "id": "T08", "kind": "stamp", "de": "Regen nach oben", "en": "Rain Going Up"},
+        {"t": "dir", "de": "Auf dem Fensterbrett sammelt sich eine wachsende Reihe unterschiedlicher Muscheln. Wer sie antippt, sieht die Umrisse der besuchten Orte.", "en": "A growing row of different shells gathers on the windowsill. Tap one and you see the outline of a place that was visited."}
+      ]
+    },
+
+    {
+      "id": "T09.1", "thread": "T09", "unlock": "done:H02",
+      "title": {"de": "Pip und die warme Hälfte · Zu lang für einen", "en": "Pip and the Warm Half · Too Long for One"},
+      "steps": [
+        {"t": "dir", "when": "!adopted:animal_penguin", "de": "Über die Poststation erreichst du Pip.", "en": "Through the post station you reach Pip."},
+        {"t": "dir", "de": "Pip ist ein kleiner Kaiserpinguin. Seinen roten Schal strickten die Tiere einer Forschungsstation, nachdem ein Sturm ihn als Küken vom Rest der Gruppe getrennt hatte. Er erinnert sich an eine zweite Gestalt unter dem Schal.", "en": "Pip is a small emperor penguin. His red scarf was knitted by the animals of a research station after a storm separated him from the rest of his group when he was a chick. He remembers a second figure under the scarf."},
+        {"t": "dir", "de": "Pip wickelt sich ein. Die letzten zwei Meter Schal liegen wie ein kleiner roter Fluss auf dem Boden.", "en": "Pip wraps himself up. The last two metres of scarf lie on the floor like a little red river."},
+        {"t": "say", "who": "pip", "de": "Noot. Hier war immer noch jemand. Ich habe damals dauernd eine kalte Nase am Rücken gespürt.", "en": "Noot. There was always someone else here. Back then I kept feeling a cold nose on my back."},
+        {"t": "action", "id": "t09_foto", "de": "Das alte Foto ansehen", "en": "Look at the old photo"},
+        {"t": "dir", "de": "Ein altes Foto zeigt eine zweite, wesentlich größere Gestalt. Sie reicht bis über Pips Kopf und trägt offenbar zwei schmale Hörner.", "en": "An old photo shows a second, much bigger figure. It reaches above Pip's head and appears to have two narrow horns."},
+        {"t": "dir", "de": "Pip möchte ihr endlich die geliehene Hälfte zurückgeben.", "en": "Pip finally wants to give back the half he borrowed."}
+      ]
+    },
+    {
+      "id": "T09.2", "thread": "T09",
+      "title": {"de": "Pip und die warme Hälfte · Die Spur, die aufhörte", "en": "Pip and the Warm Half · The Trail That Stopped"},
+      "steps": [
+        {"t": "puzzle", "id": "T09"},
+        {"t": "dir", "de": "Auf dem entsprechenden Foto erkennt man zwei lange Ohren. Die Station hatte einen Dienst für die Nacht eingerichtet. Acht Tiere wechselten sich unter dem Schal ab.", "en": "In the matching photo you can make out two long ears. The station had set up a night shift. Eight animals took turns under the scarf."},
+        {"t": "dir", "de": "Der vermeintliche Riese bestand aus einem kleinen Kaninchen auf einer leeren Teekiste.", "en": "The supposed giant was a small rabbit standing on an empty tea crate."},
+        {"t": "action", "id": "t09_schal", "de": "Mit Pip den Schal umdrehen", "en": "Turn the scarf over with Pip"},
+        {"t": "dir", "de": "Pip dreht den Schal um. Acht unterschiedliche Nähte. Acht Nasen. Alle auf derselben kalten Stelle.", "en": "Pip turns the scarf over. Eight different seams. Eight noses. All on the same cold spot."}
+      ]
+    },
+    {
+      "id": "T09.3", "thread": "T09",
+      "title": {"de": "Pip und die warme Hälfte · Die neunte Naht", "en": "Pip and the Warm Half · The Ninth Seam"},
+      "steps": [
+        {"t": "say", "who": "pip", "de": "Wie soll ich denn acht Hälften zurückgeben?", "en": "How am I supposed to give back eight halves?"},
+        {"t": "choice", "key": "t09_wahl",
+         "prompt": {"de": "Du kannst acht kleine Nachrichten an den Schal hängen oder eine neunte Naht für den nächsten Gast setzen.", "en": "You can hang eight little messages on the scarf or sew a ninth seam for the next guest."},
+         "opts": [
+           {"v": "nachrichten", "de": "Acht kleine Nachrichten an den Schal hängen", "en": "Hang eight little messages on the scarf",
+            "reply": [{"t": "dir", "de": "Du hängst acht kleine Nachrichten an den Schal.", "en": "You hang eight little messages on the scarf."}]},
+           {"v": "naht", "de": "Eine neunte Naht für den nächsten Gast setzen", "en": "Sew a ninth seam for the next guest",
+            "reply": [{"t": "dir", "de": "Du setzt eine neunte Naht für den nächsten Gast.", "en": "You sew a ninth seam for the next guest."}]}
+         ]},
+        {"t": "dir", "de": "Pip wickelt den freien Teil über eine Sitzbank. Eine Katze setzt sich darauf. Eine zweite kommt dazu.", "en": "Pip drapes the loose end over a bench. A cat sits down on it. A second one joins her."},
+        {"t": "dir", "de": "Pip tut, als würde ihn das überhaupt nicht interessieren, und rückt jedes Mal ein Stück.", "en": "Pip acts as if he couldn't care less, and shuffles over a little every time."},
+        {"t": "say", "who": "pip", "de": "Noot noot. Irgendwer hat jetzt auch meine kalte Nase.", "en": "Noot noot. Now somebody's got my cold nose, too."},
+        {"t": "reward", "id": "T09", "kind": "stamp", "de": "Warme Hälfte", "en": "Warm Half"},
+        {"t": "dir", "de": "Die Bank erscheint in der Winterwelt. Zu jeder anderen Jahreszeit kann der Schal als Lesedecke im eigenen Haus bleiben.", "en": "The bench appears in the winter world. In every other season, the scarf can stay in your own house as a reading blanket."}
+      ]
+    }
+  ],
+
+  "puzzles": [
+    {
+      "id": "T06",
+      "easy": {
+        "q": {"de": "An welchem Tag packt Byte?", "en": "On which day does Byte pack?"},
+        "opts": [{"de": "Montag", "en": "Monday"}, {"de": "Donnerstag", "en": "Thursday"}, {"de": "Freitag", "en": "Friday"}],
+        "answer": 1
+      },
+      "hard": {
+        "q": {"de": "Zwei Lochstreifen liegen übereinander. Ein Punkt leuchtet genau dann, wenn nur einer der beiden Streifen dort ein Loch hat. Oben steht 1 0 1 1, unten 1 1 0 1. Eins bedeutet Loch. Gib die vier sichtbaren Punkte als Folge aus Nullen und Einsen ein.", "en": "Two punched strips lie on top of each other. A dot lights up exactly when only one of the two strips has a hole there. The top one reads 1 0 1 1, the bottom one 1 1 0 1. One means a hole. Enter the four visible dots as a sequence of zeros and ones."},
+        "kind": "bits",
+        "data": {"n": 4, "answer": "0110"}
+      },
+      "hints": [
+        {"de": "Gleich aussehende Spalten bleiben dunkel.", "en": "Columns that look the same stay dark."},
+        {"de": "Bei den ersten beiden Paaren stehen einmal zwei Löcher und einmal nur eines übereinander.", "en": "Of the first two pairs, one has two holes on top of each other and the other has only one."}
+      ],
+      "solution": {
+        "de": "Oben 1 0 1 1, unten 1 1 0 1. Die Spalten bilden die Paare 11, 01, 10 und 11.\nDie Paare 11 und 00 bleiben dunkel, 01 und 10 leuchten.\n0110.",
+        "en": "Top 1 0 1 1, bottom 1 1 0 1. The columns form the pairs 11, 01, 10 and 11.\nThe pairs 11 and 00 stay dark, 01 and 10 light up.\n0110."
+      }
+    },
+    {
+      "id": "T07",
+      "easy": {
+        "q": {"de": "Wo saß der unsichtbare Gast?", "en": "Where did the invisible guest sit?"},
+        "opts": [{"de": "Erste Reihe", "en": "Front row"}, {"de": "Dach", "en": "Roof"}, {"de": "Garderobe", "en": "Cloakroom"}],
+        "answer": 0
+      },
+      "hard": {
+        "q": {"de": "Ein Bühnenspiegel kehrt die Reihenfolge um. Der alte Vorführer hat zusätzlich jeden Buchstaben im Alphabet um einen Platz nach vorne geschoben, A wird B und Z wird A. Auf dem Ticket steht „EMJIDT“. Stelle zuerst die Reihenfolge wieder her und gehe je einen Buchstaben zurück. Suche dann den bezeichneten Gegenstand.\nA B C D E F G H I J K L M N O P Q R S T U V W X Y Z", "en": "A stage mirror reverses the order. On top of that, the old projectionist moved every letter one place forward in the alphabet: A becomes B and Z becomes A. The ticket says “OHJT”. First restore the order, then go back one letter each. Then look for the object it names.\nA B C D E F G H I J K L M N O P Q R S T U V W X Y Z"},
+        "kind": "text",
+        "data": {"shown": {"de": "EMJIDT", "en": "OHJT"}, "answers": ["SCHILD"], "answers_en": ["SIGN"]}
+      },
+      "hints": [
+        {"de": "Schreibe das letzte Zeichen zuerst.", "en": "Write the last character first."},
+        {"de": "Rückwärts steht dort TDIJME. Ein T wird zum S.", "en": "Backwards it reads TJHO. A T becomes an S."}
+      ],
+      "solution": {
+        "de": "Rückwärts steht dort TDIJME.\nT D I J M E jeweils einen Buchstaben zurück ergibt S C H I L D.\nSCHILD. Der Gegenstand ist das Schild „Ausverkauft“.",
+        "en": "Backwards it reads TJHO.\nT J H O, each one letter back, gives S I G N.\nSIGN. The object is the “Sold out” sign."
+      }
+    },
+    {
+      "id": "T08",
+      "easy": {
+        "q": {"de": "Womit haben sich die Schwestern Nachrichten geschickt?", "en": "What did the sisters use to send each other messages?"},
+        "opts": [{"de": "Blasen", "en": "Bubbles"}, {"de": "Steine", "en": "Stones"}, {"de": "Licht", "en": "Light"}],
+        "answer": 0
+      },
+      "hard": {
+        "q": {"de": "Drei Röhren A, B und C beginnen links, mittig und rechts. An der ersten Kreuzung tauschen die linke und mittlere Röhre ihre Plätze. Danach tauschen Mitte und Rechts, zuletzt wieder Links und Mitte. Welchen Eingang braucht eine Blase, die ganz rechts ankommen soll? Lege den Weg mit drei Verbindungskarten.", "en": "Three pipes A, B and C start on the left, in the middle and on the right. At the first crossing, the left and middle pipes swap places. Then middle and right swap, and finally left and middle swap again. Which entrance does a bubble need to come out on the far right? Lay out the path with three connection cards."},
+        "kind": "pick",
+        "data": {
+          "opts": [{"de": "Eingang A (links)", "en": "Entrance A (left)"}, {"de": "Eingang B (Mitte)", "en": "Entrance B (middle)"}, {"de": "Eingang C (rechts)", "en": "Entrance C (right)"}],
+          "answer": [0]
+        }
+      },
+      "hints": [
+        {"de": "Zeichne die Bahnen von links nach rechts nach.", "en": "Trace the paths from left to right."},
+        {"de": "Nach den ersten beiden Wechseln liegen die Eingänge in der Reihenfolge B, C, A.", "en": "After the first two swaps, the entrances are in the order B, C, A."}
+      ],
+      "solution": {
+        "de": "Die Abfolge ist ABC, BAC, BCA, CBA.\nEingang A landet ganz rechts.\nA.",
+        "en": "The sequence is ABC, BAC, BCA, CBA.\nEntrance A ends up on the far right.\nA."
+      }
+    },
+    {
+      "id": "T09",
+      "easy": {
+        "q": {"de": "Welche Farbe hat der Schal?", "en": "What colour is the scarf?"},
+        "opts": [{"de": "Rot", "en": "Red"}, {"de": "Blau", "en": "Blue"}, {"de": "Gelb", "en": "Yellow"}],
+        "answer": 0
+      },
+      "hard": {
+        "q": {"de": "Die Stationsuhr zeigt beim Start 22 Uhr. Der Schatten kehrte zum ersten Mal 35 Minuten später wieder, dann nach weiteren 45 Minuten, dann nach weiteren 55 Minuten. Um welche Uhrzeit war die letzte Rückkehr? Stelle die Uhr mit Stunden und Minuten. Der Tag kann wechseln.", "en": "At the start, the station clock shows 22:00. The shadow first came back 35 minutes later, then after another 45 minutes, then after another 55 minutes. At what time was the last return? Set the 24-hour clock in hours and minutes. The day may change."},
+        "kind": "numbers",
+        "data": {"fields": [{"de": "Stunde", "en": "Hour"}, {"de": "Minute", "en": "Minute"}], "answers": [["0", "15"]]}
+      },
+      "hints": [
+        {"de": "Notiere jede Ankunft, bevor du den nächsten Abstand addierst.", "en": "Note down each arrival before you add the next gap."},
+        {"de": "Die zweite Rückkehr war um 23 Uhr 20.", "en": "The second return was at 23:20."}
+      ],
+      "solution": {
+        "de": "Von 22 Uhr über 22 Uhr 35 und 23 Uhr 20 geht es 55 Minuten weiter.\n00 Uhr 15 am Folgetag.",
+        "en": "From 22:00 via 22:35 and 23:20, it goes on for another 55 minutes.\n00:15 the next day."
+      }
+    }
+  ]
+}

@@ -1,1 +1,1097 @@
-{}
+{
+ "scenes": [
+  {
+   "id": "T01.1",
+   "thread": "T01",
+   "title": {
+    "de": "Das allerkleinste Quadrat",
+    "en": "The Tiniest Square"
+   },
+   "unlock": "done:H02",
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Nah, verspielt, manchmal sehr kleinlaut. Kylies älteste Erinnerung ist ein Geräusch, das sie noch im Ei hörte. Sie kann es mit dem Schwanz nachmachen.",
+     "en": "Close, playful, sometimes very timid. Kylie's oldest memory is a sound she heard while she was still inside the egg. She can imitate it with her tail."
+    },
+    {
+     "t": "dir",
+     "de": "Jeden Abend faltet Kylie ihre Decke einmal mehr. Beim vierten Mal ist sie gerade noch groß genug für eine einzige Vorderpfote. Der Rest der Katze liegt sorgfältig daneben.",
+     "en": "Every evening Kylie folds her blanket one more time. By the fourth fold it is just about big enough for a single front paw. The rest of the cat lies neatly beside it."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Wenn ich mich hier so mache, passt da noch jemand hin. Und da. Und hier vorne eventuell noch eine kleine Kartoffel.",
+     "en": "If I lie like this, there's still room for someone there. And there. And maybe a little potato up front here."
+    },
+    {
+     "t": "action",
+     "id": "t01_futter",
+     "de": "Das Futter der Decke ansehen",
+     "en": "Look at the blanket's lining",
+     "done": {
+      "de": "Im Futter der Decke findet ihr eine gestickte Nachricht.",
+      "en": "In the blanket's lining you find an embroidered message."
+     }
+    },
+    {
+     "t": "note",
+     "de": "Mach dich bitte klein, mein Schatz. Gleich sind wir da.",
+     "en": "Make yourself small, please, my darling. We're almost there."
+    },
+    {
+     "t": "dir",
+     "de": "Darunter eine Zeichnung von sieben Nestern auf einem Wagen.",
+     "en": "Below it, a drawing of seven nests on a cart."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Ich hab das schon gehört, als es noch überall rund war.",
+     "en": "I heard that back when everything was still round."
+    }
+   ]
+  },
+  {
+   "id": "T01.2",
+   "thread": "T01",
+   "title": {
+    "de": "Der Wagen",
+    "en": "The Cart"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Zimt leiht euch das Nähbuch der Nesthelferinnen. Die sieben Muster zeigen, wie man Eier bei einer Fahrt weich polstert. Das letzte Stück von Kylies Naht verschwindet in einem Saum.",
+     "en": "Zimt lends you the nest helpers' sewing book. The seven patterns show how to pad eggs softly for a journey. The last stretch of Kylie's seam disappears into a hem."
+    },
+    {
+     "t": "puzzle",
+     "id": "T01"
+    },
+    {
+     "t": "action",
+     "id": "t01_saum",
+     "de": "Den Saum auftrennen",
+     "en": "Unpick the hem",
+     "done": {
+      "de": "Beim Auftrennen des Saums wird die Fortsetzung sichtbar.",
+      "en": "As you unpick the hem, the rest of the message appears."
+     }
+    },
+    {
+     "t": "note",
+     "de": "Und wenn du da bist, streck dich aus, bis du mit den Zehen an beide Enden kommst. Dann weißt du, wie groß dein Zuhause schon ist.",
+     "en": "And once you're there, stretch out until your toes reach both ends. Then you'll know how big your home already is."
+    },
+    {
+     "t": "dir",
+     "de": "Die Stimme gehörte der Nesthelferin, die das Ei im Wagen hielt. Ihre kleine Reiseanweisung war für die holprige Brücke gedacht. Kylie hatte sie die ganze Zeit für eine Hausregel gehalten.",
+     "en": "The voice belonged to the nest helper who held the egg in the cart. Her little travel instruction was meant for the bumpy bridge. All this time, Kylie had taken it for a house rule."
+    }
+   ]
+  },
+  {
+   "id": "T01.3",
+   "thread": "T01",
+   "title": {
+    "de": "Der Versuch",
+    "en": "The Attempt"
+   },
+   "steps": [
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Darf ich das erst mal mit einem Bein probieren?",
+     "en": "Can I try it with just one leg first?"
+    },
+    {
+     "t": "choice",
+     "key": "t01_wahl",
+     "prompt": {
+      "de": "Wie probiert ihr es?",
+      "en": "How do you try it?"
+     },
+     "opts": [
+      {
+       "v": "decke",
+       "de": "Ich halte die Decke fest",
+       "en": "I'll hold the blanket down",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Das letzte Bild ist eine Katze, die ausnahmslos alle vier Ecken berührt.",
+         "en": "The last picture is a cat touching every single one of the four corners, without exception."
+        }
+       ]
+      },
+      {
+       "v": "burg",
+       "de": "Wir bauen eine Deckenburg",
+       "en": "Let's build a blanket fort",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Von draußen sieht man vier kleine Beulen in den Wänden und einen sehr stolzen Schwanz.",
+         "en": "From outside you can see four little bumps in the walls and a very proud tail."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "dir",
+     "de": "Kylie, schon halb im Schlaf.",
+     "en": "Kylie, already half asleep."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Morgen messe ich das Sofa.",
+     "en": "Tomorrow I'll measure the sofa."
+    },
+    {
+     "t": "reward",
+     "id": "T01",
+     "kind": "stamp",
+     "de": "Vier Ecken",
+     "en": "Four Corners"
+    },
+    {
+     "t": "dir",
+     "de": "Beim nächsten Start liegt Kylie gelegentlich quer.",
+     "en": "From the next start on, Kylie sometimes lies sideways across her spot."
+    }
+   ]
+  },
+  {
+   "id": "T02.1",
+   "thread": "T02",
+   "title": {
+    "de": "Rückwärts durch den Walzer",
+    "en": "Backwards Through the Waltz"
+   },
+   "unlock": "done:H02",
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Eine Postkarte mit Lunas Porträt steckt im Fach der Poststation. Auf der Rückseite hat sie ihr Fensterbrett gezeichnet und ein Klavier daneben.",
+     "en": "A postcard with Luna's portrait is waiting in the post station's pigeonhole. On the back she has drawn her windowsill with a piano next to it.",
+     "when": "!adopted:cat_luna"
+    },
+    {
+     "t": "dir",
+     "de": "Luna trug schon als kleines Kätzchen das silberne Mondamulett. Ihre Großmutter war Pianistin und hat es aus dem Griff eines abgenutzten Notenschranks gefertigt.",
+     "en": "Luna has worn the silver moon amulet since she was a little kitten. Her grandmother was a pianist and made it from the handle of a worn-out sheet-music cabinet."
+    },
+    {
+     "t": "dir",
+     "de": "Luna spielt auf dem Fensterbrett mit den Pfoten einen Walzer. Kurz vor dem letzten Takt hält sie inne.",
+     "en": "On the windowsill, Luna plays a waltz with her paws. Just before the last bar she stops."
+    },
+    {
+     "t": "dir",
+     "de": "Über ihrem Klavier hängt ein Zeitungsfoto.",
+     "en": "A newspaper photo hangs above her piano."
+    },
+    {
+     "t": "note",
+     "de": "Jüngste Solistin der Stadt.",
+     "en": "Youngest soloist in town."
+    },
+    {
+     "t": "dir",
+     "de": "Die Klappe über den Tasten ist zugeschlossen.",
+     "en": "The lid over the keys is locked."
+    },
+    {
+     "t": "say",
+     "who": "luna",
+     "de": "Ich habe damals die letzte Note verfehlt. Im Publikum hat jemand so laut geschnauft, dass gleich der ganze Saal mitgemacht hat.",
+     "en": "Back then I missed the last note. Someone in the audience snorted so loudly that the whole hall joined in."
+    },
+    {
+     "t": "dir",
+     "de": "Sie gibt dir die Aufnahme.",
+     "en": "She gives you the recording."
+    },
+    {
+     "t": "action",
+     "id": "t02_aufnahme",
+     "de": "Die Aufnahme abspielen",
+     "en": "Play the recording",
+     "done": {
+      "de": "Nach dem schiefen Ton ist ein zweites Geräusch zu hören. Es kommt aus nächster Nähe.",
+      "en": "After the sour note there's a second sound. It comes from very close by."
+     }
+    }
+   ]
+  },
+  {
+   "id": "T02.2",
+   "thread": "T02",
+   "title": {
+    "de": "Aufnahme Nummer zwei",
+    "en": "Recording Number Two"
+   },
+   "steps": [
+    {
+     "t": "puzzle",
+     "id": "T02"
+    },
+    {
+     "t": "dir",
+     "de": "Die zweite Aufnahme ist vom Mikrofon unter der Bank. Dort hatte die Großmutter während des Auftritts heimlich im Takt die Füße bewegt.",
+     "en": "The second recording comes from the microphone under the bench. During the performance, Grandmother had secretly been tapping her feet to the beat there."
+    },
+    {
+     "t": "dir",
+     "de": "Beim letzten Ton riss die Naht ihres Konzertschuhs. Ein Absatz sprang ins Publikum. Die Leute hatten tatsächlich gelacht.",
+     "en": "On the last note, the seam of her concert shoe tore. A heel flew into the audience. People really had laughed."
+    },
+    {
+     "t": "say",
+     "who": "luna",
+     "de": "Sie hat mir den Schuh hinterher geschenkt. Ich dachte, das sei eine sehr anspruchsvolle Metapher.",
+     "en": "She gave me the shoe afterwards. I thought it was a very sophisticated metaphor."
+    }
+   ]
+  },
+  {
+   "id": "T02.3",
+   "thread": "T02",
+   "title": {
+    "de": "Die Zugabe",
+    "en": "The Encore"
+   },
+   "steps": [
+    {
+     "t": "choice",
+     "key": "t02_wahl",
+     "prompt": {
+      "de": "Du kannst den Schuh als Taktgeber oder als Blumentopf herrichten.",
+      "en": "You can turn the shoe into a metronome or a flowerpot."
+     },
+     "opts": [
+      {
+       "v": "taktgeber",
+       "de": "Taktgeber",
+       "en": "Metronome"
+      },
+      {
+       "v": "blumentopf",
+       "de": "Blumentopf",
+       "en": "Flowerpot"
+      }
+     ]
+    },
+    {
+     "t": "dir",
+     "de": "Als Luna wieder spielt, trifft sie die letzte Note. Sie hält den Ton lange.",
+     "en": "When Luna plays again, she hits the last note. She holds it for a long time."
+    },
+    {
+     "t": "dir",
+     "de": "Dann spielt sie den falschen noch einmal, absichtlich.",
+     "en": "Then she plays the wrong one again, on purpose."
+    },
+    {
+     "t": "say",
+     "who": "luna",
+     "de": "Der zweite gefällt mir besser. Da weiß man, dass jemand zu Hause ist.",
+     "en": "I like the second one better. That way you know someone's home."
+    },
+    {
+     "t": "reward",
+     "id": "T02",
+     "kind": "stamp",
+     "de": "Schiefer Mond",
+     "en": "Crooked Moon"
+    },
+    {
+     "t": "dir",
+     "de": "Beim nächsten ruhigen Abend spielt Luna die gewählte Fassung. Der Schuh klopft dazu.",
+     "en": "On the next quiet evening, Luna plays the version you chose. The shoe taps along.",
+     "when": "t02_wahl=taktgeber"
+    },
+    {
+     "t": "dir",
+     "de": "Beim nächsten ruhigen Abend spielt Luna die gewählte Fassung. Ein winziges Gänseblümchen wippt dazu.",
+     "en": "On the next quiet evening, Luna plays the version you chose. A tiny daisy bobs along.",
+     "when": "t02_wahl=blumentopf"
+    }
+   ]
+  },
+  {
+   "id": "T03.1",
+   "thread": "T03",
+   "title": {
+    "de": "Die letzte Lieferung",
+    "en": "The Last Delivery"
+   },
+   "unlock": "done:H02",
+   "steps": [
+    {
+     "t": "dir",
+     "de": "An der Poststation klingelt eine Fahrradglocke. Ein Shiba fragt nach dir.",
+     "en": "A bicycle bell rings at the post station. A Shiba is asking for you.",
+     "when": "!adopted:dog_shiba"
+    },
+    {
+     "t": "dir",
+     "de": "Hachi kennt alle Wege nach Hause. Als Welpe folgte er seiner Großmutter, der ersten Fahrradbotin der Stadt. Sie band ihm ein rotes Tuch um, damit er im hohen Gras zu sehen war.",
+     "en": "Hachi knows every way home. As a puppy he followed his grandmother, the first bicycle courier in town. She tied a red scarf around him so he could be seen in the tall grass."
+    },
+    {
+     "t": "dir",
+     "de": "Hachi erscheint mit einer Tüte warmer Brötchen und einem Zustellbuch. Darin ist dieselbe Zeile seit Monaten unbestätigt.",
+     "en": "Hachi shows up with a bag of warm bread rolls and a delivery book. In it, the same line has been unconfirmed for months."
+    },
+    {
+     "t": "note",
+     "de": "Brückenweg 4 · für die Schicht am Morgen · keine Klingel",
+     "en": "4 Bridge Way · for the morning shift · no doorbell"
+    },
+    {
+     "t": "say",
+     "who": "hachi",
+     "de": "Ich bin gestern dreimal über den Fluss. Heute auch. Ich kenn inzwischen jede Ente beim Vornamen. Es gibt keinen Brückenweg mehr.",
+     "en": "I crossed the river three times yesterday. Today too. By now I know every duck by its first name. There is no Bridge Way anymore."
+    },
+    {
+     "t": "action",
+     "id": "t03_plan",
+     "de": "Den alten Stadtplan aufschlagen",
+     "en": "Open the old town map",
+     "done": {
+      "de": "Im alten Stadtplan ist die Brücke gestrichelt. Seine Großmutter hat an jedem Ende ein kleines Rad gezeichnet.",
+      "en": "On the old town map the bridge is a dashed line. His grandmother drew a little wheel at each end."
+     }
+    }
+   ]
+  },
+  {
+   "id": "T03.2",
+   "thread": "T03",
+   "title": {
+    "de": "Immer dem Geruch nach",
+    "en": "Follow Your Nose"
+   },
+   "steps": [
+    {
+     "t": "puzzle",
+     "id": "T03"
+    },
+    {
+     "t": "dir",
+     "de": "An der Landestelle C1 hängt ein Rettungsring mit der Aufschrift „Brückenweg 4“.",
+     "en": "At landing point C1 hangs a life ring with the words “4 Bridge Way”."
+    },
+    {
+     "t": "dir",
+     "de": "Die alte Brücke war eine Fährplattform mit vier nummerierten Sitzbänken. Auf der vierten schläft noch immer die Frühschicht der Entenfamilie.",
+     "en": "The old bridge was a ferry platform with four numbered benches. On the fourth one, the duck family's early shift is still asleep."
+    },
+    {
+     "t": "say",
+     "who": "hachi",
+     "de": "Wuff. Ich habe sie gestern nach ihrer Adresse gefragt. Sie haben mir ihre Vornamen gesagt.",
+     "en": "Woof. Yesterday I asked them for their address. They told me their first names."
+    }
+   ]
+  },
+  {
+   "id": "T03.3",
+   "thread": "T03",
+   "title": {
+    "de": "Zugestellt",
+    "en": "Delivered"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Die älteste Ente stempelt das Buch mit einem nassen Fuß ab.",
+     "en": "The oldest duck stamps the book with a wet foot."
+    },
+    {
+     "t": "choice",
+     "key": "t03_wahl",
+     "prompt": {
+      "de": "Du wählst eine neue Adresse malen oder einen regelmäßigen Treffpunkt verabreden.",
+      "en": "You choose: paint a new address, or arrange a regular meeting spot."
+     },
+     "opts": [
+      {
+       "v": "adresse",
+       "de": "Eine neue Adresse malen",
+       "en": "Paint a new address"
+      },
+      {
+       "v": "treffpunkt",
+       "de": "Einen regelmäßigen Treffpunkt verabreden",
+       "en": "Arrange a regular meeting spot"
+      }
+     ]
+    },
+    {
+     "t": "dir",
+     "de": "Hachi gibt den ersten Bissen der kleinsten Ente und trägt die leere Tüte sorgfältig nach Hause.",
+     "en": "Hachi gives the first bite to the smallest duck and carefully carries the empty bag home."
+    },
+    {
+     "t": "say",
+     "who": "hachi",
+     "de": "Die riecht jetzt wie Omas Fahrradkorb.",
+     "en": "Now it smells like Grandma's bike basket."
+    },
+    {
+     "t": "reward",
+     "id": "T03",
+     "kind": "stamp",
+     "de": "Entenstempel",
+     "en": "Duck Stamp"
+    },
+    {
+     "t": "dir",
+     "de": "Der Plan bekommt eine schwimmende Hausnummer.",
+     "en": "The map gets a floating house number.",
+     "when": "t03_wahl=adresse"
+    },
+    {
+     "t": "dir",
+     "de": "Der Plan bekommt ein winziges Bank-Symbol am Ufer.",
+     "en": "The map gets a tiny bench symbol on the riverbank.",
+     "when": "t03_wahl=treffpunkt"
+    },
+    {
+     "t": "dir",
+     "de": "Hachi begrüßt künftig eine Ente mit „Guten Morgen, Frau Doktor Quak!“.",
+     "en": "From now on, Hachi greets one duck with “Good morning, Dr. Quack!”."
+    }
+   ]
+  },
+  {
+   "id": "T04.1",
+   "thread": "T04",
+   "title": {
+    "de": "Der kürzeste Wettlauf",
+    "en": "The Shortest Race"
+   },
+   "unlock": "done:H02",
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Auf der Wiese hinter der Poststation steckt ein Welpe mit blauem Halsband Hütchen in den Boden.",
+     "en": "On the meadow behind the post station, a puppy with a blue collar is pushing cones into the ground.",
+     "when": "!adopted:dog_balu"
+    },
+    {
+     "t": "dir",
+     "de": "Balu ist ein Golden-Retriever-Welpe. Sein blaues Halsband hat unter der Schnalle eine schmale Messingplatte, auf der nur „… für den letzten Platz“ zu lesen ist.",
+     "en": "Balu is a golden retriever puppy. His blue collar has a narrow brass plate under the buckle, on which all you can read is “… for last place”."
+    },
+    {
+     "t": "dir",
+     "de": "Balu möchte einen kleinen Parcours aufbauen. Sobald die Zielflagge steht, versteckt er sich dahinter. Sein Hinterteil steht auf der anderen Seite heraus und wedelt widersprüchliche Nachrichten.",
+     "en": "Balu wants to set up a little obstacle course. As soon as the finish flag is up, he hides behind it. His back end sticks out the other side, wagging mixed messages."
+    },
+    {
+     "t": "say",
+     "who": "balu",
+     "de": "Ich bin schon mal ein Rennen gelaufen. Die anderen waren fertig, als ich noch mal zurück musste. Bei der Ehrung haben alle geklatscht. Das ist sehr schlimm, wenn man als Letzter kommt.",
+     "en": "I ran a race once. The others were already done when I had to go back again. At the awards, everyone clapped. That's really bad when you come in last."
+    },
+    {
+     "t": "dir",
+     "de": "Er hatte im Regen einen kurzen Pfiff gehört. An das Zurücklaufen erinnert er sich. Den Pokal hat er bei seiner alten Trainerin gelassen.",
+     "en": "He had heard a short whistle in the rain. He remembers running back. He left the trophy with his old coach."
+    }
+   ]
+  },
+  {
+   "id": "T04.2",
+   "thread": "T04",
+   "title": {
+    "de": "Vier Spuren im Matsch",
+    "en": "Four Tracks in the Mud"
+   },
+   "steps": [
+    {
+     "t": "puzzle",
+     "id": "T04"
+    },
+    {
+     "t": "action",
+     "id": "t04_aufnahme",
+     "de": "Die Aufnahme vom Startplatz ansehen",
+     "en": "Watch the footage from the start",
+     "done": {
+      "de": "Die Trainerin zeigt die Aufnahme vom Startplatz.",
+      "en": "The coach shows the footage from the starting line."
+     }
+    },
+    {
+     "t": "dir",
+     "de": "Ein winziges Küken hatte sich die Flügelspitze im Absperrband verklemmt. Balu hatte sie freigekaut. Nach der Rettung lief er den Rest der Strecke mit dem Küken unter seinem Schlappohr.",
+     "en": "A tiny chick had caught its wingtip in the barrier tape. Balu had chewed it free. After the rescue he ran the rest of the course with the chick under his floppy ear."
+    },
+    {
+     "t": "dir",
+     "de": "Die Trainerin klappt die Schnalle hoch. Auf der ganzen Platte steht „Danke für den letzten Platz“. Die Unterschrift ist ein winziger Abdruck mit drei Zehen.",
+     "en": "The coach flips the buckle up. The whole plate reads “Thank you for last place”. The signature is a tiny three-toed print."
+    }
+   ]
+  },
+  {
+   "id": "T04.3",
+   "thread": "T04",
+   "title": {
+    "de": "Zwei Ziellinien",
+    "en": "Two Finish Lines"
+   },
+   "steps": [
+    {
+     "t": "choice",
+     "key": "t04_wahl",
+     "prompt": {
+      "de": "Du darfst mit Balu einen Helferparcours bauen oder die Flagge in einen Picknickplatz verwandeln.",
+      "en": "You may build a helpers' course with Balu or turn the flag into a picnic spot."
+     },
+     "opts": [
+      {
+       "v": "parcours",
+       "de": "Einen Helferparcours bauen",
+       "en": "Build a helpers' course",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Ihr stellt die Hütchen so auf, dass man unterwegs jemandem aufhelfen muss. Die Zielflagge steht am Ende.",
+         "en": "You set out the cones so that along the way you have to help someone up. The finish flag stands at the end."
+        }
+       ]
+      },
+      {
+       "v": "picknick",
+       "de": "Die Flagge in einen Picknickplatz verwandeln",
+       "en": "Turn the flag into a picnic spot",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Unter der Zielflagge breitet ihr eine Decke aus. Balu legt für jeden ein Stück Brot hin.",
+         "en": "You spread a blanket under the finish flag. Balu sets out a piece of bread for everyone."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "dir",
+     "de": "Das inzwischen große Huhn ist Ehrengast. Es setzt sich dicht neben Balu und hebt einen Flügel.",
+     "en": "The chick, now a grown hen, is the guest of honour. She sits down close beside Balu and lifts one wing."
+    },
+    {
+     "t": "say",
+     "who": "balu",
+     "de": "Wau. Jetzt bin ich mal dran.",
+     "en": "Woof. Now it's my turn."
+    },
+    {
+     "t": "dir",
+     "de": "Er zwängt den Kopf darunter. Nur die Nase passt.",
+     "en": "He squeezes his head underneath. Only his nose fits."
+    },
+    {
+     "t": "reward",
+     "id": "T04",
+     "kind": "stamp",
+     "de": "Drei Zehen",
+     "en": "Three Toes"
+    },
+    {
+     "t": "dir",
+     "de": "Balu wartet bei gemeinsamen Spielen auf langsamere Tiere. Unter der Zielflagge wachsen gelegentlich zwei gelbe Federn aus dem Gras.",
+     "en": "In games together, Balu waits for slower animals. Now and then, two yellow feathers grow out of the grass under the finish flag."
+    }
+   ]
+  },
+  {
+   "id": "T05.1",
+   "thread": "T05",
+   "title": {
+    "de": "Rauch ohne Feuer",
+    "en": "Smoke Without Fire"
+   },
+   "unlock": "done:H02",
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Das Telefon der Poststation klingelt. Herr Zimt hält dir den Hörer hin: Ein kleiner Drache bittet dich in die Backstube.",
+     "en": "The post station's phone rings. Herr Zimt holds out the receiver: a little dragon is asking you to come to the bakery.",
+     "when": "!adopted:fantasy_drago"
+    },
+    {
+     "t": "dir",
+     "de": "Drago kommt aus einer Familie von Glasbläsern. Sein erster eigener Glasknopf ist milchig und voller kleiner Blasen. Er trägt ihn in einer Schachtel mit der Aufschrift „Zweiter Versuch folgt“.",
+     "en": "Drago comes from a family of glassblowers. His very first glass button is milky and full of tiny bubbles. He carries it in a box labelled “Second attempt to follow”."
+    },
+    {
+     "t": "dir",
+     "de": "Zimts Backofen pfeift. Drago schiebt aus sicherer Entfernung einen kleinen Becher Wasser dagegen.",
+     "en": "Zimt's oven is whistling. From a safe distance, Drago pushes a small cup of water towards it."
+    },
+    {
+     "t": "say",
+     "who": "drago",
+     "de": "Das war bei uns auch so. Erst pfeift er, dann zerbricht etwas. Beim letzten Mal war ich das. Also das mit dem Zerbrechen. Ich selbst bin noch ganz.",
+     "en": "It was like that at home too. First it whistles, then something breaks. Last time that was me. I mean, the breaking part. I'm still in one piece myself."
+    },
+    {
+     "t": "dir",
+     "de": "In seiner Erinnerung zerbrach eine riesige Fensterscheibe, als er vor Aufregung niesen musste. Seitdem pustet er allenfalls Rauchringe.",
+     "en": "In his memory, a huge windowpane shattered when he sneezed from excitement. Since then he blows smoke rings at most."
+    }
+   ]
+  },
+  {
+   "id": "T05.2",
+   "thread": "T05",
+   "title": {
+    "de": "Die Werkstatt im Glas",
+    "en": "The Workshop in the Glass"
+   },
+   "steps": [
+    {
+     "t": "puzzle",
+     "id": "T05"
+    },
+    {
+     "t": "action",
+     "id": "t05_licht",
+     "de": "Den Knopf ins Licht halten",
+     "en": "Hold the button up to the light",
+     "done": {
+      "de": "Im richtigen Winkel zeichnet der Knopf die alte Werkstatt auf die Wand.",
+      "en": "At the right angle, the button projects the old workshop onto the wall."
+     }
+    },
+    {
+     "t": "dir",
+     "de": "Die Blasen zeigen einen sternförmigen Riss im Fenster. Drago hatte den Knopf vor seinem Niesen gemacht. Seine Schwester hat damals die kaputte Scheibe als Vorlage für ein Mosaik benutzt.",
+     "en": "The bubbles show a star-shaped crack in the window. Drago had made the button before his sneeze, not after. Back then, his sister used the broken pane as the pattern for a mosaic."
+    },
+    {
+     "t": "say",
+     "who": "drago",
+     "de": "Darf ich trotzdem vorsichtig bleiben?",
+     "en": "Am I still allowed to be careful?"
+    }
+   ]
+  },
+  {
+   "id": "T05.3",
+   "thread": "T05",
+   "title": {
+    "de": "Ein winziger Auftrag",
+    "en": "A Tiny Commission"
+   },
+   "steps": [
+    {
+     "t": "choice",
+     "key": "t05_wahl",
+     "prompt": {
+      "de": "Du entscheidest dich für einen zweiten Knopf oder eine Fassung für den ersten.",
+      "en": "You decide on a second button or a setting for the first."
+     },
+     "opts": [
+      {
+       "v": "knopf",
+       "de": "Einen zweiten Knopf",
+       "en": "A second button"
+      },
+      {
+       "v": "fassung",
+       "de": "Eine Fassung für den ersten",
+       "en": "A setting for the first"
+      }
+     ]
+    },
+    {
+     "t": "dir",
+     "de": "Eine erfahrene Glasbläserin übernimmt die Werkstattarbeit. Drago zeichnet das Muster mit einem Rauchkringel vor. Er muss nichts anzünden.",
+     "en": "An experienced glassblower takes over the workshop work. Drago sketches the pattern with a curl of smoke. He doesn't have to light anything."
+    },
+    {
+     "t": "say",
+     "who": "drago",
+     "de": "Rawr. Das war die kleine Version. Die große kommt, wenn sie Lust hat.",
+     "en": "Rawr. That was the small version. The big one comes when it feels like it."
+    },
+    {
+     "t": "reward",
+     "id": "T05",
+     "kind": "stamp",
+     "de": "Blasenstern",
+     "en": "Bubble Star"
+    },
+    {
+     "t": "dir",
+     "de": "Hält man den Knopf vor Licht, entsteht das Mosaik.",
+     "en": "Hold the button up to the light and the mosaic appears."
+    },
+    {
+     "t": "dir",
+     "de": "Später ziert das Muster ein Geschwisterpaar von Knöpfen.",
+     "en": "Later the pattern decorates a pair of sibling buttons.",
+     "when": "t05_wahl=knopf"
+    },
+    {
+     "t": "dir",
+     "de": "Später ziert das Muster den Deckel seiner Schachtel.",
+     "en": "Later the pattern decorates the lid of his box.",
+     "when": "t05_wahl=fassung"
+    }
+   ]
+  }
+ ],
+ "puzzles": [
+  {
+   "id": "T01",
+   "easy": {
+    "q": {
+     "de": "Was war auf der Decke zu sehen?",
+     "en": "What could be seen on the blanket?"
+    },
+    "opts": [
+     {
+      "de": "Sieben Nester",
+      "en": "Seven nests"
+     },
+     {
+      "de": "Sieben Fische",
+      "en": "Seven fish"
+     },
+     {
+      "de": "Sieben Türen",
+      "en": "Seven doors"
+     }
+    ],
+    "answer": 0
+   },
+   "hard": {
+    "q": {
+     "de": "Drei farbig und zusätzlich mit Symbolen markierte Fäden heißen Blatt, Herz und Mond. Von vier aufgenähten Aussagen ist genau eine falsch. „Blatt liegt links von Herz.“ „Mond liegt ganz rechts.“ „Herz liegt ganz links.“ „Blatt liegt direkt neben Mond.“ Wie liegen die drei Fäden von links nach rechts? Die Anordnung bestimmt, welche Schlaufen du herausziehst.",
+     "en": "Three threads, marked with colours and also with symbols, are called Leaf, Heart and Moon. Of four statements sewn onto the cloth, exactly one is false. “Leaf lies to the left of Heart.” “Moon lies at the far right.” “Heart lies at the far left.” “Leaf lies directly next to Moon.” How are the three threads arranged from left to right? The arrangement decides which loops you pull out."
+    },
+    "kind": "order",
+    "data": {
+     "items": [
+      {
+       "de": "Blatt",
+       "en": "Leaf"
+      },
+      {
+       "de": "Herz",
+       "en": "Heart"
+      },
+      {
+       "de": "Mond",
+       "en": "Moon"
+      }
+     ],
+     "answers": [
+      [
+       1,
+       0,
+       2
+      ]
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Prüfe zuerst, ob Blatt links von Herz liegen kann.",
+     "en": "First check whether Leaf can lie to the left of Heart."
+    },
+    {
+     "de": "Wenn Herz ganz links liegt, ist schon eine Aussage falsch. Dann müssen alle anderen stimmen.",
+     "en": "If Heart lies at the far left, one statement is already false. Then all the others must be true."
+    }
+   ],
+   "solution": {
+    "de": "Herz, Blatt, Mond.\nNur die erste Aussage ist falsch.\nLiegt Herz nicht links, müssten Blatt vor Herz und Mond rechts gleichzeitig gelten.\nDann lägen Blatt und Mond nicht nebeneinander.",
+    "en": "Heart, Leaf, Moon.\nOnly the first statement is false.\nIf Heart weren't on the left, Leaf before Heart and Moon on the right would both have to be true.\nThen Leaf and Moon wouldn't be next to each other."
+   }
+  },
+  {
+   "id": "T02",
+   "easy": {
+    "q": {
+     "de": "Wann brach Luna beim Üben ab?",
+     "en": "When did Luna stop while practising?"
+    },
+    "opts": [
+     {
+      "de": "Vor dem letzten Takt",
+      "en": "Before the last bar"
+     },
+     {
+      "de": "Vor dem ersten Takt",
+      "en": "Before the first bar"
+     },
+     {
+      "de": "Mitten in der Verbeugung",
+      "en": "In the middle of her bow"
+     }
+    ],
+    "answer": 0
+   },
+   "hard": {
+    "q": {
+     "de": "Auf dem Band wiederholt das kleine Klavier jede Folge rückwärts und vertauscht dabei tief und hoch. Mitte bleibt Mitte. Die erste Stimme spielt „tief, tief, Mitte, hoch, Mitte“. Lege die fünf Tasten der Antwort. Alle Töne sind auch mit Worten und Symbolen bezeichnet. Keine Tonwiedergabe ist zum Lösen nötig.",
+     "en": "On the tape, the little piano repeats every sequence backwards, swapping low and high as it does. Middle stays middle. The first voice plays “low, low, middle, high, middle”. Lay out the five keys of the answer. Every note is also labelled with words and symbols. No sound playback is needed to solve it."
+    },
+    "kind": "seq",
+    "data": {
+     "symbols": [
+      {
+       "de": "tief",
+       "en": "low"
+      },
+      {
+       "de": "Mitte",
+       "en": "middle"
+      },
+      {
+       "de": "hoch",
+       "en": "high"
+      }
+     ],
+     "len": 5,
+     "answers": [
+      [
+       1,
+       0,
+       1,
+       2,
+       2
+      ]
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Lies die Folge vom Ende her.",
+     "en": "Read the sequence from the end."
+    },
+    {
+     "de": "Rückwärts heißt sie Mitte, hoch, Mitte, tief, tief.",
+     "en": "Backwards it goes middle, high, middle, low, low."
+    }
+   ],
+   "solution": {
+    "de": "Mitte, tief, Mitte, hoch, hoch.\nNur hoch und tief wechseln ihre Plätze, Mitte bleibt erhalten.",
+    "en": "Middle, low, middle, high, high.\nOnly high and low trade places; middle stays as it is."
+   }
+  },
+  {
+   "id": "T03",
+   "easy": {
+    "q": {
+     "de": "Welches Arbeitsgerät benutzte seine Großmutter?",
+     "en": "What did his grandmother use for her work?"
+    },
+    "opts": [
+     {
+      "de": "Fahrrad",
+      "en": "A bicycle"
+     },
+     {
+      "de": "Segelboot",
+      "en": "A sailboat"
+     },
+     {
+      "de": "Ballon",
+      "en": "A balloon"
+     }
+    ],
+    "answer": 0
+   },
+   "hard": {
+    "q": {
+     "de": "Ein Raster hat drei Spalten A bis C von links nach rechts und drei Zeilen 1 bis 3 von oben nach unten. Start ist A3, Ziel C1. B2 ist gesperrt. Du hast genau vier Schritte, nur waagerecht oder senkrecht. Nach dem zweiten Schritt musst du am Ofen A1 sein. Zeichne die Strecke.",
+     "en": "A grid has three columns A to C from left to right and three rows 1 to 3 from top to bottom. Start is A3, the goal is C1. B2 is blocked. You have exactly four steps, only horizontal or vertical. After the second step you must be at the oven in A1. Draw the route."
+    },
+    "kind": "grid",
+    "data": {
+     "cols": 3,
+     "rows": 3,
+     "start": "A3",
+     "goal": "C1",
+     "blocked": [
+      "B2"
+     ],
+     "steps": 4,
+     "checkpoints": {
+      "2": "A1"
+     }
+    }
+   },
+   "hints": [
+    {
+     "de": "Der Ofen bestimmt die ersten beiden Schritte.",
+     "en": "The oven decides the first two steps."
+    },
+    {
+     "de": "Von A1 aus musst du in zwei Schritten nach C1.",
+     "en": "From A1 you have to reach C1 in two steps."
+    }
+   ],
+   "solution": {
+    "de": "A3, A2, A1, B1, C1.\nZweimal nach oben, zweimal nach rechts.\nKein Umweg ist mit vier Schritten möglich.",
+    "en": "A3, A2, A1, B1, C1.\nTwice up, twice right.\nNo detour is possible in four steps."
+   }
+  },
+  {
+   "id": "T04",
+   "easy": {
+    "q": {
+     "de": "Warum drehte Balu um?",
+     "en": "Why did Balu turn back?"
+    },
+    "opts": [
+     {
+      "de": "Ein Pfiff",
+      "en": "A whistle"
+     },
+     {
+      "de": "Hunger",
+      "en": "Hunger"
+     },
+     {
+      "de": "Eine verlorene Fahne",
+      "en": "A lost flag"
+     }
+    ],
+    "answer": 0
+   },
+   "hard": {
+    "q": {
+     "de": "Vier Läufer heißen Ada, Bo, Cleo und Balu. Ada kam direkt vor Bo an. Cleo war weder Erste noch Letzte. Bo kam vor Cleo an. Balu kam nach Cleo. Wie lautete die Zielreihenfolge?",
+     "en": "Four runners are called Ada, Bo, Cleo and Balu. Ada finished directly before Bo. Cleo was neither first nor last. Bo finished before Cleo. Balu finished after Cleo. What was the finishing order?"
+    },
+    "kind": "order",
+    "data": {
+     "items": [
+      {
+       "de": "Ada",
+       "en": "Ada"
+      },
+      {
+       "de": "Bo",
+       "en": "Bo"
+      },
+      {
+       "de": "Cleo",
+       "en": "Cleo"
+      },
+      {
+       "de": "Balu",
+       "en": "Balu"
+      }
+     ],
+     "answers": [
+      [
+       0,
+       1,
+       2,
+       3
+      ]
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Behandle Ada und Bo wie einen gemeinsamen Baustein.",
+     "en": "Treat Ada and Bo as a single building block."
+    },
+    {
+     "de": "Nach diesem Baustein kommen noch zwei Läufer.",
+     "en": "Two more runners come after this block."
+    }
+   ],
+   "solution": {
+    "de": "Ada, Bo, Cleo, Balu.\nDer Zweierblock kommt vor Cleo und sie vor Balu.",
+    "en": "Ada, Bo, Cleo, Balu.\nThe pair comes before Cleo, and she comes before Balu."
+   }
+  },
+  {
+   "id": "T05",
+   "easy": {
+    "q": {
+     "de": "Was liegt in der Schachtel?",
+     "en": "What's in the box?"
+    },
+    "opts": [
+     {
+      "de": "Ein Glasknopf",
+      "en": "A glass button"
+     },
+     {
+      "de": "Ein Schneeball",
+      "en": "A snowball"
+     },
+     {
+      "de": "Ein Kuchen",
+      "en": "A cake"
+     }
+    ],
+    "answer": 0
+   },
+   "hard": {
+    "q": {
+     "de": "Auf einem Spielmodell sind vier Glasrädchen mit den Werten 1, 2, 4 und 7. Starte bei 0. Jedes Rädchen darf höchstens einmal benutzt werden. Die erste Drehung wird addiert, die zweite abgezogen, die dritte wieder addiert. Nach genau drei Drehungen soll 10 zu sehen sein. Das erste Rädchen muss größer als das dritte sein. Welche Folge funktioniert?",
+     "en": "A toy model has four little glass wheels with the values 1, 2, 4 and 7. Start at 0. Each wheel may be used at most once. The first turn is added, the second subtracted, the third added again. After exactly three turns, 10 should show. The first wheel must be larger than the third. Which sequence works?"
+    },
+    "kind": "numbers",
+    "data": {
+     "fields": [
+      {
+       "de": "Erste Drehung (+)",
+       "en": "First turn (+)"
+      },
+      {
+       "de": "Zweite Drehung (−)",
+       "en": "Second turn (−)"
+      },
+      {
+       "de": "Dritte Drehung (+)",
+       "en": "Third turn (+)"
+      }
+     ],
+     "answers": [
+      [
+       "7",
+       "1",
+       "4"
+      ]
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Ohne die Sieben reicht die Summe nicht.",
+     "en": "Without the seven, the total isn't enough."
+    },
+    {
+     "de": "Nimm die beiden größten Werte zum Addieren.",
+     "en": "Use the two largest values for adding."
+    }
+   ],
+   "solution": {
+    "de": "7, 1, 4.\nSieben minus eins plus vier ergibt zehn.\nNur sieben und vier ergeben zusammen mehr als zehn.\nDie größere Zahl steht vorn.",
+    "en": "7, 1, 4.\nSeven minus one plus four makes ten.\nOnly seven and four together add up to more than ten.\nThe larger number goes first."
+   }
+  }
+ ]
+}

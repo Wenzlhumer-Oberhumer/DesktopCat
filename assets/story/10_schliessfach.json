@@ -1,1 +1,269 @@
-{}
+{
+  "scenes": [
+    {
+      "id": "SF18.0",
+      "thread": "sf18",
+      "title": { "de": "Das Paket, das ganz leise bellte", "en": "The Parcel That Barked Very Quietly" },
+      "unlock": "done:H12",
+      "steps": [
+        { "t": "dir", "de": "Ein Abend nach dem Frühstück. Beim Abwasch macht die letzte Tasse ein Geräusch, das eine Tasse streng genommen nicht machen sollte.", "en": "One evening after the breakfast. During the washing-up, the last cup makes a sound that, strictly speaking, a cup should not make." },
+        { "t": "say", "who": "other", "name": { "de": "Tasse", "en": "Cup" }, "de": "Wuff.", "en": "Woof." },
+        { "t": "dir", "de": "Zimt setzt die Brille auf. Aus der Tasse fällt ein gefalteter Zettel. Die Tasse macht kein Geräusch mehr.", "en": "Zimt puts on his glasses. A folded note drops out of the cup. The cup makes no more sounds." },
+        { "t": "note", "de": "An das Fundbüro\nSchließfach 18 bitte vorerst geschlossen halten.\nDer Inhalt ist aufgeregt.\n\nNachtdienst", "en": "To the Lost and Found\nPlease keep Locker 18 closed for the time being.\nThe contents are excited.\n\nNight Shift" },
+        { "t": "say", "who": "milla", "de": "Ich bin der Nachtdienst. Ich habe das nicht geschrieben.", "en": "I am the night shift. I didn’t write that." },
+        { "t": "dir", "de": "Im Schließfach steckt ein dreistelliges Zahlenschloss, an dem jemand aus Versehen ein Preisschild befestigt hat.", "en": "Locker 18 has a three-digit combination lock, and someone has accidentally attached a price tag to it." },
+        { "t": "note", "de": "Unverkäuflich. Bitte nicht füttern. Auch wenn es so guckt.", "en": "Not for sale. Please do not feed. Even if it looks at you like that." },
+        {
+          "t": "choice",
+          "key": "sf18_start",
+          "prompt": { "de": "Was machst du mit Kylie?", "en": "What do you and Kylie do?" },
+          "opts": [
+            {
+              "v": "spur",
+              "de": "Die Spur aufnehmen",
+              "en": "Pick up the trail",
+              "reply": [
+                { "t": "dir", "de": "Ihr nehmt die Spur auf. Das Schließfach wartet schon.", "en": "You pick up the trail. The locker is already waiting." }
+              ]
+            },
+            {
+              "v": "schale",
+              "de": "Den Zettel erst einmal sicher in die Schale legen",
+              "en": "Put the note safely in the tray for now",
+              "reply": [
+                { "t": "dir", "de": "Du legst den Zettel sicher in die Schale. Schließfach 18 bleibt vorerst geschlossen.", "en": "You put the note safely in the tray. Locker 18 stays closed for now." }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SF18.1",
+      "thread": "sf18",
+      "title": { "de": "Der Dienstplan mit dem Marmeladenfleck", "en": "The Rota with the Jam Stain" },
+      "steps": [
+        { "t": "dir", "when": "sf18_start=schale", "de": "Bei einer Rückkehr liegt die kleine Messingtasse auf der Seite. Das Geräusch kommt diesmal ganz eindeutig aus dem Schließfach.", "en": "When you come back, the little brass cup is lying on its side. This time the sound is quite clearly coming from the locker." },
+        { "t": "action", "id": "sf18_spur", "when": "sf18_start=schale", "de": "Die Spur aufnehmen", "en": "Pick up the trail", "done": { "de": "Ihr nehmt die Spur auf.", "en": "You pick up the trail." } },
+        { "t": "dir", "de": "Auf dem Tresen liegt ein Dienstplan mit einem Marmeladenfleck.", "en": "On the counter lies a rota with a jam stain on it." },
+        { "t": "puzzle", "id": "M01" },
+        { "t": "dir", "de": "Bei der richtigen Zuordnung klappert die Dose.", "en": "Once everything is matched up correctly, the tin rattles." },
+        { "t": "action", "id": "sf18_dose", "de": "Die Dose öffnen", "en": "Open the tin" },
+        { "t": "dir", "de": "Darin steckt ein hölzerner Briefmarkenstempel in Form einer Hundepfote. Balu sieht ihn an und setzt sich sehr ordentlich darauf.", "en": "Inside is a wooden rubber stamp for postmarks, shaped like a dog’s paw. Balu looks at it and sits down on it, very neatly." },
+        { "t": "say", "who": "balu", "de": "Unter mir ist jedenfalls nichts.", "en": "Well, there’s nothing under me, anyway." }
+      ]
+    },
+    {
+      "id": "SF18.2",
+      "thread": "sf18",
+      "title": { "de": "Acht Päckchen und eine Waage", "en": "Eight Parcels and a Scale" },
+      "steps": [
+        { "t": "dir", "de": "Roki zeigt auf acht winzige Päckchen. Alle haben dieselbe Größe und dasselbe Papier. In sieben liegt je eine Baumwollkugel. In einem zusätzlich eine kleine Messingzunge. Dieses eine Päckchen ist schwerer. Die Waage hat zwei Schalen, aber keine Gewichte.", "en": "Roki points at eight tiny parcels. They are all the same size and wrapped in the same paper. Seven each hold a cotton ball. One also holds a small brass tongue. That one parcel is heavier. The scale has two pans, but no weights." },
+        { "t": "say", "who": "roki", "de": "Nach zweimal Wiegen klappen die Schalen zum Schlafen ein. So was baue ich heute nicht mehr.", "en": "After two weighings the pans fold up and go to sleep. I’m not building another one of those tonight." },
+        { "t": "puzzle", "id": "M02" },
+        { "t": "dir", "de": "Bei Erfolg steckt die kleine Messingzunge genau im Griff des Stempels.", "en": "If you succeed, the small brass tongue sits exactly in the handle of the stamp." },
+        { "t": "action", "id": "sf18_zunge", "de": "Die Messingzunge drücken", "en": "Press the brass tongue" },
+        { "t": "dir", "de": "Drückt man sie, ertönt dasselbe winzige „Wuff“.", "en": "When you press it, the same tiny “Woof” sounds." },
+        { "t": "say", "who": "kylie", "companion": true, "de": "Ich glaube, wir haben gerade einen Hund zusammengebaut. Er ist bisher ziemlich flach.", "en": "I think we just built a dog. So far he’s pretty flat." }
+      ]
+    },
+    {
+      "id": "SF18.3",
+      "thread": "sf18",
+      "title": { "de": "Das Licht in der falschen Schublade", "en": "The Light in the Wrong Drawer" },
+      "steps": [
+        { "t": "dir", "de": "Hinter der Theke leuchten neun kleine Fenster. Die Post nennt die Vorrichtung einen Abendhimmel. Jemand hat in der Mitte einen Fleck mit einem feuchten Tuch weggewischt. Dabei ist einiges durcheinandergeraten.", "en": "Behind the counter, nine little windows glow. The post office calls the contraption an Evening Sky. Someone wiped a smudge off the middle with a damp cloth. In the process, a few things got mixed up." },
+        { "t": "puzzle", "id": "M03" },
+        { "t": "action", "id": "sf18_glas", "de": "Hinter das Glas schauen", "en": "Look behind the glass" },
+        { "t": "dir", "de": "Beim letzten Licht wird hinter dem Glas ein eingeritzter Name sichtbar. Er steht auf dem Kopf.", "en": "As the last light goes out, a name scratched behind the glass becomes visible. It is upside down." },
+        { "t": "say", "who": "milla", "de": "Das ist die Handschrift meines Vaters.", "en": "That’s my father’s handwriting." }
+      ]
+    },
+    {
+      "id": "SF18.4",
+      "thread": "sf18",
+      "title": { "de": "Die Kombination", "en": "The Combination" },
+      "steps": [
+        { "t": "dir", "de": "An jeder Stelle des Schlosses hängt noch einmal das passende Symbol. Dose, Waage, Fenster.", "en": "Each position on the lock has its matching symbol hanging from it once more. Tin, scale, window." },
+        { "t": "note", "de": "Dose · Fenster 3\nWaage · 2 Wägungen\nFenster · 5 Tastendrücke", "en": "Tin · window 3\nScale · 2 weighings\nWindow · 5 presses" },
+        { "t": "puzzle", "id": "SF18LOCK" },
+        { "t": "dir", "de": "Das Schloss springt auf. Die Tür von Schließfach 18 schwingt langsam nach außen.", "en": "The lock springs open. The door of Locker 18 slowly swings outward." }
+      ]
+    },
+    {
+      "id": "SF18.5",
+      "thread": "sf18",
+      "title": { "de": "Zustellung an eine sehr junge Kollegin", "en": "Delivery to a Very Young Colleague" },
+      "steps": [
+        { "t": "dir", "de": "Hinter der Tür steht ein kleiner, abgewetzter Stoffhund auf Rädern. Sein rechtes Ohr ist mit einer Briefmarke geflickt. In seinem Bauch fehlt ein Teil.", "en": "Behind the door stands a small, threadbare cloth dog on wheels. His right ear is patched with a postage stamp. A piece is missing from his belly." },
+        { "t": "action", "id": "sf18_stempel", "de": "Den Stempel einsetzen", "en": "Fit the stamp in" },
+        { "t": "dir", "de": "Setzt du den Stempel ein, klappt das Maul auf und gibt einen winzigen Brief frei.", "en": "As you fit the stamp in, his mouth flips open and releases a tiny letter." },
+        { "t": "note", "de": "Liebe Milla,\n\nheute hast du mir gesagt, dass du gern Briefträgerin werden möchtest. Nur vor den Hunden hast du Angst. Deshalb üben wir morgen zuerst mit diesem hier. Er kann schon bellen. Ich muss ihm noch beibringen, dass er dir den Brief wieder gibt.\n\nWenn ich das vor deinem ersten Arbeitstag nicht mehr schaffe, dann mach du bitte einfach weiter. Du bist mit den kleinen Schrauben besser als ich.\n\nPapa", "en": "Dear Milla,\n\ntoday you told me that you’d like to be a postwoman. Only you’re scared of the dogs. So tomorrow we’ll practise with this one first. He can already bark. I still have to teach him to give the letter back to you.\n\nIf I don’t manage it before your first day at work, then please just carry on. You’re better with the little screws than I am.\n\nDad" },
+        { "t": "dir", "de": "Milla hebt den Stoffhund hoch. Sie kennt die Stelle, an der er ursprünglich ein zweites Ohr hatte.", "en": "Milla lifts the cloth dog up. She knows the spot where he originally had a second ear." },
+        { "t": "say", "who": "milla", "de": "Ich habe drei Wochen lang jeden Brief für meine Eltern erst in sein Maul gesteckt. Dann ist er verschwunden. Ich dachte, ich hätte ihn kaputt gemacht.", "en": "For three weeks I put every letter for my parents into his mouth first. Then he disappeared. I thought I’d broken him." },
+        { "t": "say", "who": "balu", "de": "Der Spielzeugmacher hat ihn bei uns zum Reparieren abgegeben. Da war ich noch gar nicht da. Wir haben die Schachtel erst beim Aufräumen für das Frühstück gefunden.", "en": "The toymaker left him with us to be repaired. That was before I was even here. We only found the box while tidying up for the breakfast." },
+        { "t": "say", "who": "roki", "de": "Der Hund war fertig. Das Schloss war das Problem.", "en": "The dog was finished. The lock was the problem." },
+        { "t": "dir", "de": "Pip, auf einer vorab hinterlegten Karte:", "en": "Pip, on a card left in advance:" },
+        { "t": "note", "de": "Ich habe die Feder gestiftet. Das scheint bisher keiner erwähnt zu haben.\n\nPip", "en": "I donated the feather. Nobody seems to have mentioned that so far.\n\nPip" },
+        { "t": "dir", "de": "Die Feder wird der wedelnde Schwanz. Die Schleife schmückt die Zugleine. Die Tasse ist die Resonanzschale für das Bellen. Die Dose trägt den Stempel. Alle vier Gäste haben am Geschenk mitgearbeitet.", "en": "The feather becomes the wagging tail. The bow decorates the pull cord. The cup is the sounding bowl for the bark. The tin holds the stamp. All four guests had a hand in the gift." },
+        {
+          "t": "choice",
+          "key": "sf18_ende",
+          "prompt": { "de": "Was soll der Hund lernen?", "en": "What should the dog learn?" },
+          "opts": [
+            {
+              "v": "abgeben",
+              "de": "Bring ihm bei, Briefe abzugeben",
+              "en": "Teach him to hand letters over",
+              "reply": [
+                { "t": "dir", "de": "Beim ersten Versuch gibt der Hund den Brief ab. Milla ist so überrascht, dass sie ihn ihm sofort wieder ins Maul steckt. In Zukunft bringt er die erste neue Postkarte bis an den Rand des Kissens.", "en": "On the very first try, the dog hands over the letter. Milla is so surprised that she immediately puts it straight back in his mouth. From now on, he carries the first new postcard to the edge of the cushion." }
+              ]
+            },
+            {
+              "v": "behalten",
+              "de": "Er darf erst mal einen behalten",
+              "en": "He can keep one for now",
+              "reply": [
+                { "t": "dir", "de": "Milla legt den alten Brief ihres Vaters in den Stoffbauch. Der Hund sitzt fortan neben der Post und bewacht ihn. Tippt man ihn an, schaut gelegentlich eine Ecke Papier aus dem Maul.", "en": "Milla tucks her father’s old letter into the cloth belly. From then on, the dog sits next to the post and guards it. Tap him, and every now and then a corner of paper peeks out of his mouth." }
+              ]
+            }
+          ]
+        },
+        { "t": "dir", "de": "Am nächsten Morgen steht eine sehr kleine Visitenkarte an der Tür.", "en": "The next morning, a very small business card is propped against the door." },
+        { "t": "note", "de": "Fensterbankpost\nMilla und Kollege\nBeißen nur in Papier", "en": "Windowsill Post\nMilla and Colleague\nWe only bite paper" },
+        { "t": "dir", "de": "Der kleine Spielzeughund bekommt einen Namen: „Porto“. Balu legt sich bei einem erlaubten Besuch manchmal so neben Porto, dass beide Ohrenpaare in dieselbe Richtung zeigen.", "en": "The little toy dog gets a name: “Porto”. On a permitted visit, Balu sometimes lies down next to Porto so that both pairs of ears point the same way." },
+        { "t": "reward", "id": "porto", "kind": "furniture", "de": "Porto, der Spielzeughund", "en": "Porto, the toy dog" }
+      ]
+    }
+  ],
+  "puzzles": [
+    {
+      "id": "M01",
+      "easy": {
+        "q": { "de": "Tasse, Schleife und Dose wurden abgegeben. Was war das vierte Stück? Ein Knopf, eine Feder oder ein Schlüssel?", "en": "A cup, a bow and a tin were handed in. What was the fourth item? A button, a feather or a key?" },
+        "opts": [
+          { "de": "Ein Knopf", "en": "A button" },
+          { "de": "Eine Feder", "en": "A feather" },
+          { "de": "Ein Schlüssel", "en": "A key" }
+        ],
+        "answer": 1
+      },
+      "hard": {
+        "q": {
+          "de": "An diesem Abend waren nur vier Gäste hinter dem Tresen. Lotti, Roki, Balu und Pip waren nacheinander an den vier nummerierten Abholfenstern. Jeder benutzte genau ein anderes Fenster. Jeder gab genau einen anderen Gegenstand ab. Auf dem Zettel stehen noch sechs lesbare Sätze.\n\n1. Lottis Fensternummer war um zwei kleiner als Balus.\n2. Roki kam direkt vor Balu.\n3. Pip stand nicht an Fenster 1.\n4. Eine Tasse wurde unmittelbar vor einer Schleife abgegeben.\n5. Die Dose wurde zwei Fenster nach der Tasse abgegeben.\n6. Pip hatte weder die Schleife noch die Dose.\n\nDas vierte Stück war eine Feder. Ordne Gäste und Gegenstände vollständig zu. Die erste Ziffer des Schlosses ist die Fensternummer der Dose.",
+          "en": "That evening there were only four guests behind the counter. Lotti, Roki, Balu and Pip went one after another to the four numbered pickup windows. Each used a different window. Each handed in a different item. Six sentences on the note are still legible.\n\n1. Lotti’s window number was two lower than Balu’s.\n2. Roki came directly before Balu.\n3. Pip was not at window 1.\n4. A cup was handed in immediately before a bow.\n5. The tin was handed in two windows after the cup.\n6. Pip had neither the bow nor the tin.\n\nThe fourth item was a feather. Assign every guest and every item. The first digit of the lock is the window number of the tin."
+        },
+        "kind": "numbers",
+        "data": {
+          "fields": [
+            { "de": "Fenster von Lotti", "en": "Lotti’s window" },
+            { "de": "Fenster von Roki", "en": "Roki’s window" },
+            { "de": "Fenster von Balu", "en": "Balu’s window" },
+            { "de": "Fenster von Pip", "en": "Pip’s window" },
+            { "de": "Fenster der Tasse", "en": "Window of the cup" },
+            { "de": "Fenster der Schleife", "en": "Window of the bow" },
+            { "de": "Fenster der Dose", "en": "Window of the tin" },
+            { "de": "Fenster der Feder", "en": "Window of the feather" }
+          ],
+          "answers": [["1", "2", "3", "4", "1", "2", "3", "4"]]
+        }
+      },
+      "hints": [
+        { "de": "Roki und Balu bleiben zusammen. Wo könnte Lotti zwei Fenster vor Balu stehen?", "en": "Roki and Balu stay together. Where could Lotti stand, two windows before Balu?" },
+        { "de": "Wenn Balu an Fenster 4 wäre, müsste Pip an Fenster 1 stehen. Prüfe danach, wer die Dose nicht abgegeben hat.", "en": "If Balu were at window 4, Pip would have to stand at window 1. After that, check who did not hand in the tin." }
+      ],
+      "solution": {
+        "de": "Für die Gäste ist nur die Reihenfolge Lotti, Roki, Balu, Pip möglich.\nDie drei aufeinanderfolgenden Gegenstände können nicht bei Fenster 2 beginnen, weil dann Pip die Dose hätte.\nFenster 1 Lotti mit Tasse, 2 Roki mit Schleife, 3 Balu mit Dose, 4 Pip mit Feder.\nDie erste Ziffer ist 3.",
+        "en": "For the guests, only the order Lotti, Roki, Balu, Pip is possible.\nThe three consecutive items cannot start at window 2, because then Pip would have the tin.\nWindow 1 Lotti with the cup, 2 Roki with the bow, 3 Balu with the tin, 4 Pip with the feather.\nThe first digit is 3."
+      }
+    },
+    {
+      "id": "M02",
+      "easy": {
+        "q": { "de": "Eine Wägung kann nur drei Ausgänge haben: links schwerer, rechts schwerer oder gleich. Wie viele Wägungen reichen bei acht Päckchen in jedem Fall, um das schwerere zu finden?", "en": "A weighing can only have three outcomes: left heavier, right heavier or level. With eight parcels, how many weighings are always enough to find the heavier one?" },
+        "opts": [
+          { "de": "Eine", "en": "One" },
+          { "de": "Zwei", "en": "Two" },
+          { "de": "Drei", "en": "Three" }
+        ],
+        "answer": 1
+      },
+      "hard": {
+        "q": {
+          "de": "Finde eine Strategie, die das schwerere Päckchen an jeder möglichen Position in höchstens zwei Wägungen findet. Gib vor dem ersten Wiegen an, wie viele Päckchen in jede Schale gelegt werden. Jede Wägung vergleicht gleich viele Päckchen auf beiden Seiten. Die restlichen bleiben auf dem Tisch.\n\nDie zweite Ziffer ist die kleinste Zahl an Wägungen, die für jeden Fall ausreicht. Ein Zufallstreffer in nur einem Versuch zählt als gelöster Durchgang, gefragt bleibt die garantierte Zahl.",
+          "en": "Find a strategy that finds the heavier parcel in at most two weighings, wherever it is. Before the first weighing, say how many parcels go into each pan. Every weighing compares the same number of parcels on both sides. The rest stay on the table.\n\nThe second digit is the smallest number of weighings that is enough in every case. A lucky hit in a single weighing counts as a solved round, but the question is still the guaranteed number."
+        },
+        "kind": "balance",
+        "data": { "n": 8, "weighings": 2, "answers": ["2"] }
+      },
+      "hints": [
+        { "de": "Eine Waage kennt drei Antworten. Links schwerer, rechts schwerer oder gleich schwer. Nach der ersten Antwort dürfen höchstens drei Päckchen verdächtig sein.", "en": "A scale knows three answers. Left heavier, right heavier or equally heavy. After the first answer, no more than three parcels may still be suspects." },
+        { "de": "Bilde zwei Dreiergruppen und eine Zweiergruppe. Wiege erst die großen Gruppen gegeneinander.", "en": "Make two groups of three and one group of two. Weigh the big groups against each other first." }
+      ],
+      "solution": {
+        "de": "Drei gegen drei.\nBei Ausschlag enthält die schwerere Dreiergruppe das Ziel. Vergleiche daraus zwei Einzelpäckchen. Bei Gleichstand ist das dritte schwerer.\nBei Gleichstand der ersten Wägung vergleiche die zwei Päckchen auf dem Tisch.\nEine einzige Wägung hat nur drei mögliche Ausgänge und unterscheidet keine acht Fälle.\nDie zweite Ziffer ist 2.",
+        "en": "Three against three.\nIf the scale tips, the heavier group of three holds the target. Compare two single parcels from it. If they balance, the third one is heavier.\nIf the first weighing balances, compare the two parcels on the table.\nA single weighing has only three possible outcomes and cannot tell eight cases apart.\nThe second digit is 2."
+      }
+    },
+    {
+      "id": "M03",
+      "easy": {
+        "q": { "de": "Wie nennt die Post die Vorrichtung mit den neun kleinen Fenstern? Sternenkasten, Abendhimmel oder Lichterschrank?", "en": "What does the post office call the contraption with the nine little windows? Star Box, Evening Sky or Light Cupboard?" },
+        "opts": [
+          { "de": "Sternenkasten", "en": "Star Box" },
+          { "de": "Abendhimmel", "en": "Evening Sky" },
+          { "de": "Lichterschrank", "en": "Light Cupboard" }
+        ],
+        "answer": 1
+      },
+      "hard": {
+        "q": {
+          "de": "1 · an | 2 · aus | 3 · an\n4 · an | 5 · aus | 6 · an\n7 · aus | 8 · aus | 9 · an\n\nBeleuchtete Fenster: 1, 3, 4, 6, 9.\n\nDrückst du ein Fenster, wechseln dieses Fenster und alle direkt angrenzenden Nachbarn links, rechts, oben und unten ihren Zustand. Diagonalen ändern sich nie. Am Rand wird nichts auf die gegenüberliegende Seite übertragen.\n\nSchalte alle Fenster mit möglichst wenigen Bewegungen aus. Die dritte Ziffer ist die kleinste Anzahl nötiger Tastendrücke.",
+          "en": "1 · on | 2 · off | 3 · on\n4 · on | 5 · off | 6 · on\n7 · off | 8 · off | 9 · on\n\nLit windows: 1, 3, 4, 6, 9.\n\nWhen you press a window, that window and all its direct neighbours to the left, right, above and below switch state. Diagonals never change. Nothing wraps around from one edge to the opposite side.\n\nSwitch off every window in as few moves as possible. The third digit is the smallest number of presses needed."
+        },
+        "kind": "lights",
+        "data": { "start": [1, 0, 1, 1, 0, 1, 0, 0, 1], "min": 5 }
+      },
+      "hints": [
+        { "de": "Jedes Fenster zweimal anzutippen hebt seine Wirkung auf. Die Reihenfolge ist egal. Probiere zunächst nur die obere Reihe. Danach kannst du ein brennendes Fenster von der Reihe darunter aus löschen.", "en": "Tapping a window twice cancels its effect. The order doesn’t matter. Try just the top row first. After that, you can put out a lit window from the row below it." },
+        { "de": "Tippe oben links und oben in der Mitte. Schau nach, welches Fenster oben noch brennt. Tippe genau darunter.", "en": "Tap top left and top middle. See which window in the top row is still lit. Tap the one directly below it." }
+      ],
+      "solution": {
+        "de": "Nach 1 und 2 sind die Fenster 1, 5, 6 und 9 an.\nNach 4 sind 4, 6, 7 und 9 an.\nNach 7 bleiben 6, 8 und 9.\nDie 9 löscht alle drei.\nDie optimale Menge ist 1, 2, 4, 7, 9. Es gibt genau eine Lösungsmenge unter den 512 möglichen Teilmengen.\nMehrfaches Tippen kann keine kürzere Lösung bilden.\nDie dritte Ziffer ist 5.",
+        "en": "After 1 and 2, windows 1, 5, 6 and 9 are on.\nAfter 4, windows 4, 6, 7 and 9 are on.\nAfter 7, windows 6, 8 and 9 remain.\nPressing 9 puts out all three.\nThe optimal set is 1, 2, 4, 7, 9. It is the only solving set among the 512 possible subsets.\nPressing a window more than once can never make a shorter solution.\nThe third digit is 5."
+      }
+    },
+    {
+      "id": "SF18LOCK",
+      "easy": {
+        "q": { "de": "Dose, Waage, Fenster: Welche Zahl öffnet Schließfach 18?", "en": "Tin, scale, window: which number opens Locker 18?" },
+        "opts": [
+          { "de": "235", "en": "235" },
+          { "de": "325", "en": "325" },
+          { "de": "532", "en": "532" }
+        ],
+        "answer": 1
+      },
+      "hard": {
+        "q": { "de": "Stelle das dreistellige Zahlenschloss ein. Dose, Waage, Fenster.", "en": "Set the three-digit combination lock. Tin, scale, window." },
+        "kind": "numbers",
+        "data": {
+          "fields": [
+            { "de": "Dose", "en": "Tin" },
+            { "de": "Waage", "en": "Scale" },
+            { "de": "Fenster", "en": "Window" }
+          ],
+          "answers": [["3", "2", "5"]]
+        }
+      },
+      "hints": [
+        { "de": "Jedes Symbol am Schloss gehört zu einer der drei Prüfungen: Dose, Waage, Fenster.", "en": "Each symbol on the lock belongs to one of the three tests: tin, scale, window." },
+        { "de": "Die Antworten der drei Prüfungen stehen auf dem Zettel neben dem Schloss. Stelle sie in der Reihenfolge der Symbole ein.", "en": "The answers to the three tests are on the note next to the lock. Set them in the order of the symbols." }
+      ],
+      "solution": {
+        "de": "Dose: Die Dose lag an Fenster 3.\nWaage: Zwei Wägungen reichen in jedem Fall.\nFenster: Fünf Tastendrücke löschen alle Lichter.\nDas Schloss öffnet sich bei 325.",
+        "en": "Tin: the tin was at window 3.\nScale: two weighings are always enough.\nWindow: five presses put out every light.\nThe lock opens at 325."
+      }
+    }
+  ]
+}

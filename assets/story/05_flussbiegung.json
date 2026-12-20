@@ -1,1 +1,1063 @@
-{}
+{
+ "scenes": [
+  {
+   "id": "T14.1",
+   "thread": "T14",
+   "title": {
+    "de": "Der schlimmste mögliche Fund",
+    "en": "The Worst Possible Find"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Über die Poststation erreichst du Roki. Er ruft von der Flussbiegung aus an und bittet dich vorbeizukommen.",
+     "en": "You reach Roki through the post station. He calls from the river bend and asks you to come by.",
+     "when": "!adopted:animal_raccoon"
+    },
+    {
+     "t": "dir",
+     "de": "Als kleiner Waschbär lebte Roki über einem Fundbüro. Sein Vater sagte immer „Wenn es morgen noch keiner abgeholt hat, bauen wir ihm ein Regal.“",
+     "en": "As a little raccoon, Roki lived above a lost-and-found office. His father always said, “If nobody's picked it up by tomorrow, we'll build it a shelf.”"
+    },
+    {
+     "t": "dir",
+     "de": "Roki hat den Laden längst verlassen. Das Regal ist mitgekommen.",
+     "en": "Roki left the shop long ago. The shelf came with him."
+    },
+    {
+     "t": "dir",
+     "de": "Roki räumt eine Sockenpuppe, eine goldene Unterlegscheibe und einen einzelnen Handschuh aus einer Blechkiste.",
+     "en": "Roki clears a sock puppet, a golden washer and a single glove out of a tin box."
+    },
+    {
+     "t": "action",
+     "id": "t14_foto",
+     "de": "Das Foto ganz unten ansehen",
+     "en": "Look at the photo at the bottom",
+     "done": {
+      "de": "Roki zieht ein Foto aus der Kiste.",
+      "en": "Roki pulls a photo out of the box."
+     }
+    },
+    {
+     "t": "dir",
+     "de": "Ganz unten ist ein vergilbtes Foto. Darauf hält er als Kind eine Spieluhr. Dieselbe Uhr ist gestern aus dem Stadtmuseum verschwunden.",
+     "en": "At the very bottom lies a yellowed photo. In it, he is a child holding a music box. The very same music box vanished from the city museum yesterday."
+    },
+    {
+     "t": "say",
+     "who": "roki",
+     "de": "Ich sag dir jetzt was, bei dem ich gern hätte, dass du mit den Augen nicht so groß wirst. Ich hab sie geholt.",
+     "en": "I'm about to tell you something, and I'd really like your eyes not to go all big. I took it."
+    },
+    {
+     "t": "dir",
+     "de": "Im Museum war die Uhr als „unbekannte Herkunft“ ausgestellt. Auf der Rückseite hatten Fachleute eine krumme Kritzelei entfernt.",
+     "en": "The museum had displayed the music box as “origin unknown”. Experts had removed a crooked scribble from its back."
+    },
+    {
+     "t": "dir",
+     "de": "Roki hat sie in seiner Erinnerung hundertmal nachgezeichnet. Es war seine erste selbst geschriebene Inventarnummer.",
+     "en": "Roki has traced it a hundred times in his memory. It was the first inventory number he ever wrote himself."
+    }
+   ]
+  },
+  {
+   "id": "T14.2",
+   "thread": "T14",
+   "title": {
+    "de": "Das Eigentum der Erinnerung",
+    "en": "What a Memory Owns"
+   },
+   "steps": [
+    {
+     "t": "puzzle",
+     "id": "T14"
+    },
+    {
+     "t": "dir",
+     "de": "Die Karteikarte aus dem Fundbüro passt. Ganz unten steht:",
+     "en": "The index card from the lost-and-found office matches. At the very bottom it says:"
+    },
+    {
+     "t": "note",
+     "de": "Abgeholt von der Uhrmacherin Else. Leihgabe an das Museum. Repariert vom kleinen Roki.",
+     "en": "Collected by Else the clockmaker. On loan to the museum. Repaired by little Roki."
+    },
+    {
+     "t": "dir",
+     "de": "Die Uhr gehörte nie seiner Familie. Sein Beitrag war trotzdem echt.",
+     "en": "The music box never belonged to his family. His part in it was real all the same."
+    },
+    {
+     "t": "say",
+     "who": "roki",
+     "de": "Ich wollte meinen Namen zurück. Ich hätte dafür nicht die ganze Uhr einstecken sollen.",
+     "en": "I wanted my name back. I shouldn't have pocketed the whole music box to get it."
+    }
+   ]
+  },
+  {
+   "id": "T14.3",
+   "thread": "T14",
+   "title": {
+    "de": "Eine zweite Beschriftung",
+    "en": "A Second Label"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Roki gibt die Uhr zurück und entschuldigt sich. Das Museum entscheidet sich für ein neues Schild.",
+     "en": "Roki returns the music box and apologises. The museum decides on a new label."
+    },
+    {
+     "t": "choice",
+     "key": "t14_wahl",
+     "prompt": {
+      "de": "Du hilfst ihm zwischen einer kleinen Werkstattzeichnung und einer Hörstation mit seiner Erklärung zu wählen. Beide tragen seinen Namen.",
+      "en": "You help him choose between a small workshop drawing and a listening station with his explanation. Both carry his name."
+     },
+     "opts": [
+      {
+       "v": "zeichnung",
+       "de": "Eine kleine Werkstattzeichnung",
+       "en": "A small workshop drawing",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Neben der Spieluhr hängt jetzt eine kleine Werkstattzeichnung. Darunter steht Rokis Name.",
+         "en": "A small workshop drawing now hangs beside the music box. Roki's name is written underneath."
+        }
+       ]
+      },
+      {
+       "v": "hoerstation",
+       "de": "Eine Hörstation mit seiner Erklärung",
+       "en": "A listening station with his explanation",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Neben der Spieluhr steht jetzt eine Hörstation mit Rokis Erklärung und seinem Namen. Die Stationsaufnahme liegt auch als Text vor.",
+         "en": "A listening station with Roki's explanation and his name now stands beside the music box. The recording is also available as text."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "say",
+     "who": "roki",
+     "de": "Wenn ich irgendwann berühmt bin, dann bitte für die Reparatur. Die Sache mit der Jackentasche darf ganz unten stehen.",
+     "en": "If I ever get famous, let it be for the repair, please. The thing with the jacket pocket can go right at the bottom."
+    },
+    {
+     "t": "reward",
+     "id": "T14",
+     "kind": "stamp",
+     "de": "Nummer mit Knick",
+     "en": "The Crooked Number"
+    },
+    {
+     "t": "dir",
+     "de": "Eine Fundkiste gibt verlorenen Kleinigkeiten eine Geschichte. Niemand verliert dafür eigene Inventargegenstände.",
+     "en": "A lost-and-found box gives little lost things a story. Nobody loses any of their own inventory items for it."
+    },
+    {
+     "t": "set",
+     "key": "t14_fundkiste",
+     "v": "1"
+    }
+   ]
+  },
+  {
+   "id": "T15.1",
+   "thread": "T15",
+   "title": {
+    "de": "Eine sehr laute Pause",
+    "en": "A Very Loud Pause"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Am Teich an der Flussbiegung begegnest du Kero, ganz öffentlich, zwischen Schilf und Seerosen.",
+     "en": "At the pond by the river bend you meet Kero, out in the open, among the reeds and water lilies.",
+     "when": "!adopted:animal_frog"
+    },
+    {
+     "t": "dir",
+     "de": "Kero leitete früher den Abendchor am Teich. Bei einem Vorsingen bekam er mitten in der schönsten Stelle Schluckauf. Das Publikum machte den Laut nach. Seitdem übt er lieber Stille.",
+     "en": "Kero used to lead the evening choir at the pond. At an audition he got the hiccups right in the most beautiful passage. The audience imitated the sound. Ever since, he has preferred to practise silence."
+    },
+    {
+     "t": "dir",
+     "de": "Ein Chor aus acht kleinen Fröschen sitzt in einem Kreis und schweigt angestrengt. In der Mitte steht ein freier Stuhl. Ein Zettel auf der Lehne lautet „Für den Einsatz“.",
+     "en": "A choir of eight little frogs sits in a circle, keeping silent with great effort. In the middle stands an empty chair. A note on its back reads “For the cue”."
+    },
+    {
+     "t": "say",
+     "who": "kero",
+     "de": "Ich mag Stille wirklich gern. Ich wünschte nur, ich hätte sie mir ausgesucht.",
+     "en": "I really do like silence. I just wish I'd chosen it myself."
+    },
+    {
+     "t": "dir",
+     "de": "Das damalige Chorheft fehlt.",
+     "en": "The old choir book is missing."
+    },
+    {
+     "t": "choice",
+     "key": "t15_heft",
+     "prompt": {
+      "de": "Du kannst zusammen mit Kero drei Teile unter Seerosenblättern hervorholen oder dir von den Fröschen eine Abschrift schicken lassen.",
+      "en": "You can fish three pieces out from under the lily pads together with Kero, or have the frogs send you a copy."
+     },
+     "opts": [
+      {
+       "v": "seerosen",
+       "de": "Mit Kero unter den Seerosenblättern suchen",
+       "en": "Search under the lily pads with Kero"
+      },
+      {
+       "v": "abschrift",
+       "de": "Die Frösche um eine Abschrift bitten",
+       "en": "Ask the frogs for a copy"
+      }
+     ]
+    },
+    {
+     "t": "action",
+     "id": "t15_seerosen",
+     "when": "t15_heft=seerosen",
+     "de": "Seerosenblätter anheben",
+     "en": "Lift the lily pads",
+     "done": {
+      "de": "Drei nasse Teile des alten Chorhefts.",
+      "en": "Three wet pieces of the old choir book."
+     }
+    },
+    {
+     "t": "dir",
+     "when": "t15_heft=seerosen",
+     "de": "Unter drei Seerosenblättern liegen die Teile des alten Chorhefts. Kero streicht sie behutsam glatt.",
+     "en": "Under three lily pads lie the pieces of the old choir book. Kero smooths them out carefully."
+    },
+    {
+     "t": "dir",
+     "when": "t15_heft=abschrift",
+     "de": "Mit der nächsten Post kommt eine Abschrift des alten Chorhefts, in acht verschiedenen kleinen Handschriften.",
+     "en": "The next post brings a copy of the old choir book, in eight different small handwritings."
+    }
+   ]
+  },
+  {
+   "id": "T15.2",
+   "thread": "T15",
+   "title": {
+    "de": "Keiner hat den Einsatz verpasst",
+    "en": "Nobody Missed the Cue"
+   },
+   "steps": [
+    {
+     "t": "puzzle",
+     "id": "T15"
+    },
+    {
+     "t": "dir",
+     "de": "Auf dem letzten Blatt steht über der Pause das Datum vom Tag nach dem missglückten Konzert.",
+     "en": "On the last page, above the pause, is the date of the day after the failed concert."
+    },
+    {
+     "t": "dir",
+     "de": "Die anderen Frösche haben Keros Schluckauf in ein neues Stück eingebaut. Sie glaubten, er hätte es erfunden. Niemand hat ihn gefragt, ob er das wollte.",
+     "en": "The other frogs had worked Kero's hiccup into a new piece. They thought he had made it up. Nobody asked him whether he wanted that."
+    },
+    {
+     "t": "say",
+     "who": "other",
+     "name": {
+      "de": "Chor",
+      "en": "Choir"
+     },
+     "de": "Es hat uns so gut gefallen.",
+     "en": "We liked it so much."
+    },
+    {
+     "t": "say",
+     "who": "kero",
+     "de": "Ich weiß. Ich hab mich trotzdem geschämt.",
+     "en": "I know. I was embarrassed anyway."
+    },
+    {
+     "t": "dir",
+     "de": "Der Chor wartet. Diesmal wirklich.",
+     "en": "The choir waits. This time for real."
+    }
+   ]
+  },
+  {
+   "id": "T15.3",
+   "thread": "T15",
+   "title": {
+    "de": "Dirigent mit freiem Abend",
+    "en": "A Conductor with the Evening Off"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Kero entscheidet, dass er heute mitmachen möchte.",
+     "en": "Kero decides that today he wants to join in."
+    },
+    {
+     "t": "dir",
+     "de": "Er setzt sich auf den freien Stuhl mit dem Zettel „Für den Einsatz“.",
+     "en": "He sits down on the empty chair with the note “For the cue”."
+    },
+    {
+     "t": "choice",
+     "key": "t15_wahl",
+     "prompt": {
+      "de": "Du wählst auf sein Zeichen ein stilles Stück mit Lichtpunkten oder einen neuen Wortwechsel aus Quak und Pause. Der alte Schluckauf bleibt in beiden Varianten draußen.",
+      "en": "On his signal you choose a quiet piece with points of light or a new exchange of croaks and pauses. The old hiccup stays out of both versions."
+     },
+     "opts": [
+      {
+       "v": "lichtpunkte",
+       "de": "Ein stilles Stück mit Lichtpunkten",
+       "en": "A quiet piece with points of light",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Über dem Teich gehen kleine Lichtpunkte an, einer nach dem anderen. Kein Frosch macht einen Laut, auch Kero nicht, und alle sind dabei.",
+         "en": "Small points of light come on over the pond, one after another. Not a single frog makes a sound, Kero included, and every one of them is part of it."
+        }
+       ]
+      },
+      {
+       "v": "wortwechsel",
+       "de": "Ein neuer Wortwechsel aus Quak und Pause",
+       "en": "A new exchange of croaks and pauses",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Quak. Pause. Quak, quak. Pause. Kero quakt mitten im Kreis mit und hält die Pausen genau wie alle anderen. Diesmal gibt ein anderer Frosch den Takt.",
+         "en": "Croak. Pause. Croak, croak. Pause. Kero croaks along in the middle of the circle and holds the pauses just like everyone else. This time another frog keeps the beat."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "say",
+     "who": "kero",
+     "de": "Und morgen höre ich nur zu.",
+     "en": "And tomorrow I'll just listen."
+    },
+    {
+     "t": "say",
+     "who": "other",
+     "name": {
+      "de": "Kleiner Frosch",
+      "en": "Little frog"
+     },
+     "de": "Ist das eine Probe?",
+     "en": "Is that a rehearsal?"
+    },
+    {
+     "t": "say",
+     "who": "kero",
+     "de": "Nein. Das ist morgen.",
+     "en": "No. That's tomorrow."
+    },
+    {
+     "t": "reward",
+     "id": "T15",
+     "kind": "stamp",
+     "de": "Freier Takt",
+     "en": "Free Beat"
+    },
+    {
+     "t": "dir",
+     "de": "Am Teich lässt sich der Abendchor ein- und ausschalten. In der Ruhezeit blättert Kero gelegentlich in einem leeren Notenheft.",
+     "en": "At the pond, the evening choir can now be switched on and off. During quiet hours, Kero sometimes leafs through an empty music book."
+    },
+    {
+     "t": "set",
+     "key": "t15_abendchor",
+     "v": "1"
+    }
+   ]
+  },
+  {
+   "id": "T16.1",
+   "thread": "T16",
+   "title": {
+    "de": "Unzustellbarer Schnee",
+    "en": "Undeliverable Snow"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "An der Poststation liegt eine Postkarte mit Flockes Porträt. Auf der Rückseite steht ihre Adresse an der Flussbiegung.",
+     "en": "At the post station there is a postcard with Flocke's portrait. Her address at the river bend is written on the back.",
+     "when": "!adopted:animal_arctic_fox"
+    },
+    {
+     "t": "dir",
+     "de": "Flocke wurde in einer Station am Rand des ewigen Schnees groß. Mit ihrer besten Freundin Tavi, einer Zugschwalbe, vereinbarte sie einen Tausch. Ein echter Winter gegen einen echten Sommer. Das Paket von Tavi kam leer zurück.",
+     "en": "Flocke grew up at a station on the edge of the eternal snow. With her best friend Tavi, a migrating swallow, she agreed on a swap. A real winter for a real summer. The parcel from Tavi came back empty."
+    },
+    {
+     "t": "dir",
+     "de": "Flocke sitzt zwischen drei geöffneten Kartons. Im ersten ist eine Pfütze. Im zweiten auch. Der dritte ist sehr sorgfältig mit einer Regenrinne versehen.",
+     "en": "Flocke sits among three opened boxes. In the first there's a puddle. In the second as well. The third has been very carefully fitted with a rain gutter."
+    },
+    {
+     "t": "say",
+     "who": "flocke",
+     "de": "Ich möchte irgendwann mal etwas verschicken, das noch da ist, wenn es ankommt.",
+     "en": "Someday I'd like to send something that's still there when it arrives."
+    },
+    {
+     "t": "dir",
+     "de": "In Tavis Karton kleben an einer Seite drei helle Rechtecke. Flocke hält sie für verblichene Stellen.",
+     "en": "On one side of Tavi's box there are three pale rectangles. Flocke thinks they are faded patches."
+    },
+    {
+     "t": "action",
+     "id": "t16_lampe",
+     "de": "Das Paket vor eine Lampe halten",
+     "en": "Hold the parcel up to a lamp",
+     "done": {
+      "de": "Licht fällt durch die hellen Rechtecke.",
+      "en": "Light shines through the pale rectangles."
+     }
+    },
+    {
+     "t": "dir",
+     "de": "Drei unterschiedliche Wellenmuster fallen an die Wand.",
+     "en": "Three different wave patterns fall on the wall."
+    }
+   ]
+  },
+  {
+   "id": "T16.2",
+   "thread": "T16",
+   "title": {
+    "de": "Wo der Sommer steckt",
+    "en": "Where the Summer Is Hiding"
+   },
+   "steps": [
+    {
+     "t": "puzzle",
+     "id": "T16"
+    },
+    {
+     "t": "dir",
+     "de": "Unter dem Wendepunkt steht „An der Naht ziehen“. Flocke löst den Faden.",
+     "en": "Beneath the turning point it says “Pull at the seam”. Flocke loosens the thread."
+    },
+    {
+     "t": "dir",
+     "de": "Der Karton klappt zu einer kleinen Bühne auseinander. Aus der Pappe wachsen ausgeschnittene Schilfstängel. Im Deckel klebt eine getrocknete Blume.",
+     "en": "The box unfolds into a little stage. Cut-out reed stalks grow out of the cardboard. A dried flower is glued inside the lid."
+    },
+    {
+     "t": "dir",
+     "de": "Das Sonnenlicht malt einen ganzen Teich über Flockes weiße Pfoten.",
+     "en": "The sunlight paints an entire pond across Flocke's white paws."
+    },
+    {
+     "t": "say",
+     "who": "flocke",
+     "de": "Oh. Der Karton war der Sommer.",
+     "en": "Oh. The box was the summer."
+    }
+   ]
+  },
+  {
+   "id": "T16.3",
+   "thread": "T16",
+   "title": {
+    "de": "Etwas, das ankommt",
+    "en": "Something That Arrives"
+   },
+   "steps": [
+    {
+     "t": "choice",
+     "key": "t16_wahl",
+     "prompt": {
+      "de": "Du baust mit Flocke einen Winter aus gelochtem Papier oder ein kleines Daumenkino von ihrem ersten Schneesprung. Beides passt flach in einen Umschlag.",
+      "en": "Together with Flocke you build a winter out of punched paper or a little flip book of her first leap into the snow. Both fit flat into an envelope."
+     },
+     "opts": [
+      {
+       "v": "papier",
+       "de": "Einen Winter aus gelochtem Papier",
+       "en": "A winter out of punched paper",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Flocke locht Blatt um Blatt. Die kleinen Papierflocken rieseln in den Umschlag.",
+         "en": "Flocke punches sheet after sheet. The little paper flakes trickle into the envelope."
+        }
+       ]
+      },
+      {
+       "v": "daumenkino",
+       "de": "Ein kleines Daumenkino von ihrem ersten Schneesprung",
+       "en": "A little flip book of her first leap into the snow",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Seite für Seite springt eine kleine Flocke in den Schnee. Wenn man schnell blättert, staubt es.",
+         "en": "Page by page, a little Flocke leaps into the snow. Flip fast enough and the snow puffs up."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "dir",
+     "de": "Bei der nächsten Postrunde kommt die Antwort.",
+     "en": "With the next round of post, the answer arrives."
+    },
+    {
+     "t": "note",
+     "de": "Heute hat es zum ersten Mal in meiner Hosentasche geschneit.\nMit sehr warmen Füßen, deine Tavi.",
+     "en": "Today, for the first time ever, it snowed in my trouser pocket.\nWith very warm feet, your Tavi."
+    },
+    {
+     "t": "reward",
+     "id": "T16",
+     "kind": "stamp",
+     "de": "Taschensommer",
+     "en": "Pocket Summer"
+    },
+    {
+     "t": "dir",
+     "de": "Im Haus erscheint bei Aktivierung die kleine Papierbühne. Sie erzeugt keinen Schneefall auf dem Desktop. Draußen bleiben die ausgewählten Wettereinstellungen maßgeblich.",
+     "en": "When activated, the little paper stage appears in the house. It makes no snow fall on the desktop. Outside, your chosen weather settings still apply."
+    },
+    {
+     "t": "set",
+     "key": "t16_papierbuehne",
+     "v": "1"
+    }
+   ]
+  },
+  {
+   "id": "T17.1",
+   "thread": "T17",
+   "title": {
+    "de": "Für später bezahlt",
+    "en": "Paid for Later"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Im alten Bahnhofscafé an der Flussbiegung, das jeder betreten darf, triffst du Kakao hinter dem Tresen.",
+     "en": "In the old station café at the river bend, open to anyone who walks in, you find Kakao behind the counter.",
+     "when": "!adopted:animal_cocoa_bunny"
+    },
+    {
+     "t": "dir",
+     "de": "Kakao verbrachte seine Kindheit im Bahnhofscafé. Eine ältere Reisende kam jeden Freitag, bestellte zwei Tassen und stellte eine ans Ende der Theke.",
+     "en": "Kakao spent his childhood in the station café. An elderly traveller came every Friday, ordered two cups and put one at the end of the counter."
+    },
+    {
+     "t": "dir",
+     "de": "Als die Linie eingestellt wurde, blieben die Reisende und ihre zweite Tasse aus.",
+     "en": "When the line was shut down, the traveller and her second cup stopped coming."
+    },
+    {
+     "t": "dir",
+     "de": "Ein Beleg flattert aus einem Kochbuch.",
+     "en": "A receipt flutters out of a cookbook."
+    },
+    {
+     "t": "action",
+     "id": "t17_beleg",
+     "de": "Den Beleg aufheben",
+     "en": "Pick up the receipt"
+    },
+    {
+     "t": "note",
+     "de": "Eine warme Tasse, bezahlt, noch offen.",
+     "en": "One warm cup, paid, still open."
+    },
+    {
+     "t": "dir",
+     "de": "Darunter eine Zeichnung von einem kleinen Hasen mit Mehl auf der Nase.",
+     "en": "Below it, a drawing of a little bunny with flour on his nose."
+    },
+    {
+     "t": "say",
+     "who": "kakao",
+     "de": "Ich dachte immer, sie wartet auf jemanden. Ich habe jedes Mal zur Tür geguckt, wenn es geklingelt hat.",
+     "en": "I always thought she was waiting for someone. Every time the bell rang, I looked at the door."
+    },
+    {
+     "t": "dir",
+     "de": "Kakao bewahrt exakt diesen Platz am Tresen frei. Manchmal sitzt er so lange davor, dass sein eigener Kakao eine Haut bekommt.",
+     "en": "Kakao keeps exactly that seat at the counter free. Sometimes he sits in front of it for so long that his own cocoa grows a skin."
+    }
+   ]
+  },
+  {
+   "id": "T17.2",
+   "thread": "T17",
+   "title": {
+    "de": "Die Rechnung des ganzen Winters",
+    "en": "The Bill for a Whole Winter"
+   },
+   "steps": [
+    {
+     "t": "puzzle",
+     "id": "T17"
+    },
+    {
+     "t": "dir",
+     "de": "Auf der Rückseite der Belege stehen keine Namen. Stattdessen kleine Bilder. Hier ein zitternder Spatz. Da ein Hund mit nassen Füßen.",
+     "en": "There are no names on the backs of the receipts. Little pictures instead. Here a shivering sparrow. There a dog with wet feet."
+    },
+    {
+     "t": "dir",
+     "de": "Die Tassen waren für alle bezahlt, denen an dem jeweiligen Tag kalt war.",
+     "en": "The cups had been paid for everyone who was cold on that particular day."
+    },
+    {
+     "t": "dir",
+     "de": "Auf dem allerersten Bild sitzt ein Häschen mit Mehl auf der Nase vor der leeren Tasse und schaut erwartungsvoll zur Tür.",
+     "en": "In the very first picture, a little bunny with flour on his nose sits in front of the empty cup, looking expectantly at the door."
+    },
+    {
+     "t": "say",
+     "who": "kakao",
+     "de": "Sie hat mir jeden Freitag eine hingestellt. Und ich habe ihr jeden Freitag gesagt, dass der Gast noch nicht da ist.",
+     "en": "She put one out for me every Friday. And every Friday I told her the guest hadn't arrived yet."
+    }
+   ]
+  },
+  {
+   "id": "T17.3",
+   "thread": "T17",
+   "title": {
+    "de": "Der erste Schluck",
+    "en": "The First Sip"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Kakao gießt sich selbst ein warmes Getränk ein. Zum ersten Mal setzt er sich an den Platz am Ende des Tresens.",
+     "en": "Kakao pours himself a warm drink. For the first time, he sits down in the seat at the end of the counter."
+    },
+    {
+     "t": "choice",
+     "key": "t17_wahl",
+     "prompt": {
+      "de": "Du kannst eine zweite Tasse für einen Gast vormerken oder bei Kakao sitzen bleiben. Das Café spendiert beide Varianten.",
+      "en": "You can put a second cup aside for a guest or stay sitting with Kakao. The café treats you either way."
+     },
+     "opts": [
+      {
+       "v": "gast",
+       "de": "Eine zweite Tasse für einen Gast vormerken",
+       "en": "Put a second cup aside for a guest",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Neben Kakaos Tasse steht jetzt eine zweite, bereit für einen Gast. Diesmal hat Kakao den Henkel selbst zur Tür gedreht.",
+         "en": "Next to Kakao's cup there is now a second one, ready for a guest. This time Kakao turned the handle towards the door himself."
+        }
+       ]
+      },
+      {
+       "v": "sitzen",
+       "de": "Bei Kakao sitzen bleiben",
+       "en": "Stay sitting with Kakao",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Du bleibst neben Kakao sitzen. Sein Kakao wird diesmal getrunken, bevor er eine Haut bekommt.",
+         "en": "You stay sitting next to Kakao. This time his cocoa gets drunk before it can grow a skin."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "dir",
+     "de": "Eine reisende Kundin bittet um eine Wegbeschreibung. Kakao schlägt das alte Gästebuch auf und malt ihr eine Karte.",
+     "en": "A travelling customer asks for directions. Kakao opens the old guest book and draws her a map."
+    },
+    {
+     "t": "dir",
+     "de": "Als sie fort ist, hat sie etwas unter den Teller geschoben.",
+     "en": "When she has gone, there is something she slipped under the plate."
+    },
+    {
+     "t": "action",
+     "id": "t17_teller",
+     "de": "Unter den Teller sehen",
+     "en": "Look under the plate"
+    },
+    {
+     "t": "note",
+     "de": "Für einen Hasen, der beim Trinken immer noch zur Tür schaut. Schön, dass du jetzt sitzt.\nDeine Freitagsreisende",
+     "en": "For a bunny who still looks at the door while he drinks. I'm glad you're sitting now.\nYour Friday traveller"
+    },
+    {
+     "t": "say",
+     "who": "kakao",
+     "de": "Ach. Jetzt ist sie also doch gekommen.",
+     "en": "Oh. So she came after all."
+    },
+    {
+     "t": "reward",
+     "id": "T17",
+     "kind": "stamp",
+     "de": "Schon bezahlt",
+     "en": "Already Paid"
+    },
+    {
+     "t": "dir",
+     "de": "Im Café steht eine Tasse für einen Gast bereit. Manchmal sitzt eine alte Reisende dort.",
+     "en": "In the café, a cup stands ready for a guest. Sometimes an old traveller sits there."
+    },
+    {
+     "t": "set",
+     "key": "t17_gasttasse",
+     "v": "1"
+    },
+    {
+     "t": "choice",
+     "key": "t17_reisende",
+     "prompt": {
+      "de": "Die alte Reisende sitzt am Ende des Tresens.",
+      "en": "The old traveller is sitting at the end of the counter."
+     },
+     "opts": [
+      {
+       "v": "ansprechen",
+       "de": "Die alte Reisende ansprechen",
+       "en": "Speak to the old traveller",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Sie schiebt dir einen winzigen gezeichneten Zettel zu.",
+         "en": "She slides a tiny hand-drawn slip of paper over to you."
+        },
+        {
+         "t": "note",
+         "de": "Eine winzige gezeichnete Wegbeschreibung zum ältesten Geheimnis der Post. Eine gestrichelte Linie führt durch die Poststation bis zur Eingangstür.",
+         "en": "Tiny hand-drawn directions to the post's oldest secret. A dotted line leads through the post station all the way to the front door."
+        }
+       ]
+      },
+      {
+       "v": "ruhe",
+       "de": "Sie heute in Ruhe lassen",
+       "en": "Leave her in peace today",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Du lässt sie in Ruhe trinken. Ein paar Tage später liegt trotzdem eine winzige gezeichnete Wegbeschreibung in deinem Album.",
+         "en": "You let her drink in peace. A few days later, a tiny hand-drawn set of directions turns up in your album anyway."
+        },
+        {
+         "t": "note",
+         "de": "Eine winzige gezeichnete Wegbeschreibung zum ältesten Geheimnis der Post. Eine gestrichelte Linie führt durch die Poststation bis zur Eingangstür.",
+         "en": "Tiny hand-drawn directions to the post's oldest secret. A dotted line leads through the post station all the way to the front door."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "set",
+     "key": "wegkarte",
+     "v": "1"
+    }
+   ]
+  }
+ ],
+ "puzzles": [
+  {
+   "id": "T14",
+   "easy": {
+    "q": {
+     "de": "Wo ist Roki aufgewachsen?",
+     "en": "Where did Roki grow up?"
+    },
+    "opts": [
+     {
+      "de": "Über einem Fundbüro",
+      "en": "Above a lost-and-found office"
+     },
+     {
+      "de": "In einem Turm",
+      "en": "In a tower"
+     },
+     {
+      "de": "Auf einem Schiff",
+      "en": "On a ship"
+     }
+    ],
+    "answer": 0
+   },
+   "hard": {
+    "q": {
+     "de": "Die Nummer hat drei verschiedene Ziffern aus 1 bis 5. Die erste ist doppelt so groß wie die letzte. Die mittlere ist die Summe der beiden äußeren minus eins. Zusammen ergeben sie elf. Gib alle drei Ziffern in der richtigen Reihenfolge an.",
+     "en": "The number has three different digits from 1 to 5. The first is twice as large as the last. The middle one is the sum of the two outer ones minus one. Together they add up to eleven. Enter all three digits in the right order."
+    },
+    "kind": "numbers",
+    "data": {
+     "fields": [
+      {
+       "de": "Erste Ziffer",
+       "en": "First digit"
+      },
+      {
+       "de": "Mittlere Ziffer",
+       "en": "Middle digit"
+      },
+      {
+       "de": "Letzte Ziffer",
+       "en": "Last digit"
+      }
+     ],
+     "answers": [
+      [
+       "4",
+       "5",
+       "2"
+      ]
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Die letzte Ziffer kann nur eins oder zwei sein.",
+     "en": "The last digit can only be one or two."
+    },
+    {
+     "de": "Bei eins wäre die erste Ziffer zwei. Welche mittlere ergibt sich daraus?",
+     "en": "With one, the first digit would be two. Which middle digit follows from that?"
+    }
+   ],
+   "solution": {
+    "de": "Bei 1 entstünde 221 mit Wiederholung und falscher Summe.\nBei 2 entstehen 4, 5 und 2 mit Summe 11.\n452.",
+    "en": "With 1 you would get 221, which repeats a digit and has the wrong sum.\nWith 2 you get 4, 5 and 2, which add up to 11.\n452."
+   }
+  },
+  {
+   "id": "T15",
+   "easy": {
+    "q": {
+     "de": "Was unterbrach das alte Vorsingen?",
+     "en": "What interrupted the old audition?"
+    },
+    "opts": [
+     {
+      "de": "Schluckauf",
+      "en": "Hiccups"
+     },
+     {
+      "de": "Eine kaputte Geige",
+      "en": "A broken violin"
+     },
+     {
+      "de": "Ein Telefon",
+      "en": "A telephone"
+     }
+    ],
+    "answer": 0
+   },
+   "hard": {
+    "q": {
+     "de": "Verteilt vier Einsätze auf die Plätze 1 bis 4. Flüstern kommt unmittelbar vor Quaken. Klatschen kommt nach Quaken. Die Stille liegt weder am Anfang noch am Ende. Auf Platz 3 wird nicht gequakt. Gib den Ablauf an.",
+     "en": "Assign four cues to places 1 to 4. Whispering comes directly before croaking. Clapping comes after croaking. The silence is neither at the beginning nor at the end. There is no croaking in place 3. Give the running order."
+    },
+    "kind": "order",
+    "data": {
+     "items": [
+      {
+       "de": "Flüstern",
+       "en": "Whispering"
+      },
+      {
+       "de": "Quaken",
+       "en": "Croaking"
+      },
+      {
+       "de": "Stille",
+       "en": "Silence"
+      },
+      {
+       "de": "Klatschen",
+       "en": "Clapping"
+      }
+     ],
+     "answers": [
+      [
+       0,
+       1,
+       2,
+       3
+      ]
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Flüstern und Quaken müssen direkt nacheinander kommen.",
+     "en": "Whispering and croaking have to come right after each other."
+    },
+    {
+     "de": "Quaken kann weder auf Platz 1 noch 3 noch 4 liegen.",
+     "en": "Croaking can't be in place 1, 3 or 4."
+    }
+   ],
+   "solution": {
+    "de": "Die Stille braucht einen Innenplatz, also bleibt nach Platz 2 nur die 3.\nFlüstern, Quaken, Stille, Klatschen.",
+    "en": "The silence needs an inner place, so once place 2 is taken, only place 3 is left.\nWhispering, croaking, silence, clapping."
+   }
+  },
+  {
+   "id": "T16",
+   "easy": {
+    "q": {
+     "de": "Welches Tier ist Tavi?",
+     "en": "What kind of animal is Tavi?"
+    },
+    "opts": [
+     {
+      "de": "Eine Schwalbe",
+      "en": "A swallow"
+     },
+     {
+      "de": "Ein Maulwurf",
+      "en": "A mole"
+     },
+     {
+      "de": "Ein Fuchs",
+      "en": "A fox"
+     }
+    ],
+    "answer": 0
+   },
+   "hard": {
+    "q": {
+     "de": "Ein Band aus sechs Feldern zeigt Tavis Flugroute. Die Vogelspur beginnt auf Feld 1. Gehe zweimal so weit nach rechts, wie du anschließend nach links gehst. Alle Schritte bleiben auf dem Band. Am Ende stehst du auf Feld 3. Auf welchem Feld war der Wendepunkt, und wie viele einzelne Schritte hast du insgesamt gemacht?",
+     "en": "A strip of six squares shows Tavi's flight route. The bird track starts on square 1. Go twice as far to the right as you then go to the left. Every step stays on the strip. At the end you are standing on square 3. On which square was the turning point, and how many single steps did you take in total?"
+    },
+    "kind": "numbers",
+    "data": {
+     "fields": [
+      {
+       "de": "Wendepunkt",
+       "en": "Turning point"
+      },
+      {
+       "de": "Schritte",
+       "en": "Steps"
+      }
+     ],
+     "answers": [
+      [
+       "5",
+       "6"
+      ]
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Du landest zwei Felder rechts vom Start.",
+     "en": "You end up two squares to the right of the start."
+    },
+    {
+     "de": "Der Hinweg ist doppelt so lang wie der Rückweg. Der Abstand zum Start ist daher so groß wie der Rückweg.",
+     "en": "The way out is twice as long as the way back. So the distance from the start is as long as the way back."
+    }
+   ],
+   "solution": {
+    "de": "Vier nach rechts und zwei zurück führen von Feld 1 über Feld 5 nach Feld 3.\nWendepunkt 5, sechs Schritte.",
+    "en": "Four to the right and two back lead from square 1 via square 5 to square 3.\nTurning point 5, six steps."
+   }
+  },
+  {
+   "id": "T17",
+   "easy": {
+    "q": {
+     "de": "Was stand am Ende der Theke?",
+     "en": "What stood at the end of the counter?"
+    },
+    "opts": [
+     {
+      "de": "Eine zweite Tasse",
+      "en": "A second cup"
+     },
+     {
+      "de": "Ein Koffer",
+      "en": "A suitcase"
+     },
+     {
+      "de": "Ein Vogelkäfig",
+      "en": "A birdcage"
+     }
+    ],
+    "answer": 0
+   },
+   "hard": {
+    "q": {
+     "de": "An vier Freitagen hintereinander wurden insgesamt 14 zusätzliche Tassen bezahlt. Am zweiten Freitag waren es doppelt so viele wie am ersten. Am dritten war es eine weniger als am zweiten. Am vierten so viele wie am ersten und dritten zusammen. Wie viele zusätzliche Tassen wurden an jedem Freitag bezahlt?",
+     "en": "On four Fridays in a row, a total of 14 extra cups were paid for. On the second Friday there were twice as many as on the first. On the third, one fewer than on the second. On the fourth, as many as on the first and third together. How many extra cups were paid for on each Friday?"
+    },
+    "kind": "numbers",
+    "data": {
+     "fields": [
+      {
+       "de": "1. Freitag",
+       "en": "1st Friday"
+      },
+      {
+       "de": "2. Freitag",
+       "en": "2nd Friday"
+      },
+      {
+       "de": "3. Freitag",
+       "en": "3rd Friday"
+      },
+      {
+       "de": "4. Freitag",
+       "en": "4th Friday"
+      }
+     ],
+     "answers": [
+      [
+       "2",
+       "4",
+       "3",
+       "5"
+      ]
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Der erste Freitag ist die kleinste Zahl. Probiere eine oder zwei Tassen als Start.",
+     "en": "The first Friday is the smallest number. Try one or two cups to start with."
+    },
+    {
+     "de": "Am vierten Freitag kommen der erste und dritte zusammen.",
+     "en": "On the fourth Friday, the first and third come together."
+    }
+   ],
+   "solution": {
+    "de": "Bei einer ersten Menge x ist die Gesamtsumme achtmal x minus zwei.\n2, 4, 3, 5.\nZusammen 14.",
+    "en": "If the first amount is x, the total is eight times x minus two.\n2, 4, 3, 5.\nTogether 14."
+   }
+  }
+ ]
+}
