@@ -127,7 +127,10 @@ pub fn settle(cfg: &Config, store: &MemoryStore, p: &mut Pet) -> Option<String> 
     let (j, pay) = paid_job?;
     let line = format!("{} {} hat {pay}🍪 verdient ({}) – auf der Bank.", j.icon, p.name, j.name());
     log_event(store, Some(p.id), "work", &line);
-    super::fire_first(store, cfg, "first_shift_paid");
+    if p.id == 1 {
+        // D03 is Kylie's first payslip; a companion's shift must not use up the one shot.
+        super::fire_first(store, cfg, "first_shift_paid");
+    }
     Some(line)
 }
 

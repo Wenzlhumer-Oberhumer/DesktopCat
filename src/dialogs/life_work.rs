@@ -142,7 +142,9 @@ impl LifeUi {
             not_adult_note(ui, &p, stage, "die Börse", "the market");
             return;
         }
-        game::fire_first(store, cfg, "depot_open");
+        if self.snap.pets.iter().any(|k| k.id == 1 && k.stage(Speed::from_cfg(cfg)).0.is_adult()) {
+            game::fire_first(store, cfg, "depot_open"); // D05 needs adult Kylie
+        }
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         if self.chart_day != today {
             self.charts.clear();

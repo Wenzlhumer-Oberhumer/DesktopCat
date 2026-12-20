@@ -73,8 +73,8 @@ pub fn grow(store: &MemoryStore, cfg: &Config, pet_id: i64, day: NaiveDate) -> O
 }
 
 /// Daily and weekly tasks are claimed in `crate::quests` (`qdone:` / `wdone:` keys). Each one
-/// seen here for the first time is a reached goal for Kylie, whose purse they pay. Yesterday is
-/// scanned too, for a task finished just before midnight.
+/// seen here for the first time is a reached goal for every pet at home (they all took part).
+/// Yesterday is scanned too, for a task finished just before midnight.
 fn settle_quests(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
     let day = local_day(now);
     let keys: Vec<String> = store
@@ -93,7 +93,9 @@ fn settle_quests(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
     for k in keys {
         if claim(store, &format!("seen:{k}")) {
             crate::story::fire(store, cfg, "goal_done");
-            lines.extend(grow(store, cfg, 1, day));
+            for p in pets(store).iter().filter(|p| !is_away(p, now)) {
+                lines.extend(grow(store, cfg, p.id, day));
+            }
         }
     }
     lines
@@ -519,15 +521,15 @@ mod tests {
 
     #[test]
     fn quests_and_focus_are_goals_and_a_long_absence_is_reported_once() {
-        let (store, cfg, _) = setup("goal_events");
+        let (store, cfg, luna) = setup("goal_events");
         let now = chrono::Local::now().timestamp() as f64;
         assert!(!seen(&store, "goal_done"));
-        // A daily task claimed by crate::quests: one goal, Kylie grows one day.
+        // A daily task claimed by crate::quests: one goal, every pet at home grows one day.
         assert!(claim(&store, &format!("qdone:{}:pet", local_day(now).format("%Y-%m-%d"))));
         tick(&store, &cfg, now);
         tick(&store, &cfg, now + 60.0);
         assert!(seen(&store, "goal_done"));
-        assert_eq!(active(&store, 1), 1);
+        assert_eq!((active(&store, 1), active(&store, luna)), (1, 1));
         // Back after 9 h: the story hears it on the next goals tick, exactly once.
         let t = pet(&store, 1).unwrap().care_ts + 9.0 * 3600.0;
         super::super::sim::tick(&store, &cfg, t);
