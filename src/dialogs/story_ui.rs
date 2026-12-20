@@ -1173,7 +1173,7 @@ impl StoryUi {
         });
         ui.add_space(8.0);
         match self.section {
-            0 => self.mailbox(ui, &st),
+            0 => self.mailbox(ui, &st, cfg),
             1 => self.main_story(ui, &st, cfg),
             2 => self.station(ui, &st),
             3 => self.seasons(ui, &st),
@@ -1227,11 +1227,19 @@ impl StoryUi {
         }
     }
 
-    fn mailbox(&mut self, ui: &mut egui::Ui, st: &Story) {
+    fn mailbox(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
         let en = is_en();
         if st.has_news() {
             status_badge(ui, bi("✉ Neue Post ist da", "✉ New post has arrived"), COL_ACCENT_TEXT(), COL_PANEL());
             ui.add_space(6.0);
+        }
+        // A chapter that has not begun waits right here (on a fresh profile: the egg), so the
+        // first open of the post never lands on an empty box.
+        if story::book().thread("main").find(|s| st.available(s)).is_some_and(|s| !st.started(&s.id)) {
+            section_card(ui, |ui| {
+                Self::heading(ui, bi("📖 Ein Kapitel wartet auf dich", "📖 A chapter is waiting for you"));
+                self.next_chapter(ui, st, cfg);
+            });
         }
         self.day_cards(ui, st, true);
         let mut got: Vec<(i64, String)> = st.keys_with_prefix("letter:").into_iter().map(|(k, v)| (v.parse().unwrap_or(0), k[7..].to_string())).collect();
@@ -1272,6 +1280,20 @@ impl StoryUi {
         }
     }
 
+    /// "Weiterlesen" for the next open main chapter (the egg on a fresh profile).
+    fn next_chapter(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
+        let Some(next) = story::book().thread("main").find(|s| st.available(s)) else { return };
+        let egg = next.id == "H01" && self.stage_of("cat_mochi", cfg) == Stage::Egg;
+        let text = if egg {
+            bi("🥚 Hilf dem Ei beim Wackeln", "🥚 Help the egg wobble").to_string()
+        } else {
+            format!("▶ {} – {}", bi("Weiterlesen", "Continue reading"), next.title.get(is_en()))
+        };
+        if accent_button(ui, &text).clicked() {
+            self.start(st, next, false, Vec::new(), None);
+        }
+    }
+
     fn main_story(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
         let b = story::book();
         let en = is_en();
@@ -1291,18 +1313,8 @@ impl StoryUi {
                 };
                 ui.label(RichText::new(format!("{mark} {} · {} ({txt})", s.id, s.title.get(en))).color(COL_TEXT()));
             }
-            if let Some(next) = main.iter().find(|s| st.available(s)) {
-                ui.add_space(6.0);
-                let egg = next.id == "H01" && self.stage_of("cat_mochi", cfg) == Stage::Egg;
-                let text = if egg {
-                    bi("🥚 Hilf dem Ei beim Wackeln", "🥚 Help the egg wobble").to_string()
-                } else {
-                    format!("▶ {} – {}", bi("Weiterlesen", "Continue reading"), next.title.get(en))
-                };
-                if accent_button(ui, &text).clicked() {
-                    self.start(st, next, false, Vec::new(), None);
-                }
-            }
+            ui.add_space(6.0);
+            self.next_chapter(ui, st, cfg);
             if !st.started("H01") && !st.done("H02") && !main.is_empty() {
                 if ui.button(bi("⏭ Einführung überspringen", "⏭ Skip the introduction")).on_hover_text(bi("Kapitel 1 und 2 bleiben im Album nachlesbar.", "Chapters 1 and 2 stay readable in the album.")).clicked() {
                     skip_intro(st);

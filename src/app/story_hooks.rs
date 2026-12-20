@@ -28,7 +28,7 @@ fn fire_daily(store: &MemoryStore, cfg: &Config, name: &str) {
 }
 
 /// Luna asks to visit at most once a day, and never again on a day she was told "Heute nicht".
-pub(crate) fn visit_declined_today(st: &Story) -> bool {
+fn visit_declined_today(st: &Story) -> bool {
     st.get("visit_no").as_deref() == Some(Local::now().format("%Y-%m-%d").to_string().as_str())
 }
 
@@ -39,7 +39,7 @@ impl App {
         }
         self.last_story_t = Instant::now();
         let fullscreen = self.cat_fullscreen_hidden || self.bed_fullscreen_hidden;
-        let App { cfg, store, pet, bed, season_world, post_signal, .. } = self;
+        let App { cfg, store, pet, bed, yarn, room, season_world, post_signal, .. } = self;
         let st = Story::new(store, story::profile(cfg));
 
         // The season the desktop is showing counts as "seen" (S1–S7 unlock).
@@ -86,6 +86,16 @@ impl App {
             .collect();
         if visible && shown.iter().any(|s| s.is_adult()) && shown.iter().any(|s| *s == crate::game::Stage::Baby) {
             fire_daily(store, cfg, "adult_meets_baby");
+        }
+        // D08: the yarn ball came to rest under a piece of furniture or the bed.
+        if visible && yarn.visible_enabled && yarn.vx.abs() + yarn.vy.abs() < 1.0 {
+            use crate::windows::{furniture, toys::YARN_SIZE};
+            let (yx, yb) = (yarn.x as i32 + YARN_SIZE / 2, yarn.y as i32 + YARN_SIZE);
+            let under = |x: i32, w: i32, bottom: i32| (x..x + w).contains(&yx) && (yb - bottom).abs() < 30;
+            let stuck = room.iter().any(|f| under(f.x, furniture::W, f.y + furniture::H)) || (bed.visible_enabled && under(bed.x, BED_W, bed.y + BED_H));
+            if stuck {
+                fire_daily(store, cfg, "toy_stuck");
+            }
         }
         // D07: Luna (adopted, not the main pet, not visiting) asks to come by – once a day, never
         // on a declined day. Accepting happens only by a click in the post.
