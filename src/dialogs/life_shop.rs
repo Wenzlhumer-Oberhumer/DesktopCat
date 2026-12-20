@@ -29,7 +29,7 @@ impl LifeUi {
             .collect()
     }
 
-    fn balance_of(&self, acc: &str) -> i64 {
+    pub(super) fn balance_of(&self, acc: &str) -> i64 {
         match acc.strip_prefix("cash:").and_then(|s| s.parse::<i64>().ok()) {
             Some(id) => self.snap.cash.get(&id).copied().unwrap_or(0),
             None => self.snap.bank,
@@ -54,6 +54,7 @@ impl LifeUi {
     }
 
     pub(super) fn tab_shop(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
+        game::fire_first(store, cfg, "shop_first_open");
         let day = chrono::Datelike::num_days_from_ce(&chrono::Local::now().date_naive()) as usize;
         let (de, en) = GREETINGS[day % GREETINGS.len()];
         section_card(ui, |ui| {
@@ -67,10 +68,19 @@ impl LifeUi {
             ui.add_space(4.0);
             self.account_combo(ui, "shop_buyer", bi("Bezahlen mit:", "Pay with:"));
             ui.label(RichText::new(bi("Alles Gekaufte kommt in die gemeinsame Vorratskammer.", "Everything bought goes to the shared pantry.")).color(COL_MUTED()).size(12.5));
+            ui.label(
+                RichText::new(bi(
+                    "💵 Futter und Spielzeug nur bar aus einer Geldbörse · 🏦 Einrichtung auch von der Bank",
+                    "💵 Food and toys in purse cash only · 🏦 furniture from the bank too",
+                ))
+                .color(COL_MUTED())
+                .size(12.5),
+            );
         });
 
         let offers = shop::todays_offers();
         let wish = shop::wishlist(cfg);
+        let gate = (shop::buyer_stage(&self.snap.pets, Speed::from_cfg(cfg), &self.buyer), game::discoveries(store));
         egui::Frame::new()
             .fill(COL_PANEL())
             .corner_radius(CornerRadius::same(12))
@@ -78,28 +88,29 @@ impl LifeUi {
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
                 ui.label(RichText::new(bi("🏷 Heutige Angebote – 30 % günstiger", "🏷 Today’s offers – 30 % off")).strong().size(16.0).color(COL_ACCENT_TEXT()));
-                for it in shop::CATALOG.iter().filter(|i| offers.contains(&i.id) && shop::available(i)) {
-                    self.item_row(ui, cfg, it, true, &wish);
+                for it in shop::CATALOG.iter().filter(|i| offers.contains(&i.id) && shop::in_season(i)) {
+                    self.item_row(ui, cfg, it, true, &wish, gate);
                 }
             });
         ui.add_space(8.0);
 
         for kind in [shop::Kind::Food, shop::Kind::Toy, shop::Kind::Furniture, shop::Kind::Wear] {
-            let items: Vec<_> = shop::CATALOG.iter().filter(|i| i.kind == kind && shop::available(i)).collect();
+            let items: Vec<_> = shop::CATALOG.iter().filter(|i| i.kind == kind && shop::in_season(i)).collect();
             if items.is_empty() {
                 continue;
             }
             section_card(ui, |ui| {
                 ui.label(RichText::new(kind_label(kind)).strong().size(16.0).color(COL_ACCENT_TEXT()));
                 for it in items {
-                    self.item_row(ui, cfg, it, offers.contains(&it.id), &wish);
+                    self.item_row(ui, cfg, it, offers.contains(&it.id), &wish, gate);
                 }
             });
         }
         self.inventory(ui, cfg, store);
     }
 
-    fn item_row(&mut self, ui: &mut egui::Ui, cfg: &Config, it: &'static shop::Item, offer: bool, wish: &[String]) {
+    /// One catalog line. `gate` = (buyer's stage, discoveries) for the unlock rule.
+    fn item_row(&mut self, ui: &mut egui::Ui, cfg: &Config, it: &'static shop::Item, offer: bool, wish: &[String], gate: (Stage, usize)) {
         ui.push_id(("item", it.id, offer), |ui| {
             ui.horizontal(|ui| {
                 let starred = wish.iter().any(|w| w == it.id);
@@ -113,14 +124,62 @@ impl LifeUi {
                 if offer {
                     ui.label(RichText::new("−30 %").color(COL_OK()).size(12.0));
                 }
+                if !shop::unlocked(it, gate.0, gate.1) {
+                    let (stage, finds) = shop::needs(it);
+                    let why = if gate.0 < stage {
+                        format!("🔒 {} {}", bi("ab", "from"), stage.label())
+                    } else if is_en() {
+                        format!("🔒 after {finds} discover{}", if finds == 1 { "y" } else { "ies" })
+                    } else {
+                        format!("🔒 nach {finds} {}", if finds == 1 { "Entdeckung" } else { "Entdeckungen" })
+                    };
+                    ui.label(RichText::new(why).color(COL_MUTED()).size(12.5));
+                    return;
+                }
+                let cash_only = shop::cash_only(it);
+                ui.label(RichText::new(if cash_only { "💵" } else { "🏦 💵" })).on_hover_text(if cash_only {
+                    bi("Nur Bargeld aus einer Geldbörse", "Purse cash only")
+                } else {
+                    bi("Bank oder Geldbörse", "Bank or purse")
+                });
                 let q = self.qty.entry(it.id).or_insert(1);
                 ui.add(egui::DragValue::new(q).range(1..=20).suffix("×"));
+                let total = price * *q;
                 let n = *q;
+                if self.buyer == "bank" && cash_only {
+                    // The bank can't pay this: offer cash from the selected pet's purse instead.
+                    self.withdraw_button(ui, total);
+                    return;
+                }
                 if ui.button(bi("Kaufen", "Buy")).clicked() {
                     self.pending = Some(Pending::Buy { account: self.buyer.clone(), item: it.id, n });
                 }
+                if self.buyer != "bank" && self.balance_of(&self.buyer) < total {
+                    self.withdraw_button(ui, total);
+                }
             });
         });
+    }
+
+    /// "🏧 Abheben": bank → purse for what's missing, confirmed in the usual modal. The purse then
+    /// becomes the payer so the next click buys.
+    fn withdraw_button(&mut self, ui: &mut egui::Ui, total: i64) {
+        let pet = if self.buyer == "bank" { self.selected().filter(|p| p.active).map_or(1, |p| p.id) } else { self.buyer.strip_prefix("cash:").and_then(|s| s.parse().ok()).unwrap_or(1) };
+        let purse = format!("cash:{pet}");
+        let need = total - self.balance_of(&purse);
+        if need <= 0 {
+            if ui.button(format!("{} {}", bi("Zahlen mit", "Pay with"), self.acc_label(&purse))).clicked() {
+                self.buyer = purse;
+            }
+        } else if self.snap.bank >= need {
+            let text = if is_en() { format!("🏧 Withdraw {need}🍪 → {}", self.acc_label(&purse)) } else { format!("🏧 {need}🍪 abheben → {}", self.acc_label(&purse)) };
+            if ui.button(text).clicked() {
+                self.pending = Some(Pending::Transfer { from: "bank".into(), to: purse.clone(), amount: need });
+                self.buyer = purse;
+            }
+        } else {
+            ui.label(RichText::new(bi("Nur Bargeld – zu wenig Geld", "Cash only – not enough money")).color(COL_WARN()).size(12.5));
+        }
     }
 
     fn inventory(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
@@ -170,6 +229,7 @@ impl LifeUi {
 
     pub(super) fn tab_bank(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
         let ctx = ui.ctx().clone();
+        self.econ_modal(&ctx, cfg, store);
         section_card(ui, |ui| {
             ui.label(RichText::new(bi("💰 Kontostände", "💰 Balances")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             let bank = smooth(&ctx, cfg, "bank_bal", self.snap.bank as f32, 0.8);
@@ -208,18 +268,19 @@ impl LifeUi {
                 format!("{} schuldet {debt}🍪. Zinsen: {} % pro Tag, höchstens 500🍪 insgesamt.", p.name, career::LOAN_RATE_DAY * 100.0)
             };
             ui.label(RichText::new(line).color(if debt > 0 { COL_WARN() } else { COL_TEXT() }));
+            ui.label(RichText::new(bi("Auszahlung und Tilgung laufen über die gemeinsame Bank.", "Paid out to and repaid from the shared bank.")).color(COL_MUTED()).size(12.5));
             let room = 500 - debt;
             ui.horizontal(|ui| {
                 ui.add_enabled(room >= 10, egui::DragValue::new(&mut self.loan_amt).range(10..=room.max(10)).suffix("🍪"));
                 if ui.add_enabled(room >= 10, egui::Button::new(bi("Kredit aufnehmen", "Take loan"))).clicked() {
-                    self.pending = Some(Pending::Loan { pet: p.id, amount: self.loan_amt.min(room) });
+                    self.ask(ui.ctx(), Pending::Loan { pet: p.id, amount: self.loan_amt.min(room) });
                 }
             });
             if debt > 0 {
                 ui.horizontal(|ui| {
                     ui.add(egui::DragValue::new(&mut self.repay_amt).range(1..=debt).suffix("🍪"));
-                    if ui.add_enabled(cash > 0, egui::Button::new(bi("Tilgen", "Repay"))).clicked() {
-                        self.pending = Some(Pending::Repay { pet: p.id, amount: self.repay_amt.min(debt) });
+                    if ui.add_enabled(self.snap.bank > 0, egui::Button::new(bi("Tilgen", "Repay"))).clicked() {
+                        self.ask(ui.ctx(), Pending::Repay { pet: p.id, amount: self.repay_amt.min(debt).min(self.snap.bank) });
                     }
                 });
             }

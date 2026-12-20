@@ -6,7 +6,7 @@ use super::{log_event, Pet, Speed};
 use crate::config::Config;
 use crate::memory_store::MemoryStore;
 use chrono::{Datelike, Local};
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 
 pub struct Ticker {
     pub symbol: &'static str,
@@ -39,12 +39,17 @@ pub const TICKERS: &[Ticker] = &[
     Ticker { symbol: "MSTR", name: "Meowster", coin: true, base: 12.0, vol: 0.09, dividend: 0.0 },
 ];
 
-/// 3 stocks + 2 coins at start, one more every 5 active days of the oldest adult.
+/// Tickers open for buying: 3 stocks + 2 coins for any adult (adopted or taken over), one more
+/// every 5 active growth days of the most active pet and one per story discovery.
+fn open(store: &MemoryStore) -> usize {
+    (5 + active_days(store) / 5 + super::discoveries(store)).min(TICKERS.len())
+}
+
+/// Listed tickers. Sandbox mode lists all of them (mirrored by goals::tick).
 pub fn unlocked(store: &MemoryStore) -> &'static [Ticker] {
     if store.get_stat("game_sandbox").as_deref() == Some("1") {
-        return TICKERS; // sandbox mode (mirrored by goals::tick)
+        return TICKERS;
     }
-    let days = active_days(store);
     // Anything still held (e.g. bought in sandbox) stays listed so it can be sold.
     let held: Vec<String> = store
         .with_db(|db| {
@@ -53,12 +58,12 @@ pub fn unlocked(store: &MemoryStore) -> &'static [Ticker] {
             rows
         })
         .unwrap_or_default();
-    let n = held.iter().filter_map(|s| TICKERS.iter().position(|t| t.symbol == s)).map(|i| i + 1).fold(5 + days / 5, usize::max);
-    &TICKERS[..n.min(TICKERS.len())]
+    let n = held.iter().filter_map(|s| TICKERS.iter().position(|t| t.symbol == s)).map(|i| i + 1).fold(open(store), usize::max);
+    &TICKERS[..n]
 }
 
-/// Real calendar days the app ran (written by sim::tick), not growth progress: Kylie starts as an
-/// adult with `days` = 36..180, which would open the whole market on day one.
+/// Active growth days (granted by goals::grow for real successes), not growth progress: Kylie
+/// starts as an adult with `days` = 36..180, which would open the whole market on day one.
 fn active_days(store: &MemoryStore) -> usize {
     store.with_db(|db| db.query_row("SELECT COALESCE(MAX(active_days), 0) FROM pets", [], |r| r.get::<_, i64>(0))).unwrap_or(0).max(0) as usize
 }
@@ -136,13 +141,15 @@ fn check(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, consent: Cons
     unlocked(store).iter().find(|t| t.symbol == symbol).ok_or(MoneyError::Invalid)
 }
 
+/// Depot trades are paid from and paid into the shared bank.
+pub const ACCOUNT: &str = "bank";
+
 /// Buys for a whole-coin budget (fractional shares allowed). Returns quantity bought.
 pub fn buy(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, spend: i64, consent: Consent) -> Result<f64, MoneyError> {
     let t = check(cfg, store, p, symbol, consent)?;
     // Held-but-locked tickers (left over from sandbox) are listed for selling only.
     let sandbox = store.get_stat("game_sandbox").as_deref() == Some("1");
-    let days = active_days(store);
-    if !sandbox && !TICKERS[..(5 + days / 5).min(TICKERS.len())].iter().any(|x| x.symbol == symbol) {
+    if !sandbox && !TICKERS[..open(store)].iter().any(|x| x.symbol == symbol) {
         return Err(MoneyError::Invalid);
     }
     if spend <= 0 {
@@ -152,7 +159,7 @@ pub fn buy(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, spend: i64,
     store
         .with_db(|db| {
             let tx = db.transaction()?;
-            if let Err(e) = money::book(&tx, &p.cash_account(), -spend, &format!("Kauf {}", t.name), Some(t.symbol)) {
+            if let Err(e) = money::book(&tx, ACCOUNT, -spend, &format!("Kauf {} ({})", t.name, p.name), Some(t.symbol)) {
                 return Ok(Err(e));
             }
             tx.execute(
@@ -166,22 +173,24 @@ pub fn buy(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, spend: i64,
         .map_err(MoneyError::from)?
 }
 
-/// Sells everything of one symbol at today's price. Returns proceeds.
+/// Sells everything of one symbol at today's price. Returns proceeds. Reading and deleting the
+/// position happen in one transaction: two sells of the same position pay once.
 pub fn sell_all(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, consent: Consent) -> Result<i64, MoneyError> {
     let t = check(cfg, store, p, symbol, consent)?;
-    let (q, _) = holding(store, p.id, symbol);
-    if q <= 0.0 {
-        return Err(MoneyError::Insufficient);
-    }
-    let proceeds = (q * price(t)).floor() as i64;
+    let px = price(t);
     store
         .with_db(|db| {
             let tx = db.transaction()?;
-            tx.execute("DELETE FROM holdings WHERE pet_id=?1 AND symbol=?2", params![p.id, t.symbol])?;
-            if proceeds > 0 {
-                if let Err(e) = money::book(&tx, &p.cash_account(), proceeds, &format!("Verkauf {}", t.name), Some(t.symbol)) {
-                    return Ok(Err(e));
-                }
+            let q: f64 = tx
+                .query_row("SELECT qty FROM holdings WHERE pet_id=?1 AND symbol=?2", params![p.id, t.symbol], |r| r.get(0))
+                .optional()?
+                .unwrap_or(0.0);
+            if q <= 0.0 || tx.execute("DELETE FROM holdings WHERE pet_id=?1 AND symbol=?2", params![p.id, t.symbol])? != 1 {
+                return Ok(Err(MoneyError::Insufficient));
+            }
+            let proceeds = (q * px).floor() as i64;
+            if let Err(e) = money::book(&tx, ACCOUNT, proceeds, &format!("Verkauf {} ({})", t.name, p.name), Some(t.symbol)) {
+                return Ok(Err(e));
             }
             tx.commit()?;
             Ok(Ok(proceeds))
@@ -203,8 +212,8 @@ pub fn new_day(store: &MemoryStore, cfg: &Config, p: &Pet) -> Vec<String> {
     }
     let pay = total.floor() as i64;
     if pay > 0 {
-        money::earn(store, &p.cash_account(), pay, "Dividenden");
-        return vec![format!("📈 {} bekam {pay}🍪 Dividende.", p.name)];
+        money::earn(store, ACCOUNT, pay, &format!("Dividenden ({})", p.name));
+        return vec![format!("📈 {} bekam {pay}🍪 Dividende auf die Bank.", p.name)];
     }
     Vec::new()
 }
@@ -245,9 +254,48 @@ mod tests {
         assert_eq!(holding(&store, 1, "PFOT").0, 0.0);
         let q = buy(&cfg, &store, &k, "PFOT", 20, Consent::confirmed()).unwrap();
         assert!(q > 0.0);
-        assert_eq!(money::balance(&store, "cash:1"), 5);
+        assert_eq!((money::balance(&store, "bank"), money::balance(&store, "cash:1")), (30, 25), "depot trades use the bank");
         let back = sell_all(&cfg, &store, &k, "PFOT", Consent::confirmed()).unwrap();
         assert!((19..=20).contains(&back), "same-day round trip loses at most rounding: {back}");
+        assert_eq!(money::balance(&store, "bank"), 30 + back);
         assert_eq!(sell_all(&cfg, &store, &k, "PFOT", Consent::confirmed()), Err(MoneyError::Insufficient));
+        // Two sells of the same position from stale views (double click, second dialog): paid once.
+        buy(&cfg, &store, &k, "MIAU", 10, Consent::confirmed()).unwrap();
+        let (view_a, view_b) = (pet(&store, 1).unwrap(), pet(&store, 1).unwrap());
+        let bank = money::balance(&store, "bank");
+        let got = sell_all(&cfg, &store, &view_a, "MIAU", Consent::confirmed()).unwrap();
+        assert_eq!(sell_all(&cfg, &store, &view_b, "MIAU", Consent::confirmed()), Err(MoneyError::Insufficient));
+        assert_eq!(money::balance(&store, "bank"), bank + got);
+    }
+
+    #[test]
+    fn adopted_adult_starts_small_discoveries_open_more_and_sandbox_keeps_holdings() {
+        let store = crate::game::test_store("market_start");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        ensure_kylie(&cfg, &store);
+        let id = adopt(&store, "Luna", "cat_luna", Stage::Adult, Speed::Normal, serde_json::json!({})).unwrap();
+        let open = unlocked(&store);
+        assert_eq!((open.iter().filter(|t| !t.coin).count(), open.iter().filter(|t| t.coin).count()), (3, 2));
+        let luna = pet(&store, id).unwrap();
+        buy(&cfg, &store, &luna, "MEOW", 10, Consent::confirmed()).unwrap();
+        assert_eq!(buy(&cfg, &store, &luna, "KUSH", 10, Consent::confirmed()), Err(MoneyError::Invalid));
+        // A story discovery opens one more ticker.
+        store.with_db(|db| db.execute("INSERT INTO story(profile, key, value) VALUES ('main', 'found:G01', '1')", [])).unwrap();
+        assert_eq!(unlocked(&store).len(), 6);
+        // Switching to sandbox and back never touches regular holdings or accounts.
+        let now = chrono::Local::now().timestamp() as f64;
+        crate::game::goals::tick(&store, &cfg, now); // one-time achievements out of the way
+        let snap = || {
+            let accts = ["bank", "cash:1", &format!("cash:{id}")].map(|a| money::balance(&store, a));
+            (accts, holding(&store, id, "MEOW"))
+        };
+        let before = snap();
+        crate::game::goals::set_mode(&cfg, "sandbox");
+        crate::game::goals::tick(&store, &cfg, now + 60.0);
+        assert_eq!(unlocked(&store).len(), TICKERS.len());
+        crate::game::goals::set_mode(&cfg, "story");
+        crate::game::goals::tick(&store, &cfg, now + 120.0);
+        assert_eq!(snap(), before);
+        assert_eq!(unlocked(&store).len(), 6);
     }
 }

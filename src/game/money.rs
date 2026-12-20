@@ -6,8 +6,8 @@ use rusqlite::{params, Transaction};
 
 /// Proof that the player confirmed this trade/loan in the UI. Created only by a confirm click
 /// (`Consent::confirmed()`); automatic systems (absence feeding, wages) use `Consent::automatic`,
-/// which `trade`/`loan` refuse.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// which `trade`/`loan` refuse. Neither `Copy` nor `Clone`: every action consumes its own yes.
+#[derive(Debug)]
 pub struct Consent {
     by_player: bool,
 }
@@ -20,7 +20,7 @@ impl Consent {
     pub fn automatic() -> Self {
         Consent { by_player: false }
     }
-    pub fn by_player(self) -> bool {
+    pub fn by_player(&self) -> bool {
         self.by_player
     }
 }
@@ -29,6 +29,8 @@ impl Consent {
 pub enum MoneyError {
     NoConsent,
     Insufficient,
+    /// Paid from the bank where only cash is accepted (small everyday purchases).
+    CashOnly,
     Invalid,
     Db(String),
 }
@@ -38,6 +40,7 @@ impl std::fmt::Display for MoneyError {
         f.write_str(match self {
             MoneyError::NoConsent => crate::dialogs::bi("Nicht bestätigt", "Not confirmed"),
             MoneyError::Insufficient => crate::dialogs::bi("Nicht genug Geld", "Not enough money"),
+            MoneyError::CashOnly => crate::dialogs::bi("Nur mit Bargeld aus der Geldbörse", "Cash from a purse only"),
             MoneyError::Invalid => crate::dialogs::bi("Ungültig", "Invalid"),
             MoneyError::Db(e) => e,
         })
@@ -113,20 +116,6 @@ pub fn transfer(
             }
         })
         .map_err(MoneyError::from)?
-}
-
-/// Automatic spending the player enabled in settings (absence care). Never a trade.
-pub(crate) fn auto_debit(store: &MemoryStore, from: &str, amount: i64, memo: &str) -> bool {
-    store
-        .with_db(|db| {
-            let tx = db.transaction()?;
-            if book(&tx, from, -amount, memo, None).is_err() {
-                return Ok(false);
-            }
-            tx.commit()?;
-            Ok(true)
-        })
-        .unwrap_or(false)
 }
 
 /// Income from the world (wages, dividends, quest rewards).
@@ -232,8 +221,6 @@ mod tests {
         assert_eq!(ledger(&store, None, 100).len(), rows + 2);
         assert_eq!(transfer(&store, Some("bank"), Some("bank"), 1, "x", Consent::confirmed()), Err(MoneyError::Invalid));
         assert_eq!(transfer(&store, None, Some("bank"), -1, "x", Consent::confirmed()), Err(MoneyError::Invalid));
-        assert!(!auto_debit(&store, "cash:1", 999, "x"));
-        assert_eq!(balance(&store, "cash:1"), 15);
         // Items
         assert!(take_item(&store, "1", "food:kibble"));
         assert_eq!(qty(&store, "shared", "food:kibble"), 5);

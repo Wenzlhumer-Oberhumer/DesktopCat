@@ -1,4 +1,6 @@
 //! Jobs (adults only, one shift per active day, 2–10 min), loans, real estate and small companies.
+//! The big money (wages, loans, property, business income) runs through the shared bank;
+//! purses keep the small change from quests and expeditions.
 
 use super::money::{self, Consent, MoneyError};
 use super::{log_event, save_pet, Difficulty, Pet, Speed};
@@ -94,8 +96,7 @@ pub fn start_shift(cfg: &Config, store: &MemoryStore, p: &mut Pet, id: &str) -> 
     true
 }
 
-/// Pays finished shifts exactly once. Call from the sim tick / UI.
-/// Pays a finished shift exactly once. The paid flag is checked and set inside the same DB
+/// Pays a finished shift exactly once, into the shared bank. The paid flag is checked and set inside the same DB
 /// transaction as the booking, so the sim tick and the "Lohn abholen" button can't both pay.
 /// Always refreshes `p.habits["shift"]` from the DB so a stale copy never un-pays a shift.
 pub fn settle(cfg: &Config, store: &MemoryStore, p: &mut Pet) -> Option<String> {
@@ -113,7 +114,7 @@ pub fn settle(cfg: &Config, store: &MemoryStore, p: &mut Pet) -> Option<String> 
             habits["shift"]["paid"] = serde_json::json!(true);
             tx.execute("UPDATE pets SET habits=?2 WHERE id=?1", params![p.id, habits.to_string()])?;
             let pay = pay_for(j);
-            if money::book(&tx, &p.cash_account(), pay, &format!("Lohn: {}", j.de), Some(j.id)).is_err() {
+            if money::book(&tx, BANK, pay, &format!("Lohn {}: {}", p.name, j.de), Some(j.id)).is_err() {
                 return Ok((shift, None));
             }
             tx.commit()?;
@@ -124,10 +125,14 @@ pub fn settle(cfg: &Config, store: &MemoryStore, p: &mut Pet) -> Option<String> 
         p.habits["shift"] = state;
     }
     let (j, pay) = paid_job?;
-    let line = format!("{} {} hat {pay}🍪 verdient ({}).", j.icon, p.name, j.name());
+    let line = format!("{} {} hat {pay}🍪 verdient ({}) – auf der Bank.", j.icon, p.name, j.name());
     log_event(store, Some(p.id), "work", &line);
+    super::fire_first(store, cfg, "first_shift_paid");
     Some(line)
 }
+
+/// Wages, loans, property and business income: the shared bank account.
+pub const BANK: &str = "bank";
 
 // ---------- loans ----------
 
@@ -147,7 +152,7 @@ pub fn take_loan(store: &MemoryStore, p: &Pet, amount: i64, consent: Consent) ->
                 "INSERT INTO loans(pet_id, principal, rate, remaining, taken) VALUES (?1, ?2, ?3, ?2, strftime('%s','now'))",
                 params![p.id, amount, LOAN_RATE_DAY],
             )?;
-            if let Err(e) = money::book(&tx, &p.cash_account(), amount, "Kredit", Some("bank-loan")) {
+            if let Err(e) = money::book(&tx, BANK, amount, &format!("Kredit ({})", p.name), Some("bank-loan")) {
                 return Ok(Err(e));
             }
             tx.commit()?;
@@ -173,7 +178,7 @@ pub fn repay(store: &MemoryStore, p: &Pet, amount: i64, consent: Consent) -> Res
     store
         .with_db(|db| {
             let tx = db.transaction()?;
-            if let Err(e) = money::book(&tx, &p.cash_account(), -pay, "Kredit-Tilgung", Some("bank-loan")) {
+            if let Err(e) = money::book(&tx, BANK, -pay, &format!("Kredit-Tilgung ({})", p.name), Some("bank-loan")) {
                 return Ok(Err(e));
             }
             let mut left = pay;
@@ -237,8 +242,8 @@ pub fn new_day(store: &MemoryStore, cfg: &Config, p: &Pet) -> Vec<String> {
         }
     }
     if income > 0 {
-        money::earn(store, &p.cash_account(), income, "Miete & Geschäfte");
-        out.push(format!("🏢 {} hat heute {income}🍪 Einnahmen.", p.name));
+        money::earn(store, BANK, income, &format!("Miete & Geschäfte ({})", p.name));
+        out.push(format!("🏢 {} hat heute {income}🍪 Einnahmen auf der Bank.", p.name));
     }
     let d = debt(store, p.id);
     if d > 0 {
@@ -258,17 +263,28 @@ pub fn buy_asset(store: &MemoryStore, cfg: &Config, p: &Pet, id: &str, consent: 
     if !p.stage(Speed::from_cfg(cfg)).0.is_adult() {
         return Err(MoneyError::Invalid);
     }
-    let price = ((a.price as f64) * Difficulty::from_cfg(cfg).cost() * super::shop::inflation(cfg)).round() as i64;
+    let price = asset_price(cfg, a);
     store
         .with_db(|db| {
             let tx = db.transaction()?;
-            let r = money::book(&tx, &p.cash_account(), -price, a.de, Some(a.id)).and_then(|_| money::add_item(&tx, &p.id.to_string(), a.id, 1));
+            let r = money::book(&tx, BANK, -price, &format!("{} ({})", a.de, p.name), Some(a.id))
+                .and_then(|_| money::add_item(&tx, &p.id.to_string(), a.id, 1));
             match r {
                 Ok(()) => tx.commit().map(|_| Ok(())),
                 Err(e) => Ok(Err(e)),
             }
         })
-        .map_err(MoneyError::from)?
+        .map_err(MoneyError::from)??;
+    // ponytail: the game has no boutique; a first own business stands in for "first own product".
+    if a.id.starts_with("biz:") {
+        super::fire_first(store, cfg, "boutique_product");
+    }
+    Ok(())
+}
+
+/// Price after difficulty and inflation (also shown before confirming).
+pub fn asset_price(cfg: &Config, a: &Asset) -> i64 {
+    ((a.price as f64) * Difficulty::from_cfg(cfg).cost() * super::shop::inflation(cfg)).round() as i64
 }
 
 #[cfg(test)]
@@ -292,23 +308,34 @@ mod tests {
         k.habits["shift"]["until"] = serde_json::json!(1.0);
         save_pet(&store, &k);
         let mut stale = pet(&store, 1).unwrap(); // e.g. the sim tick's copy, loaded before the click
-        let before = money::balance(&store, "cash:1");
+        let (before, cash) = (money::balance(&store, BANK), money::balance(&store, "cash:1"));
         assert!(settle(&cfg, &store, &mut k).is_some());
         assert!(settle(&cfg, &store, &mut k).is_none(), "never paid twice");
         assert!(settle(&cfg, &store, &mut stale).is_none(), "a stale copy can't pay again");
         assert_eq!(stale.habits["shift"]["paid"], true, "and is refreshed so its save won't un-pay");
-        assert!(money::balance(&store, "cash:1") > before);
+        assert!(money::balance(&store, BANK) > before, "wages go to the shared bank");
+        assert_eq!(money::balance(&store, "cash:1"), cash);
+        assert!(crate::story::Story::new(&store, "main").event_seen("first_shift_paid"));
         assert_eq!(shift_state(&cfg, &k), Shift::DoneToday);
         // Loans need consent and are capped.
         assert_eq!(take_loan(&store, &k, 100, Consent::automatic()), Err(MoneyError::NoConsent));
+        let bank = money::balance(&store, BANK);
         take_loan(&store, &k, 100, Consent::confirmed()).unwrap();
         assert_eq!(take_loan(&store, &k, 450, Consent::confirmed()), Err(MoneyError::Invalid));
-        assert_eq!(debt(&store, 1), 100);
+        assert_eq!((debt(&store, 1), money::balance(&store, BANK)), (100, bank + 100));
         assert_eq!(repay(&store, &k, 40, Consent::confirmed()), Ok(40));
-        assert_eq!(debt(&store, 1), 60);
+        assert_eq!((debt(&store, 1), money::balance(&store, BANK)), (60, bank + 60));
         // Kitten cannot buy property.
         let kitten = pet(&store, kid).unwrap();
         assert_eq!(buy_asset(&store, &cfg, &kitten, "biz:stand", Consent::confirmed()), Err(MoneyError::Invalid));
-        assert_eq!(buy_asset(&store, &cfg, &k, "biz:stand", Consent::confirmed()), Err(MoneyError::Insufficient));
+        assert_eq!(buy_asset(&store, &cfg, &k, "estate:house", Consent::confirmed()), Err(MoneyError::Insufficient));
+        // Property is paid from the bank; a first business is the story's "first own product".
+        money::earn(&store, BANK, 300, "test");
+        let (bank, price) = (money::balance(&store, BANK), asset_price(&cfg, &ASSETS[2]));
+        assert!(!crate::story::Story::new(&store, "main").event_seen("boutique_product"));
+        buy_asset(&store, &cfg, &k, "biz:stand", Consent::confirmed()).unwrap();
+        assert_eq!(money::balance(&store, BANK), bank - price);
+        assert_eq!(money::qty(&store, "1", "biz:stand"), 1);
+        assert!(crate::story::Story::new(&store, "main").event_seen("boutique_product"));
     }
 }

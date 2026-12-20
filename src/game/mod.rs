@@ -377,6 +377,21 @@ pub fn enabled(cfg: &Config, system: &str) -> bool {
     cfg.get_bool(&format!("game.{system}"), true)
 }
 
+/// Story secrets found in the regular profile; they unlock shop goods and market tickers.
+pub fn discoveries(store: &MemoryStore) -> usize {
+    store
+        .with_db(|db| db.query_row("SELECT COUNT(*) FROM story WHERE profile='main' AND key LIKE 'found:%'", [], |r| r.get::<_, i64>(0)))
+        .unwrap_or(0)
+        .max(0) as usize
+}
+
+/// Reports a "first time" game event to the story once per profile (tabs call this every frame).
+pub fn fire_first(store: &MemoryStore, cfg: &Config, name: &str) {
+    if !crate::story::Story::new(store, crate::story::profile(cfg)).event_seen(name) {
+        crate::story::fire(store, cfg, name);
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn test_store(tag: &str) -> MemoryStore {
     let dir = std::env::temp_dir().join(format!("dc_game_{tag}_{}", format!("{}_{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos())));
