@@ -59,9 +59,9 @@ impl State {
                 v.extend([
                 I::new(bi("Kylies Welt","Kylie’s world"), '\u{E80F}', Run(OpenLife)),
                 if self.news {
-                    I::new(bi("✉ Post · neu","✉ Post · new"), '\u{E715}', Run(OpenPost))
+                    I::new(bi("Post · neu","Post · new"), '\u{E715}', Run(OpenPost))
                 } else {
-                    I::new(bi("✉ Post","✉ Post"), '\u{E715}', Run(OpenPost))
+                    I::new(bi("Post","Post"), '\u{E715}', Run(OpenPost))
                 },
                 I::new(bi("Chat öffnen","Open chat"), '\u{E8BD}', Run(OpenChat)),
                 if self.indoors {
