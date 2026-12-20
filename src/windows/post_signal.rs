@@ -15,20 +15,15 @@ pub struct PostSignal {
     at: Option<(i32, i32)>,
 }
 
-impl Default for PostSignal {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl PostSignal {
-    pub fn new() -> Self {
-        let win = LayeredWindow::new("DesktopCatPost", true, false, true);
+    /// `topmost` like the pet, so the door never floats above windows the pet stays behind.
+    pub fn new(topmost: bool) -> Self {
+        let win = LayeredWindow::new("DesktopCatPost", topmost, false, true);
         win.set_cursor(CursorShape::Hand);
         Self { win, at: None }
     }
 
-    /// `at`: bottom-left anchor (right edge of the bed, on its floor line); None hides it.
+    /// `at`: bottom-left anchor (beside the bed, on its floor line); None hides it.
     pub fn set(&mut self, at: Option<(i32, i32)>) {
         if at == self.at {
             return;

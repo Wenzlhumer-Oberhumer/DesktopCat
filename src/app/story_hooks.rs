@@ -39,7 +39,7 @@ impl App {
         }
         self.last_story_t = Instant::now();
         let fullscreen = self.cat_fullscreen_hidden || self.bed_fullscreen_hidden;
-        let App { cfg, store, bed, season_world, post_signal, .. } = self;
+        let App { cfg, store, pet, bed, season_world, post_signal, .. } = self;
         let st = Story::new(store, story::profile(cfg));
 
         // The season the desktop is showing counts as "seen" (S1–S7 unlock).
@@ -54,8 +54,15 @@ impl App {
 
         crate::windows::house::arrive_story_pieces(cfg, store);
 
-        // Signal next to the bed (where the yellow door is); hidden with everything else.
-        let at = (visible && bed.visible_enabled && post_news(store, cfg)).then_some((bed.x + BED_W - 6, bed.y + BED_H - 4));
+        // Signal next to the bed (where the yellow door is), else at the pet's feet; hidden with
+        // everything else.
+        let anchor = if bed.visible_enabled {
+            (bed.x + BED_W - 6, bed.y + BED_H - 4)
+        } else {
+            let w = pet.physics.window_size();
+            (pet.physics.x.round() as i32 + w - 10, pet.physics.y.round() as i32 + w)
+        };
+        let at = (visible && post_news(store, cfg)).then_some(anchor);
         post_signal.set(at);
 
         let now = Local::now();

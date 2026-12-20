@@ -1537,6 +1537,21 @@ fn ease(ui: &egui::Ui, id: impl std::hash::Hash, target: f32) -> f32 {
     ui.ctx().animate_value_with_time(egui::Id::new(("story_pic", id)), target, t)
 }
 
+/// 0→1 over `secs` since this picture first appeared (1 at once with reduced motion).
+fn since(ui: &egui::Ui, id: &str, secs: f64) -> f32 {
+    if crate::theme::reduced_motion() {
+        return 1.0;
+    }
+    let now = ui.input(|i| i.time);
+    let key = egui::Id::new(("story_pic_since", id));
+    let start = ui.ctx().memory_mut(|m| *m.data.get_temp_mut_or_insert_with(key, || now));
+    let t = ((now - start) / secs).clamp(0.0, 1.0) as f32;
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    t
+}
+
 fn caption(p: &egui::Painter, at: egui::Pos2, text: &str) {
     p.text(at, egui::Align2::CENTER_TOP, text, egui::FontId::proportional(12.5), INK);
 }
@@ -1597,10 +1612,10 @@ impl StoryUi {
         let cushion = egui::Rect::from_center_size(egui::pos2(cx, sill.top() - 6.0), Vec2::new(150.0, 22.0));
         // The yellow door in the wood, right where the cushion used to cover it.
         let shift = ease(ui, "kylie_slide", if moved { 1.0 } else { 0.0 });
-        let door = egui::Rect::from_min_size(egui::pos2(cushion.right() - 34.0, sill.top() + 4.0), Vec2::new(20.0, 26.0));
+        let door = egui::Rect::from_min_size(egui::pos2(cushion.right() - paw + 1.0, sill.top() + 3.0), Vec2::new(paw - 2.0, 24.0));
         if shift > 0.05 {
-            p.rect_filled(door, CornerRadius { nw: 9, ne: 9, sw: 1, se: 1 }, DOOR.gamma_multiply(shift));
-            p.circle_filled(egui::pos2(door.right() - 5.0, door.center().y + 3.0), 1.6, INK.gamma_multiply(shift));
+            p.rect_filled(door, CornerRadius { nw: 7, ne: 7, sw: 1, se: 1 }, DOOR.gamma_multiply(shift));
+            p.circle_filled(egui::pos2(door.right() - 4.0, door.center().y + 3.0), 1.4, INK.gamma_multiply(shift));
         }
         let c = cushion.translate(Vec2::new(-paw * shift, 0.0));
         p.rect_filled(c, 11.0, Color32::from_rgb(236, 150, 160));
@@ -1613,7 +1628,7 @@ impl StoryUi {
         p.image(tex, kylie, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
         if letter && !moved {
             // The torn paper strip creeping out from under the cushion.
-            let out = ease(ui, "letter_out", 1.0);
+            let out = since(ui, "letter_out", 0.9);
             let strip = egui::Rect::from_min_size(egui::pos2(cushion.right() - 40.0 + 46.0 * out, cushion.bottom() - 4.0), Vec2::new(44.0, 10.0));
             p.rect_filled(strip, 1.0, Color32::WHITE);
             p.rect_stroke(strip, 1.0, Stroke::new(1.0, INK), egui::StrokeKind::Inside);
@@ -1843,17 +1858,23 @@ fn pet_facts(cfg: &Config, store: &MemoryStore, pets: &[Pet]) -> Vec<(String, St
     out
 }
 
-/// "Einführung überspringen" (contract of `Story::skip_intro`, see story::mod): the gesture
-/// defaults to "platz" if unset, the free towel is paid, H01 and H02 count as done.
-/// ponytail: shim until the engine branch lands `Story::skip_intro`; then call that instead.
+/// "Einführung überspringen" (same as the engine's `Story::skip_intro`): the gesture defaults to
+/// "platz" if unset, every H01/H02 reward is paid (the free towel included), both count as done.
+/// ponytail: shim until the engine branch lands `Story::skip_intro`; then call `st.skip_intro()`.
 fn skip_intro(st: &Story) {
     st.set("intro_skipped", "1");
     if st.get("h01_geste").is_none() {
         st.set("h01_geste", "platz");
     }
-    st.reward("handtuch", "furniture");
-    st.set("scene:H01", "done");
-    st.set("scene:H02", "done");
+    for id in ["H01", "H02"] {
+        let Some(s) = story::book().scene(id) else { continue };
+        for x in s.steps.iter().filter(|x| x.when.as_deref().is_none_or(|c| st.cond(c))) {
+            if let StepKind::Reward { id, kind, .. } = &x.kind {
+                st.reward(id, kind);
+            }
+        }
+        st.set(&format!("scene:{id}"), "done");
+    }
 }
 
 impl Story<'_> {
