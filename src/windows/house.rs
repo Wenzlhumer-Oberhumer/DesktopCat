@@ -233,7 +233,7 @@ pub const STORY_PIECES: [(&str, &str, &str); 4] = [
     ("handtuch", "🧺 Gefaltetes Handtuch", "🧺 Folded towel"),
     ("posttuer", "🚪 Gelbe Posttür", "🚪 Yellow post door"),
     ("porto", "🐕 Porto, der Spielzeughund", "🐕 Porto, the toy dog"),
-    ("presse", "🖨 Druckerpresse", "🖨 Printing press"),
+    ("presse", "📰 Druckerpresse", "📰 Printing press"),
 ];
 
 /// Door, Porto and press arrive by themselves, once each, in Kylie's room (the towel is the

@@ -321,7 +321,8 @@ pub fn run_app(seasons_only: bool) {
     );
     pet.worn = parse_worn(&cfg);
     pet.set_weather_accessories(compute_auto_accessories(&cfg, &pet.character_id, None));
-    let mut bed = BedWindow::new(bed_pos, bed_visible, cfg.get_bool("furniture.always_on_top", false));
+    let app_bed_topmost = cfg.get_bool("furniture.always_on_top", false);
+    let mut bed = BedWindow::new(bed_pos, bed_visible, app_bed_topmost);
     let mut yarn = YarnBallWindow::new(always_on_top);
     let mut laser = LaserPointerWindow::new(always_on_top);
     let bubble = SpeechBubble::new(always_on_top);
@@ -425,7 +426,7 @@ pub fn run_app(seasons_only: bool) {
     let next_frame = Instant::now();
     let mut app = App {
         seasons_only, smoke_test, cfg, store, opacity, always_on_top, multi_monitor, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, photo_flash, season_world, tray_host, dialogs, pending_update, current_weather, last_care_t, last_friend_t, last_full_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, running, tick_count, frame, streaming_reply, cfg_dirty, last_zorder_fix, ctx_tracker, collectible, companions_raw, companions, companion_meet, room_raw, room, reminders, last_cfg_flush,
-        post_signal: crate::windows::post_signal::PostSignal::new(always_on_top),
+        post_signal: crate::windows::post_signal::PostSignal::new(app_bed_topmost),
         last_story_t: Instant::now(), next_frame, bg_tx, bg_rx,
         raw_events: Vec::new(),
         win_actions: Vec::new(),

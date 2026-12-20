@@ -13,14 +13,16 @@ const H: i32 = 34;
 pub struct PostSignal {
     win: LayeredWindow,
     at: Option<(i32, i32)>,
+    /// Post is waiting (refreshed every few seconds by the app).
+    pub news: bool,
 }
 
 impl PostSignal {
-    /// `topmost` like the pet, so the door never floats above windows the pet stays behind.
+    /// `topmost` like the bed it stands beside.
     pub fn new(topmost: bool) -> Self {
         let win = LayeredWindow::new("DesktopCatPost", topmost, false, true);
         win.set_cursor(CursorShape::Hand);
-        Self { win, at: None }
+        Self { win, at: None, news: false }
     }
 
     /// `at`: bottom-left anchor (beside the bed, on its floor line); None hides it.

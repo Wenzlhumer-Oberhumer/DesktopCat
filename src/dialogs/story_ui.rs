@@ -99,7 +99,7 @@ fn reward_label(id: &str) -> String {
             None if motif == "kylie" => "Kylie".into(),
             None => motif.to_string(),
         };
-        return format!("{} {what} · {date}", bi("🖨 Druck: Marke", "🖨 Print: stamp"));
+        return format!("{} {what} · {date}", bi("📰 Druck: Marke", "📰 Print: stamp"));
     }
     let b = story::book();
     b.scenes
@@ -1589,7 +1589,11 @@ impl StoryUi {
                 self.cushion(ui, cfg, moved, true);
             }
             "H12" => {
-                let gap = s.steps.get(i).is_some_and(|x| x.when.as_deref().is_some_and(|w| w.contains("h01_geste=platz") || w.trim() == "!h01_geste"));
+                // The gesture beat for "platz", and for everyone the closing beat right before the
+                // yellow door is handed over ("eine Pfotenbreite neben die Tür").
+                let door_at = s.steps.iter().position(|x| matches!(&x.kind, StepKind::Reward { id, .. } if id == "posttuer"));
+                let gap = door_at.is_some_and(|d| i + 1 == d)
+                    || s.steps.get(i).is_some_and(|x| x.when.as_deref().is_some_and(|w| w.contains("h01_geste=platz") || w.trim() == "!h01_geste"));
                 if gap && !end {
                     // The remembered detail: exactly one paw width, like on the very first day.
                     self.cushion(ui, cfg, true, false);
@@ -1668,14 +1672,14 @@ impl StoryUi {
             _ => ("↔", bi("Eine Pfotenbreite Platz", "One paw width of room")),
         };
         let tisch = match st.get("h05_antwort").as_deref() {
-            Some("seil") => ("🫖", bi("Kanne mit Seilschleife", "Pot with a rope bow")),
+            Some("seil") => ("🎀", bi("Kanne mit Seilschleife", "Pot with a rope bow")),
             Some("buch") => ("📖", bi("Buch mit Zettel", "Book with a note")),
             Some("platz") => ("☕", bi("Kleine Untertasse", "Little saucer")),
             _ => ("☕", bi("Die Messingtasse", "The brass cup")),
         };
         let fest = match st.get("h10_fest").as_deref() {
             Some("B") => ("🧺", bi("Wanderfrühstück", "Travelling breakfast")),
-            Some("C") => ("🪟", bi("Fensterfrühstück", "Window breakfast")),
+            Some("C") => ("🏠", bi("Fensterfrühstück", "Window breakfast")),
             _ => ("🍽", bi("Langer Tisch", "Long table")),
         };
         Self::paper(ui, |ui| {
@@ -1849,9 +1853,10 @@ fn pet_facts(cfg: &Config, store: &MemoryStore, pets: &[Pet]) -> Vec<(String, St
         out.push(("stage".into(), format!("{:?}", m.stage(speed).0).to_lowercase()));
         let fav = game::shop::favorite_food(m).map(|i| i.id);
         let money = game::money::balance(store, "bank") + game::money::balance(store, &m.cash_account());
+        let month = chrono::Datelike::month(&chrono::Local::now());
         let alt = game::shop::CATALOG
             .iter()
-            .any(|i| i.kind == game::shop::Kind::Food && Some(i.id) != fav && game::shop::available(i) && i.price <= money);
+            .any(|i| i.kind == game::shop::Kind::Food && Some(i.id) != fav && (i.months.is_empty() || i.months.contains(&month)) && i.price <= money);
         if alt {
             out.push(("affordable_alt".into(), "1".into()));
         }

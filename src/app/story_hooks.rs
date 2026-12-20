@@ -34,12 +34,21 @@ fn visit_declined_today(st: &Story) -> bool {
 
 impl App {
     pub(super) fn tick_story(&mut self) {
-        if self.seasons_only || self.smoke_test || self.last_story_t.elapsed() < Duration::from_secs(5) {
+        if self.seasons_only || self.smoke_test {
+            return;
+        }
+        let fullscreen = self.cat_fullscreen_hidden || self.bed_fullscreen_hidden;
+        let visible = self.season_world.mode.shows_cat() && !fullscreen && crate::game::hidden_until(&self.cfg) <= 0.0;
+        // Every frame: the door beside the bed (where the yellow door is) follows a dragged bed
+        // and is gone at once with fullscreen or "hide everything". No bed, no door: the menu
+        // still says "Post · neu".
+        let at = (visible && self.bed.visible_enabled && self.post_signal.news).then_some((self.bed.x + BED_W - 6, self.bed.y + BED_H - 4));
+        self.post_signal.set(at);
+        if self.last_story_t.elapsed() < Duration::from_secs(5) {
             return;
         }
         self.last_story_t = Instant::now();
-        let fullscreen = self.cat_fullscreen_hidden || self.bed_fullscreen_hidden;
-        let App { cfg, store, pet, bed, yarn, room, season_world, post_signal, .. } = self;
+        let App { cfg, store, bed, yarn, room, season_world, post_signal, .. } = self;
         let st = Story::new(store, story::profile(cfg));
 
         // The season the desktop is showing counts as "seen" (S1–S7 unlock).
@@ -48,22 +57,8 @@ impl App {
             st.set(&season, "1");
         }
 
-        let shows_cat = season_world.mode.shows_cat();
-        let hidden = crate::game::hidden_until(cfg) > 0.0;
-        let visible = shows_cat && !fullscreen && !hidden;
-
         crate::windows::house::arrive_story_pieces(cfg, store);
-
-        // Signal next to the bed (where the yellow door is), else at the pet's feet; hidden with
-        // everything else.
-        let anchor = if bed.visible_enabled {
-            (bed.x + BED_W - 6, bed.y + BED_H - 4)
-        } else {
-            let w = pet.physics.window_size();
-            (pet.physics.x.round() as i32 + w - 10, pet.physics.y.round() as i32 + w)
-        };
-        let at = (visible && post_news(store, cfg)).then_some(anchor);
-        post_signal.set(at);
+        post_signal.news = post_news(store, cfg);
 
         let now = Local::now();
         // D12: the first evening after the finale, once per day.
@@ -88,6 +83,7 @@ impl App {
             fire_daily(store, cfg, "adult_meets_baby");
         }
         // D08: the yarn ball came to rest under a piece of furniture or the bed.
+        // ponytail: horizontal overlap near the floor line, no real collision; enough for a toy.
         if visible && yarn.visible_enabled && yarn.vx.abs() + yarn.vy.abs() < 1.0 {
             use crate::windows::{furniture, toys::YARN_SIZE};
             let (yx, yb) = (yarn.x as i32 + YARN_SIZE / 2, yarn.y as i32 + YARN_SIZE);
@@ -99,6 +95,7 @@ impl App {
         }
         // D07: Luna (adopted, not the main pet, not visiting) asks to come by – once a day, never
         // on a declined day. Accepting happens only by a click in the post.
+        // ponytail: only Luna asks (D07 is her scene); other companions' invitations need content.
         let luna = pets.iter().find(|p| p.species == "cat_luna" && p.id != 1);
         let visiting = crate::game::goals::visitor(store, ts).is_some();
         if visible && luna.is_some() && !visiting && !visit_declined_today(&st) {

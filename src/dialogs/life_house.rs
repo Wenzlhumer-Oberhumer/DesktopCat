@@ -112,7 +112,7 @@ impl LifeUi {
                         let text = match kind.as_str() {
                             "porto" if house::porto_barks(cfg, store) => bi("🐕 Porto: Bellen aus", "🐕 Porto: bark off"),
                             "porto" => bi("🐕 Porto: Bellen an", "🐕 Porto: bark on"),
-                            "presse" => bi("🖨 Heute drucken", "🖨 Print today"),
+                            "presse" => bi("📰 Heute drucken", "📰 Print today"),
                             _ => continue,
                         };
                         if ui.button(text).clicked() {
