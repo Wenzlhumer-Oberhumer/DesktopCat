@@ -53,6 +53,8 @@ pub struct SpeechBubble {
     win_w: i32,
     win_h: i32,
     dirty: bool,
+    /// Shown at a furniture piece: stays there instead of following Kylie's head.
+    pinned: bool,
 }
 
 impl SpeechBubble {
@@ -69,6 +71,7 @@ impl SpeechBubble {
             win_w: BUBBLE_W,
             win_h: 120,
             dirty: false,
+            pinned: false,
         }
     }
 
@@ -96,6 +99,7 @@ impl SpeechBubble {
     }
 
     pub fn show(&mut self, text: &str, anchor_x: i32, anchor_y: i32, duration_secs: Option<f32>) {
+        self.pinned = false;
         self.text = text.trim().to_string();
         if self.text.is_empty() {
             self.hide();
@@ -114,6 +118,12 @@ impl SpeechBubble {
         self.render();
     }
 
+    /// A line spoken by a furniture piece (Porto, the press): anchored there, not at Kylie.
+    pub fn show_at_piece(&mut self, text: &str, anchor_x: i32, anchor_y: i32, duration_secs: Option<f32>) {
+        self.show(text, anchor_x, anchor_y, duration_secs);
+        self.pinned = self.is_visible();
+    }
+
     /// Replace the text of a visible bubble without restarting the typewriter (streaming).
     pub fn update_text(&mut self, text: &str) {
         if !self.is_visible() {
@@ -130,7 +140,7 @@ impl SpeechBubble {
     }
 
     pub fn update_anchor(&mut self, anchor_x: i32, anchor_y: i32) {
-        if self.is_visible()
+        if !self.pinned && self.is_visible()
             && ((self.anchor.0 - anchor_x).abs() > 2 || (self.anchor.1 - anchor_y).abs() > 2)
         {
             self.anchor = (anchor_x, anchor_y);
@@ -149,6 +159,7 @@ impl SpeechBubble {
     }
 
     pub fn hide(&mut self) {
+        self.pinned = false;
         self.visible_until = None;
         self.shown_at = None;
         self.last_alpha = 0.0;
@@ -411,6 +422,17 @@ mod tests {
         let mid_out = bubble_alpha_curve(4.0, 0.125);
         assert!(mid_out > 0.3 && mid_out < 0.7);
         assert!((bubble_alpha_curve(4.0, 0.0) - 0.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_line_at_a_piece_stays_there_until_the_next_show() {
+        let mut b = SpeechBubble::new(false);
+        b.show_at_piece("Wuff!", 100, 100, Some(5.0));
+        b.update_anchor(400, 400);
+        assert_eq!(b.anchor, (100, 100));
+        b.show("Mrrp!", 100, 100, Some(5.0));
+        b.update_anchor(400, 400);
+        assert_eq!(b.anchor, (400, 400), "Kylie's own lines still follow her");
     }
 
     #[test]

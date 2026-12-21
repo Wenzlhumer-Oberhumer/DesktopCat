@@ -20,8 +20,9 @@ pub struct BedWindow {
     pub hunger: f32,
     dragging: bool,
     drag_offset: (i32, i32),
-    /// Bed position at LeftDown: a click that did not move it is no cushion move.
-    press_at: (i32, i32),
+    /// Cursor at LeftDown until the pointer really moves: a click (or double-click to feed)
+    /// with a little jitter is no cushion move.
+    press: Option<(i32, i32)>,
     last_render: Instant,
     needs_redraw: bool,
 }
@@ -45,7 +46,7 @@ impl BedWindow {
             hunger: 100.0,
             dragging: false,
             drag_offset: (0, 0),
-            press_at: (0, 0),
+            press: None,
             last_render: crate::ago(Duration::from_secs(5)),
             needs_redraw: true,
         }
@@ -93,12 +94,16 @@ impl BedWindow {
             WinEventKind::LeftDown { gx, gy, .. } => {
                 self.dragging = true;
                 self.drag_offset = (gx - self.x, gy - self.y);
-                self.press_at = (self.x, self.y);
+                self.press = Some((gx, gy));
                 self.win.set_capture(true);
                 self.win.set_cursor(CursorShape::ClosedHand);
             }
             WinEventKind::MouseMove { gx, gy, .. } => {
                 if self.dragging {
+                    if crate::windows::furniture::still_click(self.press, gx, gy) {
+                        return;
+                    }
+                    self.press = None;
                     self.x = gx - self.drag_offset.0;
                     self.y = gy - self.drag_offset.1;
                     self.needs_redraw = true;
@@ -109,9 +114,8 @@ impl BedWindow {
                     self.dragging = false;
                     self.win.set_capture(false);
                     self.win.set_cursor(CursorShape::Hand);
-                    // Compared before the floor snap: a plain click (double-click to feed) never
-                    // counts as moving the cushion.
-                    if (self.x, self.y) != self.press_at {
+                    // Only a real drag saves (and fires cushion_moved); a plain click never does.
+                    if self.press.take().is_none() {
                         let mon = monitor_for_point(self.x + BED_W / 2, self.y + BED_H / 2);
                         let floor_y = mon.work.1 + mon.work.3 - BED_H - 4;
                         if (self.y - floor_y).abs() < 36 {

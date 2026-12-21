@@ -178,7 +178,7 @@ Die 42 zunächst offenen und die 39 zunächst umgesetzten Zeilen sind in der Tab
 | G03 | 06 | H02 | Teekanne auf dem Bild vergrößern | found:G03 | Spiegelung vor und nach H07 | StoryUi::inspect_object, Story::find_secret | Albumspuren, Objektaktion und Wiederöffnung | geprüft (egui) |
 | G04 | 06 | H03 | Saal zweimal verlassen und zur Tür zurückkehren | found:G04 | Zimts Probe | StoryUi::inspect_object, Story::find_secret | Albumspuren, Objektaktion und Wiederöffnung | geprüft (egui) |
 | G05 | 06 | H03 | Tasse 12 im Regal umdrehen | found:G05 | Vase | StoryUi::inspect_object, Story::find_secret | Funde, crash_between_claim_and_item_leaves_one_complete_reward | geprüft (egui und Logik) |
-| G06 | 06 | H04 und T10-Marke | Mimis Marke zur Tischdecke legen | found:G06 | Teppich im Album | StoryUi::inspect_object, Story::find_secret | Albumspuren, Objektaktion und Wiederöffnung | geprüft (egui) |
+| G06 | 06 | H04 und T10-Marke | Mimis Marke zur Tischdecke legen | found:G06 | Teppich (unter Zuhause platzierbar) | StoryUi::inspect_object, Story::find_secret | Albumspuren, Objektaktion und Wiederöffnung | geprüft (egui) |
 | G07 | 06 | H05 | Stumme Klaviernote spielen | found:G07 | Lunas Amulett | StoryUi::inspect_object, Story::find_secret | Albumspuren, Objektaktion und Wiederöffnung | geprüft (egui) |
 | G08 | 06 | H06 | Roki nach der Rosine fragen | found:G08 | Rosinenschachtel | StoryUi::inspect_object, Story::find_secret | Albumspuren, Objektaktion und Wiederöffnung | geprüft (egui) |
 | G09 | 06 | H09 | Blaue Umschläge übereinanderlegen | found:G09 | Herzförmiger Fleck | StoryUi::inspect_object, Story::find_secret | Albumspuren, Objektaktion und Wiederöffnung | geprüft (egui) |
@@ -191,7 +191,7 @@ Die 42 zunächst offenen und die 39 zunächst umgesetzten Zeilen sind in der Tab
 | G16 | 06 | T03 und T08 | Beide Marken auf dem Flussbild kombinieren | found:G16 | Postente | StoryUi::inspect_object, Story::find_secret | Albumspuren, Objektaktion und Wiederöffnung | geprüft (egui) |
 | G17 | 06 | T13 abgeschlossen | Schublade öffnen und Boden anheben | found:G17 | Foto | StoryUi::inspect_object, Story::find_secret | Albumspuren, Objektaktion und Wiederöffnung | geprüft (egui) |
 | G18 | 06 | T06 und T07 | Marken auf der Theaterkarte kombinieren | found:G18 | Stummer Vorhang | StoryUi::inspect_object, Story::find_secret | Albumspuren, Objektaktion und Wiederöffnung | geprüft (egui) |
-| G19 | 06 | H12 | Ersten Brief umdrehen und Adresse berühren | found:G19 | Türschild im Album | StoryUi::inspect_object, Story::find_secret | Albumspuren, Objektaktion und Wiederöffnung | geprüft (egui) |
+| G19 | 06 | H12 | Ersten Brief umdrehen und Adresse berühren | found:G19 | Türschild (unter Zuhause platzierbar) | StoryUi::inspect_object, Story::find_secret | Albumspuren, Objektaktion und Wiederöffnung | geprüft (egui) |
 | G20 | 06 | Nach H12 | Handtuch oder Bett einlagern und zurückstellen, Schwelle ansehen | found:G20 | Eingangsmatte | house::set_placed, StoryUi::inspect_object, Story::find_secret | Kissen, towel_event_and_g20_only_after_commit mit Handtuch | geprüft (egui und Logik) |
 | D01 | 09-kleine-tage.md | Laden öffnen | Warenkorb abbrechen | gesehen | Keine automatische Ausgabe durch die Szene | 09_kleine_tage.json | Alltag D01 | geprüft (Logik und egui) |
 | D02 | 09-kleine-tage.md | Leere Geldbörse | Bezahlbares Futter prüfen | gesehen | Keine automatische Ausgabe durch die Szene | 09_kleine_tage.json | Alltag D02 | geprüft (Logik und egui) |
