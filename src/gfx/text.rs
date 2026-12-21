@@ -597,7 +597,10 @@ pub(crate) fn source_emoji() -> std::collections::BTreeSet<String> {
                 let src = std::fs::read_to_string(&path).unwrap();
                 out.extend(
                     src.graphemes(true)
-                        .filter(|g| matches!(g.chars().next(), Some('\u{2190}'..='\u{2bff}' | '\u{1f000}'..='\u{1faff}')))
+                        .filter(|g| {
+                            g.contains('\u{fe0f}')
+                                || matches!(g.chars().next(), Some('\u{2190}'..='\u{2bff}' | '\u{1f000}'..='\u{1faff}'))
+                        })
                         .map(str::to_owned),
                 );
             }
