@@ -268,11 +268,16 @@ pub fn ask_chat_reply(
     };
     let mut sys = build_system_prompt(meta, user, facts, care, season_label, worn_opt);
     sys.push_str(desktop_ctx);
-    sys.push_str(crate::context::tool_instructions(i18n::lang() == "en"));
+    // Light models use these tags at random; `with_requested_tools` covers clear requests without them.
+    let light = crate::local_llm::selected_model(cfg).is_light();
+    if !light {
+        sys.push_str(crate::context::tool_instructions(i18n::lang() == "en"));
+    }
     let tail_start = history.len().saturating_sub(MAX_TURNS);
-    let timeout = cfg.get_f64("ai.timeout_s", 30.0);
+    // Light models usually run on a slow CPU.
+    let timeout = cfg.get_f64("ai.timeout_s", 30.0).max(if light { 90.0 } else { 0.0 });
     match llm::ask_chat(cfg, &sys, &history[tail_start..], user, text, timeout, on_partial) {
-        Ok(reply) if !reply.is_empty() => (reply, true),
+        Ok(reply) if !reply.is_empty() => (crate::context::with_requested_tools(text, &reply), true),
         _ => (offline_reply(meta), false),
     }
 }

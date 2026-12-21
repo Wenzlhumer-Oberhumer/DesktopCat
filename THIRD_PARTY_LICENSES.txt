@@ -21,4 +21,9 @@ Bundled Rust Crates:
 
 Optional Local AI Sidecar (Downloaded on User Action in Settings):
 - llama.cpp / llama-server (MIT License — https://github.com/ggml-org/llama.cpp)
-- Qwen 3.5 4B GGUF weights (Apache-2.0 License)
+- Qwen 3.5 and Gemma 4 GGUF weights (Apache-2.0 License)
+- Gemma 3 1B GGUF weights (Gemma Terms of Use — https://ai.google.dev/gemma/terms)
+- LFM2.5 1.2B GGUF weights (LFM Open License — https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF)
+
+Microsoft Visual C++ Runtime (msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll):
+- Microsoft redistributable files, placed next to llama-server.exe only if Windows lacks them

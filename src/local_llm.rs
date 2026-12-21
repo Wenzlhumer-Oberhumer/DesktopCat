@@ -16,6 +16,8 @@ const DEFAULT_QUANT: &str = "Q4_K_M";
 /// Ordered by answer quality, weakest first: the benchmark keeps the best one that runs fluently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Model {
+    Lfm1,
+    Gemma1,
     GemmaE2,
     Qwen4,
     GemmaE4,
@@ -30,12 +32,19 @@ pub const FLUENT_TPS: f64 = 12.0;
 /// Room Windows, the app and the KV cache need next to the weights.
 const VRAM_OVERHEAD: f32 = 1.2;
 const RAM_RESERVE: f32 = 6.0;
+/// The light models need about 1.2 GB in total, so a "4 GB" laptop (3.x usable) is enough.
+const LIGHT_MIN_RAM: f32 = 3.0;
 
 impl Model {
-    pub const ALL: [Self; 7] = [Self::GemmaE2, Self::Qwen4, Self::GemmaE4, Self::Qwen9, Self::Gemma12, Self::Gemma26, Self::Gemma31];
+    /// For laptops that cannot hold anything bigger. Tested CPU-only with German chats;
+    /// Qwen 3.5 0.8B/2B were tried too and answered worse.
+    pub const LIGHT: [Self; 2] = [Self::Lfm1, Self::Gemma1];
+    pub const ALL: [Self; 9] = [Self::Lfm1, Self::Gemma1, Self::GemmaE2, Self::Qwen4, Self::GemmaE4, Self::Qwen9, Self::Gemma12, Self::Gemma26, Self::Gemma31];
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Lfm1 => "LFM2.5 1.2B",
+            Self::Gemma1 => "Gemma 3 1B",
             Self::GemmaE2 => "Gemma 4 E2B",
             Self::Qwen4 => "Qwen 3.5 4B",
             Self::GemmaE4 => "Gemma 4 E4B",
@@ -48,6 +57,8 @@ impl Model {
 
     pub fn id(self) -> &'static str {
         match self {
+            Self::Lfm1 => "lfm2.5-1.2b",
+            Self::Gemma1 => "gemma-3-1b",
             Self::GemmaE2 => "gemma-4-e2b",
             Self::Qwen4 => "qwen3.5-4b",
             Self::GemmaE4 => "gemma-4-e4b",
@@ -61,6 +72,8 @@ impl Model {
     /// Q4_K_M file size in GiB (huggingface tree, 2026-12).
     pub fn download_gb(self) -> f32 {
         match self {
+            Self::Lfm1 => 0.68,
+            Self::Gemma1 => 0.75,
             Self::GemmaE2 => 2.89,
             Self::Qwen4 => 2.55,
             Self::GemmaE4 => 4.64,
@@ -73,6 +86,8 @@ impl Model {
 
     fn repos(self) -> &'static [&'static str] {
         match self {
+            Self::Lfm1 => &["LiquidAI/LFM2.5-1.2B-Instruct-GGUF"],
+            Self::Gemma1 => &["unsloth/gemma-3-1b-it-GGUF", "ggml-org/gemma-3-1b-it-GGUF"],
             Self::GemmaE2 => &["unsloth/gemma-4-E2B-it-GGUF"],
             Self::Qwen4 => &["unsloth/Qwen3.5-4B-GGUF", "lmstudio-community/Qwen3.5-4B-GGUF"],
             Self::GemmaE4 => &["unsloth/gemma-4-E4B-it-GGUF"],
@@ -81,6 +96,10 @@ impl Model {
             Self::Gemma26 => &["unsloth/gemma-4-26B-A4B-it-GGUF"],
             Self::Gemma31 => &["unsloth/gemma-4-31B-it-GGUF"],
         }
+    }
+
+    pub fn is_light(self) -> bool {
+        Self::LIGHT.contains(&self)
     }
 
     fn matches(self, path: &Path) -> bool {
@@ -122,18 +141,23 @@ impl Hardware {
 
     /// Can load at all, split between VRAM and RAM. The benchmark decides whether it is fast enough.
     pub fn can_load(&self, m: Model) -> bool {
+        if m.is_light() {
+            return Self::gib(self.ram) >= LIGHT_MIN_RAM;
+        }
         m.download_gb() + VRAM_OVERHEAD <= Self::gib(self.vram) + (Self::gib(self.ram) - RAM_RESERVE).max(0.0)
     }
 
-    /// Without a benchmark: the best model that fits fully on the GPU.
+    /// Without a benchmark: the best model that fits fully on the GPU, else one that at least loads.
     pub fn recommended(&self) -> Model {
-        Model::ALL.into_iter().rev().find(|&m| self.fits_gpu(m)).unwrap_or(Model::Qwen4)
+        Model::ALL.into_iter().rev().find(|&m| !m.is_light() && self.fits_gpu(m))
+            .unwrap_or(if self.can_load(Model::Qwen4) { Model::Qwen4 } else { Model::Gemma1 })
     }
 
-    /// Never empty: weak PCs still get the smallest model, as in 6.x.
+    /// Never empty: weak PCs still get the light models. PCs with a real GPU skip those downloads.
     pub fn candidates(&self) -> Vec<Model> {
-        let fit: Vec<Model> = Model::ALL.into_iter().filter(|&m| self.can_load(m)).collect();
-        if fit.is_empty() { vec![Model::Qwen4] } else { fit }
+        let strong = self.fits_gpu(Model::Qwen4);
+        let fit: Vec<Model> = Model::ALL.into_iter().filter(|&m| self.can_load(m) && !(strong && m.is_light())).collect();
+        if fit.is_empty() { Model::LIGHT.to_vec() } else { fit }
     }
 
     pub fn summary(&self) -> String {
@@ -485,6 +509,10 @@ impl LocalQwenManager {
         if ngl >= 0 {
             cmd.arg("-ngl").arg(ngl.to_string());
         }
+        if ngl == 0 {
+            // -ngl 0 alone still sends work to a (possibly broken) integrated GPU.
+            cmd.arg("--device").arg("none");
+        }
 
         #[cfg(target_os = "windows")]
         {
@@ -556,10 +584,13 @@ impl LocalQwenManager {
         }
         let exe = find_llama_server_exe().ok_or_else(|| "llama-server.exe fehlt".to_string())?;
         let model = find_model(cfg, want).ok_or_else(|| format!("{} GGUF missing", want.label()))?;
+        ensure_vc_runtime(&exe)?;
         let port = cfg.get_i64("ai.local_port", 18432).clamp(1024, 65535) as u16;
         // ponytail: models that don't fit the GPU let llama.cpp's own auto-fit split the layers (-1 = no -ngl).
         let user_ngl = cfg.get_i64("ai.local_gpu_layers", 99);
-        let ngl = if user_ngl == 0 || Hardware::detect().vram == 0 { 0 } else if Hardware::detect().fits_gpu(want) { user_ngl } else { -1 };
+        let hw = Hardware::detect();
+        // Light models run fluently on the CPU, which is safer than a small integrated GPU.
+        let ngl = if user_ngl == 0 || hw.vram == 0 || (want.is_light() && !hw.fits_gpu(want)) { 0 } else if hw.fits_gpu(want) { user_ngl } else { -1 };
         let ctx_size = cfg.get_i64("ai.local_ctx_size", 2048);
         let load_secs = 45 + (want.download_gb() * 8.0) as u64;
 
@@ -628,6 +659,8 @@ impl LocalQwenManager {
             "messages": messages,
             "temperature": 0.7,
             "top_p": 0.9,
+            // Small models otherwise get stuck repeating one word.
+            "repeat_penalty": if selected_model(cfg).is_light() { 1.1 } else { 1.0 },
             "max_tokens": max_tokens,
             "stream": on_partial.is_some(),
             "chat_template_kwargs": { "enable_thinking": false }
@@ -682,6 +715,40 @@ impl LocalQwenManager {
             .unwrap_or("");
         Ok(strip_thinking_tags(content))
     }
+}
+
+/// Microsoft VC++ runtime (redistributable, copied by build.rs) that llama-server.exe needs.
+#[cfg(target_os = "windows")]
+const VC_RUNTIME: [(&str, &[u8]); 3] = [
+    ("msvcp140.dll", include_bytes!(concat!(env!("OUT_DIR"), "/msvcp140.dll"))),
+    ("vcruntime140.dll", include_bytes!(concat!(env!("OUT_DIR"), "/vcruntime140.dll"))),
+    ("vcruntime140_1.dll", include_bytes!(concat!(env!("OUT_DIR"), "/vcruntime140_1.dll"))),
+];
+
+/// Puts the VC++ runtime next to llama-server.exe unless Windows already has all of it.
+#[cfg(target_os = "windows")]
+fn ensure_vc_runtime(exe: &Path) -> Result<(), String> {
+    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32");
+    if VC_RUNTIME.iter().all(|(name, _)| system.join(name).is_file()) {
+        return Ok(());
+    }
+    write_vc_runtime(exe.parent().ok_or("llama-server folder missing")?)
+}
+
+#[cfg(target_os = "windows")]
+fn write_vc_runtime(dir: &Path) -> Result<(), String> {
+    for (name, bytes) in VC_RUNTIME {
+        let dest = dir.join(name);
+        if std::fs::metadata(&dest).map_or(true, |m| m.len() != bytes.len() as u64) {
+            std::fs::write(&dest, bytes).map_err(|e| format!("{name}: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_vc_runtime(_: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 static GLOBAL_QWEN: OnceLock<LocalQwenManager> = OnceLock::new();
@@ -1222,13 +1289,36 @@ mod tests {
         cfg.set_str("ai.bench_pick", Model::Gemma26.id());
         // A pick whose file is gone is not trusted (falls back to hardware/on-disk choice).
         assert_ne!(selected_model(&cfg), Model::Gemma26);
-        assert_eq!(hw(1, 4).candidates(), vec![Model::Qwen4]);
+        // Weak laptops: no model that does not fit, neither with 4 nor 8 GB RAM.
+        for weak in [hw(0, 2), hw(1, 4), hw(0, 8)] {
+            assert_eq!(weak.candidates(), Model::LIGHT.to_vec());
+            assert_eq!(weak.recommended(), Model::Gemma1);
+        }
+        assert_eq!(hw(0, 16).recommended(), Model::Qwen4);
+        assert!(hw(0, 16).candidates().contains(&Model::Gemma1));
+        assert!(!hw(8, 16).candidates().iter().any(|m| m.is_light()));
+        assert!(Model::Gemma1.matches(Path::new("gemma-3-1b-it-Q4_K_M.gguf")));
+        assert!(Model::Lfm1.matches(Path::new("LFM2.5-1.2B-Instruct-Q4_K_M.gguf")));
         assert!(Model::GemmaE4.matches(Path::new("gemma-4-E4B-it-Q4_K_M.gguf")));
         assert!(Model::Gemma26.matches(Path::new("gemma-4-26B-A4B-it-UD-Q4_K_M.gguf")));
         assert!(!Model::GemmaE4.matches(Path::new("mmproj-gemma-4-E4B-it-Q4_K_M.gguf")));
         assert!(!Model::Qwen4.matches(Path::new("Qwen3.5-9B-Q4_K_M.gguf")));
         assert!(!Model::Gemma12.matches(Path::new("gemma-4-12bx-Q4_K_M.gguf")));
         let _ = std::fs::remove_file(path);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn vc_runtime_is_written_and_loadable() {
+        let store = crate::game::test_store("vc_runtime");
+        let dir = store.path.with_file_name("vc_runtime");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("msvcp140.dll"), b"cut off").unwrap();
+        write_vc_runtime(&dir).unwrap();
+        for (name, bytes) in VC_RUNTIME {
+            assert!(bytes.starts_with(b"MZ"));
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), bytes);
+        }
     }
 
     #[test]

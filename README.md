@@ -21,7 +21,7 @@ Kylie lebt auf deinem Desktop. Kümmere dich um sie, richte ihr Haus ein und ler
   - **Halloween**: Fledermäuse, lila Nebel, kleiner Besen-Geist & 3-stufiges Kürbis-Totem.
   - **Silvester**: Aufsteigende Feuerwerksraketen, Konfetti & klickbare Raketenkiste.
   - **Sternennacht**: Funkelnde Sterne, Sternschnuppen & Wunschglas.
-- **Lokale KI** ist optional. Unter *Einstellungen → KI-Gehirn* kannst du Qwen oder Gemma auswählen. Der Leistungstest kann mehrere Gigabyte herunterladen und startet bei der Ersteinrichtung nur mit deiner Zustimmung.
+- **Lokale KI** ist optional. Unter *Einstellungen → KI-Gehirn* kannst du Qwen, Gemma oder LFM auswählen. Für schwache Laptops gibt es zwei leichte Modelle unter 1 GB, die ohne Grafikkarte laufen. Der Leistungstest kann mehrere Gigabyte herunterladen und startet bei der Ersteinrichtung nur mit deiner Zustimmung.
 - **Python-Helfer im Chat (Vorschau)** erstellt mit einem lokalen KI-Modell kleine Skripte, auf Wunsch mit einer React-Oberfläche. Prüfe den Code vor jeder Freigabe. Die Skripte laufen mit deinen Windows-Benutzerrechten.
 
 ## Selbst bauen (Lokal, Windows)

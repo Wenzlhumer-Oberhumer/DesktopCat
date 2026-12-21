@@ -1,9 +1,38 @@
+/// llama-server.exe is linked against the VC++ runtime, which a fresh Windows lacks.
+/// Copies Microsoft's redistributable DLLs to OUT_DIR for `local_llm::VC_RUNTIME`.
+#[cfg(target_os = "windows")]
+fn copy_vc_runtime() {
+    use std::path::{Path, PathBuf};
+    let sub = |dir: &Path| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        v.sort();
+        v
+    };
+    let mut found: Vec<PathBuf> = Vec::new();
+    for root in ["ProgramFiles(x86)", "ProgramFiles"] {
+        let Some(pf) = std::env::var_os(root) else { continue };
+        for year in sub(&Path::new(&pf).join("Microsoft Visual Studio")) {
+            for edition in sub(&year) {
+                for ver in sub(&edition.join("VC/Redist/MSVC")) {
+                    found.extend(sub(&ver.join("x64")).into_iter().filter(|p| p.join("vcruntime140_1.dll").is_file() && p.join("msvcp140.dll").is_file()));
+                }
+            }
+        }
+    }
+    let dir = found.pop().expect("VC++ redistributable files not found: install the MSVC build tools");
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    for dll in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"] {
+        std::fs::copy(dir.join(dll), out.join(dll)).unwrap();
+    }
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=assets/mochi.ico");
     println!("cargo:rerun-if-changed=Cargo.toml");
 
     #[cfg(target_os = "windows")]
     {
+        copy_vc_runtime();
         let mut res = winresource::WindowsResource::new();
         if std::path::Path::new("assets/mochi.ico").exists() {
             res.set_icon("assets/mochi.ico");

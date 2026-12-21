@@ -592,6 +592,9 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                     if tps > 0.0 {
                         line += &format!(" · {tps:.0} tok/s");
                     }
+                    if m.is_light() {
+                        line += bi(" · leicht, für schwache Laptops", " · light, for weak laptops");
+                    }
                     if local_llm::is_downloaded(cfg, m) {
                         line += " ✓";
                     }

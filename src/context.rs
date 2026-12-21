@@ -252,6 +252,89 @@ pub fn extract_tools(reply: &str) -> (String, Vec<Tool>) {
     (clean.trim().to_string(), tools)
 }
 
+/// Keeps only actions the user asked for and adds a clearly requested one the model forgot,
+/// so "remind me in 10 minutes" works with every model. Returns the reply with canonical tags.
+pub fn with_requested_tools(user: &str, reply: &str) -> String {
+    let (mut out, mut tools) = extract_tools(reply);
+    let low = user.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| low.contains(w));
+    let recall = has(&["erinnerst du dich", "do you remember"]);
+    let asks_timer = !recall && has(&["erinner", "timer", "wecker", "weck mich", "remind", "alarm", "sag mir in", "bescheid"]);
+    let asks_note = !recall && has(&["notier", "notiz", "merk", "aufschreib", "schreib auf", "schreib dir", "note", "remember", "write down"]);
+    let span = duration(&low);
+    tools.retain(|t| match t {
+        Tool::Timer { .. } => asks_timer || span.is_some(),
+        Tool::Note(_) => asks_note,
+    });
+    if let (true, Some((minutes, from, to))) = (asks_timer, span) {
+        match tools.iter_mut().find_map(|t| if let Tool::Timer { minutes, .. } = t { Some(minutes) } else { None }) {
+            Some(m) => *m = minutes, // the user's own number beats the model's
+            None => tools.push(Tool::Timer { minutes, text: topic(user, from, to) }),
+        }
+    }
+    if tools.is_empty() {
+        // ponytail: only the plain "Merk dir …" / "Remember that …" form; other wordings need a bigger model.
+        let note = ["merk dir", "notiere", "remember that"].iter().find(|p| low.starts_with(**p))
+            .map(|p| user.chars().skip(p.chars().count()).collect::<String>());
+        tools.extend(note.map(|n| n.trim_start_matches([',', ':', ' ']).to_string()).filter(|n| !n.is_empty()).map(Tool::Note));
+    }
+    for t in tools {
+        let clean = |s: String| s.replace(['[', ']', '|'], " ");
+        out += &match t {
+            Tool::Timer { minutes, text } => format!(" [[TIMER {minutes} | {}]]", clean(text)),
+            Tool::Note(n) => format!(" [[NOTE {}]]", clean(n)),
+        };
+    }
+    out
+}
+
+/// First duration in the text ("10 Minuten", "1 Stunde und 30 Minuten", "einer halben Stunde") as
+/// minutes plus its word range.
+fn duration(low: &str) -> Option<(u32, usize, usize)> {
+    let words: Vec<&str> = low.split_whitespace().map(|w| w.trim_matches(|c: char| ".,!?;:".contains(c))).collect();
+    let unit = |w: &str| match w {
+        "min" | "minute" | "minuten" | "minutes" | "mins" => Some(1),
+        "h" | "std" | "stunde" | "stunden" | "hour" | "hours" => Some(60),
+        _ => None,
+    };
+    let one = |i: usize| -> Option<(u32, usize)> {
+        let w = *words.get(i)?;
+        let next = words.get(i + 1).copied().unwrap_or("");
+        let digits = w.find(|c: char| !c.is_ascii_digit()).unwrap_or(w.len());
+        if digits > 0 {
+            let n: u32 = w[..digits].parse().ok().filter(|n| *n <= 24 * 60)?;
+            return if digits < w.len() { unit(&w[digits..]).map(|u| (n * u, 1)) } else { unit(next).map(|u| (n * u, 2)) };
+        }
+        match (w, next) {
+            ("viertelstunde", _) => Some((15, 1)),
+            ("halben" | "halbe", "stunde") => Some((30, 2)),
+            ("half", "an") if words.get(i + 2) == Some(&"hour") => Some((30, 3)),
+            ("einer" | "eine" | "an" | "one", _) => unit(next).filter(|u| *u == 60).map(|u| (u, 2)),
+            _ => None,
+        }
+    };
+    let from = (0..words.len()).find(|&i| one(i).is_some())?;
+    let (mut total, len) = one(from)?;
+    let mut to = from + len;
+    let more = to + usize::from(matches!(words.get(to), Some(&"und" | &"and")));
+    if let Some((m, len)) = one(more).filter(|(m, _)| *m < 60 && total % 60 == 0) {
+        total += m;
+        to = more + len;
+    }
+    (1..=24 * 60).contains(&total).then_some((total, from, to))
+}
+
+/// What the reminder is about: the request without its duration, after "an/dass/to/about".
+fn topic(user: &str, from: usize, to: usize) -> String {
+    let words: Vec<&str> = user.split_whitespace().collect();
+    let start = if from > 0 && ["in", "einer"].contains(&words[from - 1].to_lowercase().as_str()) { from - 1 } else { from };
+    let start = if start > 0 && words[start - 1].eq_ignore_ascii_case("in") { start - 1 } else { start };
+    let mut rest = [&words[..start], &words[to..]].concat();
+    rest.retain(|w| !w.to_lowercase().starts_with("erinnern"));
+    let after = rest.iter().position(|w| ["an", "dass", "to", "about", "that"].contains(&w.to_lowercase().trim_matches(',')));
+    after.map_or(String::new(), |i| rest[i + 1..].join(" ").trim_end_matches(['.', '!', '?', ',']).to_string())
+}
+
 fn parse_tool(body: &str) -> Option<Tool> {
     let (kind, args) = body.split_once(char::is_whitespace)?;
     match kind.to_uppercase().as_str() {
@@ -282,6 +365,26 @@ mod tests {
         assert_eq!(tools, vec![Tool::Note("Milch kaufen".into())]);
         assert_eq!(extract_tools("Moment [[TIM").0, "Moment");
         assert!(extract_tools("[[TIMER 0 | x]]").1.is_empty());
+    }
+
+    #[test]
+    fn reminders_work_even_if_the_model_forgets_or_invents_them() {
+        let tools = |user: &str, reply: &str| extract_tools(&with_requested_tools(user, reply)).1;
+        let timer = |minutes, text: &str| vec![Tool::Timer { minutes, text: text.into() }];
+        // Real replies of the light models: a promise without a tag, and tags nobody asked for.
+        assert_eq!(tools("Erinnere mich in 10 Minuten an den Tee.", "Okay, ich erinnere dich!"), timer(10, "den Tee"));
+        assert_eq!(tools("Ich hatte heute einen stressigen Tag.", "Oh! [[NOTE Held]] [[TIMER 30 | 1 Stunde]]"), vec![]);
+        assert_eq!(tools("Erinnerst du dich an gestern vor 10 Minuten?", "Ja!"), vec![]);
+        // The user's number wins, the model's wording stays.
+        assert_eq!(tools("Erinnere mich in 20 min an Tee", "Klar [[TIMER 5 | Tee holen]]"), timer(20, "Tee holen"));
+        assert_eq!(tools("Kannst du mich an die Wäsche in einer halben Stunde erinnern?", "Ja").first(),
+            Some(&Tool::Timer { minutes: 30, text: "die Wäsche".into() }));
+        assert_eq!(tools("Remind me in 1 hour and 30 minutes to call Mum!", "Sure"), timer(90, "call Mum"));
+        assert_eq!(tools("Remind me in an hour to stretch", "Sure"), timer(60, "stretch"));
+        assert_eq!(tools("Stell einen Timer auf 5min", "Läuft"), timer(5, ""));
+        assert_eq!(tools("Der Film dauert 90 Minuten", "Toll"), vec![]);
+        assert_eq!(tools("Merk dir, dass ich Tee mag", "Mach ich"), vec![Tool::Note("dass ich Tee mag".into())]);
+        assert_eq!(with_requested_tools("Hallo", "Miau!"), "Miau!");
     }
 
     #[test]
