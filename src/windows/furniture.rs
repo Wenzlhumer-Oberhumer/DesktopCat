@@ -72,7 +72,7 @@ impl Furniture {
             }
             WinEventKind::MouseMove { gx, gy, .. } => {
                 if let Some((ox, oy)) = self.drag {
-                    if self.press.is_some_and(|(px, py)| (gx - px).abs() + (gy - py).abs() <= 3) {
+                    if still_click(self.press, gx, gy) {
                         return false; // still a click
                     }
                     self.press = None;
@@ -270,6 +270,9 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
     match kind {
         "fruehstueckstisch" | "lieferkorb" | "leuchtende_fensterbank" | "t02_taktgeber" |
         "t02_blumentopf" | "t09_nachrichtenschal" | "t09_neunte_naht" | "g20_matte" => story_drawing(c, kind, on),
+        // ponytail: decoration rewards borrow the nearest existing drawing (signs, cones and the
+        // ticket pocket fall back to the lamp below); give them their own once someone draws them.
+        "g11_korb" => story_drawing(c, "lieferkorb", false),
         "scratch_post" | "home:tree" => {
             c.draw_rounded_rect(RectF::new(16.0, 104.0, 64.0, 12.0), 4.0, 4.0, Some(&solid(196, 160, 120)), Some(outline.clone()));
             c.draw_rounded_rect(RectF::new(40.0, 30.0, 16.0, 76.0), 3.0, 3.0, Some(&solid(222, 196, 150)), Some(outline.clone()));
@@ -281,7 +284,7 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
             c.draw_ellipse_center(70.0, 40.0, 5.0, 5.0, Some(&solid(255, 210, 90)), None); // dangling ball
             c.draw_line(70.0, 32.0, 70.0, 35.0, Pen::round(rgb(120, 90, 60), 1.0));
         }
-        "plant" | "home:plant" => {
+        "plant" | "home:plant" | "t10_topf" | "t12_toepfe" | "g05_vase" => {
             c.draw_rounded_rect(RectF::new(30.0, 84.0, 36.0, 30.0), 6.0, 6.0, Some(&solid(214, 120, 90)), Some(outline.clone()));
             for (cx, cy, rx, ry) in [(48.0, 50.0, 14.0, 26.0), (32.0, 62.0, 12.0, 18.0), (64.0, 60.0, 12.0, 20.0)] {
                 c.draw_ellipse_center(cx, cy, rx, ry, Some(&solid(96, 176, 110)), Some(Pen::round(rgb(52, 120, 70), 1.2)));
@@ -292,7 +295,7 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
             c.draw_ellipse_center(48.0, 96.0, 32.0, 9.0, Some(&solid(250, 220, 230)), None);
             c.draw_ellipse_center(30.0, 92.0, 10.0, 5.0, Some(&solid(255, 245, 250)), None); // pillow
         }
-        "home:rug" => {
+        "home:rug" | "t01_decke" | "t01_deckenburg" | "t04_picknickdecke" | "g06_teppich" => {
             c.draw_ellipse_center(48.0, 110.0, 44.0, 8.0, Some(&solid(196, 120, 96)), Some(outline.clone()));
             c.draw_ellipse_center(48.0, 110.0, 32.0, 5.0, None, Some(Pen::round(rgb(240, 200, 150), 1.5)));
         }
@@ -362,6 +365,11 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
     }
 }
 
+/// Pointer jitter of up to 3 px after a press is still a click, not a drag.
+pub(crate) fn still_click(press: Option<(i32, i32)>, gx: i32, gy: i32) -> bool {
+    press.is_some_and(|(px, py)| (gx - px).abs() + (gy - py).abs() <= 3)
+}
+
 pub fn parse_items(raw: &str) -> Vec<(String, Option<(i32, i32)>)> {
     raw.split(',')
         .filter(|s| !s.trim().is_empty())
@@ -379,6 +387,13 @@ pub fn parse_items(raw: &str) -> Vec<(String, Option<(i32, i32)>)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn small_jitter_is_still_a_click() {
+        assert!(super::still_click(Some((100, 100)), 101, 102));
+        assert!(!super::still_click(Some((100, 100)), 102, 102));
+        assert!(!super::still_click(None, 100, 100), "a drag never turns back into a click");
+    }
+
     #[test]
     fn parses_items_with_and_without_pos() {
         let v = super::parse_items("plant:10:20, lamp");

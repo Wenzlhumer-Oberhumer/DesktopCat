@@ -78,6 +78,14 @@ pub(crate) fn visits(store: &MemoryStore, cfg: &Config, ts: f64) {
     }
 }
 
+/// The post Porto brings: a waiting letter, else a queued day scene. The day's date is part of
+/// the key, so a day scene that comes back another day is a new arrival.
+fn porto_news(st: &Story) -> Option<String> {
+    st.keys_with_prefix("pending_letter:").first().map(|(k, _)| k.clone()).or_else(|| {
+        st.queued_days().first().map(|id| format!("queued:{id}:{}", st.get(&format!("dayseen:{id}")).unwrap_or_default()))
+    })
+}
+
 impl App {
     pub(super) fn tick_story(&mut self) {
         if self.seasons_only || self.smoke_test {
@@ -106,12 +114,14 @@ impl App {
         crate::windows::house::arrive_story_pieces(cfg, store);
         post_signal.news = post_news(store, cfg);
 
-        // SF18 "abgeben": Porto carries the first new post to the cushion edge, once per letter.
-        if st.get("sf18_ende").as_deref() == Some("abgeben") {
-            if let (Some(f), Some((k, _))) = (room.iter().find(|f| f.kind == "porto"), st.keys_with_prefix("pending_letter:").first()) {
+        // SF18 "abgeben": Porto carries the first new post to the cushion edge, once per arrival.
+        // Only while the room is on screen and nobody is talking: a claim spent on a hidden or
+        // overwritten bubble is lost for good.
+        if visible && !bubble.is_visible() && st.get("sf18_ende").as_deref() == Some("abgeben") {
+            if let (Some(f), Some(k)) = (room.iter().find(|f| f.kind == "porto"), porto_news(&st)) {
                 if st.claim(&format!("porto:{k}")) {
                     let line = crate::dialogs::bi("Porto rollt heran und bringt die neue Post bis an den Rand des Kissens.", "Porto rolls over and carries the new post to the edge of the cushion.");
-                    bubble.show(line, f.x + crate::windows::furniture::W / 2, f.y + 20, Some(5.0));
+                    bubble.show_at_piece(line, f.x + crate::windows::furniture::W / 2, f.y + 20, Some(5.0));
                 }
             }
         }
@@ -135,5 +145,24 @@ impl App {
                 yarn.vy = -250.0;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn porto_brings_letters_then_day_scenes_once_per_day() {
+        let store = crate::game::test_store("porto_news");
+        let st = Story::new(&store, "main");
+        assert_eq!(porto_news(&st), None);
+        st.set("queued:D08", "1");
+        st.set("dayseen:D08", "2026-12-20");
+        assert_eq!(porto_news(&st).as_deref(), Some("queued:D08:2026-12-20"));
+        st.set("dayseen:D08", "2026-12-21");
+        assert_eq!(porto_news(&st).as_deref(), Some("queued:D08:2026-12-21"), "a new day is a new arrival");
+        st.set("pending_letter:T06", "1");
+        assert_eq!(porto_news(&st).as_deref(), Some("pending_letter:T06"), "letters first");
     }
 }

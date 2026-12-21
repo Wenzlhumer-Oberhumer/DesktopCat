@@ -25,19 +25,19 @@ fn station_episodes(branch: usize) {
             assert!(Story::new(&p.store, "main").done(&id), "{id}");
             p.click(bi("Zurück zur Post", "Back to the post"));
         }
+        // Back in the post, the episode's letter arrives right away.
+        p.frame(vec![]);
         let st = Story::new(&p.store, "main");
         assert_eq!(st.get(&format!("solved:{thread}")).as_deref(), Some("easy"));
         assert!(st.get(&format!("t{n:02}_wahl")).is_some());
         assert!(st.has_stamp(&thread));
-        assert!(st.get(&format!("pending_letter:{thread}")).is_some());
+        assert!(st.get(&format!("pending_letter:{thread}")).is_none());
+        assert_eq!(p.u.fresh.last(), Some(&format!("B{n:02}")));
     }
 
-    // Delivery happens on opening the post. A second cold open must not
-    // deliver anything again or change the arrival order.
+    // A cold open must not deliver anything again or change the arrival order.
     let letters: Vec<_> = (1..=17).map(|n| format!("B{n:02}")).collect();
     assert_eq!(Story::new(&p.store, "main").num("wegkarte"), 1);
-    p.reopen();
-    p.frame(vec![]);
     assert_eq!(p.u.fresh, letters);
     p.reopen();
     p.frame(vec![]);

@@ -178,16 +178,18 @@ fn journey_from_fresh_egg_to_both_bonus_endings_in_one_save() {
             p.start_journey_scene(&id);
             p.complete_journey_scene(&id, n % 2);
         }
+        p.frame(vec![]); // back in the post: the letter arrives right away
         let st = Story::new(&p.store, "main");
-        assert!(st.has_stamp(&thread) && st.get(&format!("pending_letter:{thread}")).is_some());
+        assert!(st.has_stamp(&thread) && st.get(&format!("pending_letter:{thread}")).is_none());
         eprintln!("{thread} done");
     }
+    let fresh = std::mem::take(&mut p.u.fresh);
+    assert_eq!(fresh.len(), 17);
     p.reload_journey();
     let letters = p.frame(vec![]);
-    assert_eq!(p.u.fresh.len(), 17);
     for n in 1..=17 {
         let id = format!("B{n:02}");
-        assert_eq!(p.u.fresh[n-1], id);
+        assert_eq!(fresh[n-1], id);
         assert!(letters.iter().any(|(t, _)| t.starts_with(&format!("✉ {id} · "))), "missing letter {id}");
     }
     let st = Story::new(&p.store, "main");

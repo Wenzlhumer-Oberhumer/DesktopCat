@@ -403,3 +403,49 @@ fn puzzle_input_m02_two_weighings_restart_and_retry() {
     assert!(p.visible(&weigh(0)));
     p.assert_method("M02", "hard");
 }
+
+#[test]
+fn puzzle_input_replay_practice_writes_nothing_and_can_be_left() {
+    let (mut p, _motion) = Post::puzzle_game("puzzle_replay_practice");
+    let practise = bi("🧩 Zum Üben noch einmal", "🧩 Practise again");
+    let stop = bi("Üben beenden", "Stop practising");
+    let m02 = story::book().puzzle("M02").unwrap();
+    let e = m02.easy.as_ref().unwrap();
+    p.resume_puzzle("M02");
+    p.click(e.opts[e.answer].get(is_en()));
+    // Album replay at the solved puzzle step.
+    let mut play = p.u.play.clone().unwrap();
+    play.idx = play.scene.steps.iter().position(|k| matches!(&k.kind, StepKind::Puzzle { id } if id == "M02")).unwrap();
+    play.replay = true;
+    play.finished = false;
+    p.u.play = Some(play);
+    p.u.pz = Pz::default();
+    let before = snapshot(&p.store);
+    p.click(practise);
+    p.press_puzzle(bi("Knifflig", "Tricky"));
+    let hint = format!("💡 {} 1", bi("Hinweis", "Hint"));
+    p.click(&hint);
+    assert!(p.visible(&format!("{hint}: {}", m02.hints[0].get(is_en()))));
+    for i in 0..2 {
+        p.tab_to(if i == 0 { bi("links", "left") } else { bi("rechts", "right") }, i, false);
+        p.enter();
+    }
+    p.press_puzzle(&format!("⚖ {} (0/2)", bi("Wiegen", "Weigh")));
+    assert_eq!(p.u.pz.weighed.len(), 1);
+    assert_eq!(snapshot(&p.store), before, "replay practice saves no hint, target or weighing");
+    p.press_puzzle(bi("Neu aufstellen", "Set up again"));
+    assert!(p.u.pz.weighed.is_empty());
+    assert!(p.visible(&format!("{hint}: {}", m02.hints[0].get(is_en()))), "a new attempt keeps the hint");
+    // Practice never traps the step: leave it without solving, and Enter continues again.
+    p.click(stop);
+    assert!(!p.u.pz.practice && p.visible(bi("Weiter ⏎", "Continue ⏎")));
+    let at = p.u.play.clone().unwrap();
+    p.enter();
+    assert!(p.u.play.as_ref().unwrap().idx > at.idx);
+    // Reopening the scene never resumes practice.
+    p.u.play = Some(at);
+    p.click(practise);
+    let (st, s) = (Story::new(&p.store, "main"), p.u.play.clone().unwrap().scene);
+    p.u.start(&st, &s, true, Vec::new(), None);
+    assert!(!p.u.pz.practice);
+}

@@ -240,8 +240,29 @@ pub const STORY_PIECES: [(&str, &str, &str); 12] = [
     ("g20_matte", "✉ Postmatte", "✉ Post office doormat"),
 ];
 
+/// Decoration rewards: owned and placeable under Home, but never placed on their own (they
+/// do not "arrive"). Only the concert pots react to a click.
+pub const STORY_DECOR: [(&str, &str, &str); 12] = [
+    ("t01_decke", "🟫 Kylies Decke", "🟫 Kylie’s blanket"),
+    ("t01_deckenburg", "🟫 Deckenburg", "🟫 Blanket fort"),
+    ("t04_helferhuetchen", "🔶 Hütchen für den Helferparcours", "🔶 Cones for the helpers’ course"),
+    ("t04_picknickdecke", "🧺 Picknickdecke", "🧺 Picnic blanket"),
+    ("t10_topf", "🪴 Umgedrehter Topf", "🪴 Upturned pot"),
+    ("t12_toepfe", "🥁 Zwei Konzerttöpfe", "🥁 Two concert pots"),
+    ("t13_fahrkartentasche", "🎫 Fahrkartentasche", "🎫 Ticket pocket"),
+    ("t13_haltestellenschild", "🚏 Haltestellenschild", "🚏 Stop sign"),
+    ("g05_vase", "🏺 Tasse zwölf als Vase", "🏺 Cup twelve as a vase"),
+    ("g06_teppich", "🟫 Gestickter Teppich", "🟫 Embroidered rug"),
+    ("g11_korb", "🧺 Korb mit Sitzpolster", "🧺 Basket with seat cushion"),
+    ("g19_tuerschild", "🚪 Signiertes Türschild", "🚪 Signed door sign"),
+];
+
+fn pieces() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {
+    STORY_PIECES.iter().chain(&STORY_DECOR)
+}
+
 fn story_piece(kind: &str) -> bool {
-    STORY_PIECES.iter().any(|p| p.0 == kind)
+    pieces().any(|p| p.0 == kind)
 }
 
 fn owns_piece(t: &Story, kind: &str) -> bool {
@@ -268,7 +289,7 @@ fn inventory(t: &Story, cfg: &Config, pet_id: i64) -> rusqlite::Result<BTreeMap<
                 *m.entry(kind).or_default() += 1;
             }
         }
-        for (id, ..) in STORY_PIECES {
+        for (id, ..) in pieces() {
             if owns_piece(t, id) { m.insert(id.to_string(), 1); }
         }
     }
@@ -441,6 +462,8 @@ pub fn use_piece(cfg: &Config, store: &MemoryStore, kind: &str) -> Option<String
             ("t09_nachrichtenschal", false) => bi("Pip steckt die Zettel wieder unter den Saum.", "Pip tucks the notes back under the hem."),
             ("t09_neunte_naht", true) => bi("Hinter der achten Naht leuchtet ein goldener Faden. Hier ist Platz für den nächsten Gast.", "A golden thread shines past the eighth seam. Room for the next guest."),
             ("t09_neunte_naht", false) => bi("Pip faltet das freie Schalende über die Bank.", "Pip folds the loose scarf end over the bench."),
+            ("t12_toepfe", true) => bi("Klong, klong, pling! Die zwei Töpfe klopfen Paos Takt.", "Clong, clong, ping! The two pots tap out Pao’s beat."),
+            ("t12_toepfe", false) => bi("Ganz leise hüpfen die Deckel im gleichen Muster weiter.", "Without a sound, the lids keep hopping in the same pattern."),
             ("g20_matte", _) => bi("Unter der Matte steht „Wir ziehen mit.“", "Under the mat it says “We’re moving with you.”"),
             _ => return Ok(None),
         }.to_string();
@@ -468,7 +491,7 @@ pub fn label(kind: &str) -> String {
     if let Some(it) = shop::item(kind) {
         return format!("{} {}", it.icon, it.name());
     }
-    if let Some(p) = STORY_PIECES.iter().find(|p| p.0 == kind) {
+    if let Some(p) = pieces().find(|p| p.0 == kind) {
         return bi(p.1, p.2).to_string();
     }
     furniture::CATALOG.iter().find(|c| c.0 == kind).map_or_else(|| kind.to_string(), |c| bi(c.1, c.2).to_string())
@@ -886,6 +909,64 @@ pub fn tick_scene(cfg: &Config, store: &MemoryStore, show: bool, theme: ActiveTh
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_furniture_reward_can_be_placed() {
+        fn walk(v: &Value, out: &mut Vec<String>) {
+            match v {
+                Value::Object(m) => {
+                    if m.get("t").and_then(Value::as_str) == Some("reward") && m.get("kind").and_then(Value::as_str) == Some("furniture") {
+                        out.extend(m.get("id").and_then(Value::as_str).map(String::from));
+                    }
+                    m.values().for_each(|x| walk(x, out));
+                }
+                Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+                _ => {}
+            }
+        }
+        let mut ids = Vec::new();
+        for (_, raw) in crate::story::sources() {
+            walk(&serde_json::from_str(&raw).unwrap(), &mut ids);
+        }
+        assert!(ids.len() >= 24, "{ids:?}");
+        for id in &ids {
+            assert!(story_piece(id), "reward {id} promises furniture but can't be placed");
+        }
+        // Decoration is owned and placeable, but doesn't move onto the desktop by itself.
+        let store = crate::game::test_store("house_decor");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        assert!(Story::new(&store, "main").reward("g06_teppich", "furniture"));
+        arrive_story_pieces(&cfg, &store);
+        assert_eq!(load(&cfg, &store, 1).placed("g06_teppich"), 0);
+        assert!(owned(&cfg, &store, 1).contains(&("g06_teppich".to_string(), 1)));
+        assert!(set_placed(&cfg, &store, 1, "g06_teppich", true));
+        assert_eq!(load(&cfg, &store, 1).placed("g06_teppich"), 1);
+        assert!(desktop_room(&cfg, &store).iter().any(|p| p.kind == "g06_teppich"));
+        for (id, ..) in STORY_DECOR {
+            for on in [false, true] {
+                furniture::render(id, on, false); // a placed piece must never panic on draw
+            }
+        }
+        assert!(label("g06_teppich").contains(bi("Teppich", "rug")));
+    }
+
+    #[test]
+    fn a_drag_ending_before_the_rebuild_keeps_a_piece_that_just_arrived() {
+        let store = crate::game::test_store("house_drag_race");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        let st = Story::new(&store, "main");
+        for id in ["t10_topf", "porto"] { assert!(st.reward(id, "furniture")); }
+        assert!(set_placed(&cfg, &store, 1, "t10_topf", true));
+        let room = [Furniture::new("t10_topf", 10, 20, false, "main".into())];
+        assert!(save_positions(&cfg, &store, &room));
+        arrive_story_pieces(&cfg, &store); // Porto arrives; the windows are not rebuilt yet
+        assert!(!save_positions(&cfg, &store, &room), "stale windows are refused, the caller rebuilds");
+        let h = load(&cfg, &store, 1);
+        assert_eq!((h.placed("porto"), h.placed("t10_topf")), (1, 1));
+        assert_eq!(h.furniture[0].pos, Some((10, 20)));
+    }
 
     #[test]
     fn story_pieces_arrive_once_per_profile_even_after_storage_and_reload() {

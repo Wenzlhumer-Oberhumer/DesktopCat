@@ -56,7 +56,7 @@ impl App {
                     if std::mem::take(&mut f.clicked) && f.profile == crate::story::profile(&cfg) {
                         if let Some(line) = crate::windows::house::use_piece(&cfg, &store, &f.kind) {
                             f.set_on(crate::windows::house::piece_on(&cfg, &store, &f.kind));
-                            bubble.show(&line, f.x + crate::windows::furniture::W / 2, f.y + 20, Some(4.0));
+                            bubble.show_at_piece(&line, f.x + crate::windows::furniture::W / 2, f.y + 20, Some(4.0));
                         }
                     }
                 }

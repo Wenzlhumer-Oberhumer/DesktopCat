@@ -172,6 +172,8 @@ struct Pz {
     digit: String,
     knocks: usize,
     peek: bool,
+    /// Hints shown in a replay: a replay writes nothing, so they live only here.
+    hints: usize,
 }
 
 struct AiJob {
@@ -308,6 +310,7 @@ impl StoryUi {
     /// The dialog window was (re)opened: the next frame counts as opening the post.
     pub fn reopened(&mut self) {
         self.last_pass = None;
+        self.focus_step = None;
         self.future_draft = None;
         self.album_error = false;
     }
@@ -324,8 +327,12 @@ impl StoryUi {
         let pass = ctx.cumulative_pass_nr();
         let opened = self.last_pass.is_none_or(|n| pass > n + 1);
         self.last_pass = Some(pass);
-        if opened && st.env.get("edition").map(String::as_str) != Some("seasons") {
-            self.fresh.extend(st.open_post());
+        if opened {
+            // egui dropped focus while the tab was hidden: refocus the current step's button.
+            self.focus_step = None;
+            if st.env.get("edition").map(String::as_str) != Some("seasons") {
+                self.fresh.extend(st.open_post());
+            }
         }
     }
 
@@ -490,6 +497,8 @@ impl StoryUi {
             }
         }
         self.focus_step = None;
+        // Reopening a scene never resumes practice.
+        self.pz = Pz::default();
         self.choice_failed = false;
         self.action_error = None;
         self.revealed = None;
@@ -606,7 +615,7 @@ impl StoryUi {
             return;
         }
         let end = play.finished || play.idx >= s.steps.len();
-        self.picture(ui, st, cfg, s, play.idx, end);
+        self.picture(ui, st, cfg, s, play.idx, end, play.replay);
         if !end && play.reply.is_empty() {
             self.recent_lines(ui, st, cfg, s, play.idx);
         }
@@ -755,9 +764,14 @@ impl StoryUi {
                         }
                         if ui.button(bi("🧩 Zum Üben noch einmal", "🧩 Practise again")).clicked() {
                             self.pz = Pz { id: id.clone(), practice: true, ..Default::default() };
+                            self.focus_step = None; // "Weiter" is gone while practising: refocus it afterwards
                         }
                     });
                 } else if let Some(p) = story::book().puzzle(id) {
+                    if solved && ui.button(bi("Üben beenden", "Stop practising")).clicked() {
+                        self.pz = Pz::default();
+                        return;
+                    }
                     if let Some(how) = self.puzzle(ui, st, p) {
                         if play.replay {
                             // A replay saves no solve: solving just walks on (no soft-lock).
@@ -1013,7 +1027,8 @@ impl StoryUi {
     fn help(&mut self, ui: &mut egui::Ui, st: &Story, p: &Puzzle) -> bool {
         let en = is_en();
         let hkey = format!("hint:{}", p.id);
-        let shown = (st.num(&hkey).max(0) as usize).min(p.hints.len());
+        let saved = st.num(&hkey).max(0) as usize;
+        let shown = if st.replaying() { saved.max(self.pz.hints) } else { saved }.min(p.hints.len());
         for (i, h) in p.hints.iter().take(shown).enumerate() {
             ui.label(RichText::new(format!("💡 {} {}: {}", bi("Hinweis", "Hint"), i + 1, h.get(en))).color(COL_TEXT()));
         }
@@ -1021,7 +1036,11 @@ impl StoryUi {
         let mut done = false;
         ui.horizontal_wrapped(|ui| {
             if shown < p.hints.len() && ui.button(format!("💡 {} {}", bi("Hinweis", "Hint"), shown + 1)).clicked() {
-                st.set(&hkey, &(shown + 1).to_string());
+                if st.replaying() {
+                    self.pz.hints = shown + 1;
+                } else {
+                    st.set(&hkey, &(shown + 1).to_string());
+                }
             }
             if shown >= p.hints.len().min(2) && self.pz.together == 0 && ui.button(bi("🤝 Gemeinsam lösen", "🤝 Solve together")).clicked() {
                 self.pz.together = 1;
@@ -1285,7 +1304,7 @@ impl StoryUi {
                     }
                     if ui.button(bi("Neu aufstellen", "Set up again")).on_hover_text(bi("Neuer Versuch mit zufällig gewähltem Päckchen.", "New attempt with a randomly chosen parcel.")).clicked() {
                         if st.replaying() || st.tx(|t| { Self::clear_balance(t, &p.id); Ok(()) }).is_some() {
-                            *pz = Pz { id: p.id.clone(), hard: true, practice: pz.practice, ..Default::default() };
+                            *pz = Pz { id: p.id.clone(), hard: true, practice: pz.practice, hints: pz.hints, ..Default::default() };
                         } else {
                             pz.msg = Some(Self::puzzle_save_error());
                         }
@@ -1387,6 +1406,7 @@ impl StoryUi {
         }
         if self.play.is_some() {
             self.player(ui, &st, cfg);
+            self.back_from_scene();
             return;
         }
         self.day_cards(ui, &st, false);
@@ -1407,6 +1427,14 @@ impl StoryUi {
         }
     }
 
+    /// Leaving the player (end card, ✖, "Später") counts as opening the post: a letter the scene
+    /// just earned arrives on the next frame.
+    fn back_from_scene(&mut self) {
+        if self.play.is_none() {
+            self.last_pass = None;
+        }
+    }
+
     /// Seasons-only edition: S1–S7 with the same player, no pets, no economy, no AI.
     pub fn show_seasons(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
         let st = self.story(cfg, store, true);
@@ -1415,6 +1443,7 @@ impl StoryUi {
             Self::heading(ui, bi("✉ Post der Jahreszeiten", "✉ Post of the seasons"));
             if self.play.is_some() {
                 self.player(ui, &st, cfg);
+                self.back_from_scene();
             } else {
                 self.seasons(ui, &st);
             }
@@ -2304,7 +2333,8 @@ fn envelope(p: &egui::Painter, r: egui::Rect, fill: Color32) {
 
 impl StoryUi {
     /// The picture for step `i` of `s`, if this moment has one. `end`: the scene's end card.
-    fn picture(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config, s: &Scene, i: usize, end: bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn picture(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config, s: &Scene, i: usize, end: bool, replay: bool) {
         match s.id.as_str() {
             "H01" => {
                 let Some(a) = action_at(s, "h01_rutschen") else { return };
@@ -2312,7 +2342,8 @@ impl StoryUi {
                 if end || i + 3 < a || i > a + 3 {
                     return;
                 }
-                let moved = i > a || i == a && st.action_done(s, a);
+                // A replay shows the reveal only after its own press, never the saved live move.
+                let moved = i > a || (!replay && i == a && st.action_done(s, a));
                 self.cushion(ui, cfg, moved, true);
             }
             "H12" => {
@@ -2610,8 +2641,10 @@ fn visit_answer(st: &Story, pets: &[Pet], yes: bool) {
     if st.get("visit_no").as_deref() == Some(today.as_str()) {
         return;
     }
-    if let Some(luna) = pets.iter().find(|p| p.species == "cat_luna" && p.id != 1) {
-        game::goals::invite(st.store, luna.id, chrono::Local::now().timestamp() as f64);
+    let now = chrono::Local::now().timestamp() as f64;
+    // Same Luna as the invite (story_hooks::visits): retired or travelling pets never show up.
+    if let Some(luna) = pets.iter().find(|p| p.species == "cat_luna" && p.id != 1 && p.active && !game::goals::is_away(p, now)) {
+        game::goals::invite(st.store, luna.id, now);
     }
 }
 
@@ -3125,6 +3158,73 @@ pub(crate) mod tests {
         assert!(!ui.grow_due, "a replay grows nobody");
         render(&mut ui, &cfg, &store, |u, ui, st, c| u.player(ui, st, c));
         assert_eq!(snapshot(&store), before, "replay is read-only");
+    }
+
+    #[test]
+    fn back_to_the_post_delivers_the_letter_and_a_hidden_tab_refocuses() {
+        let mut p = Post::new("post_back_letter", false);
+        let s = scene(SCENE);
+        p.u.play = Some(Play { scene: s.clone(), idx: s.steps.len(), replay: false, finished: true, env: Vec::new(), reply: Vec::new(), may_choose: None, profile: "main".into() });
+        p.frame(vec![]);
+        Story::new(&p.store, "main").set("pending_letter:T01", "1"); // the scene just finished an episode
+        p.click(bi("Zurück zur Post", "Back to the post"));
+        p.frame(vec![]);
+        let st = Story::new(&p.store, "main");
+        assert!(st.get("letter:B01").is_some() && st.get("pending_letter:T01").is_none());
+        // Mid-scene, the tab is hidden for a pass: Enter still continues afterwards.
+        {
+            let st = p.u.story(&p.cfg, &p.store, false);
+            p.u.start(&st, &s, true, Vec::new(), None);
+        }
+        p.frame(vec![]);
+        let _ = p.ctx.run(Default::default(), |_| {});
+        assert!(p.ctx.memory(|m| m.focused()).is_none(), "egui drops focus of an undrawn widget");
+        let i = p.u.play.as_ref().unwrap().idx;
+        p.enter();
+        assert!(p.u.play.as_ref().unwrap().idx > i);
+    }
+
+    #[test]
+    fn replayed_h01_keeps_the_door_hidden_until_the_press() {
+        let mut p = Post::new("post_h01_replay", false);
+        let s = story::book().scene("H01").unwrap().clone();
+        let a = action_at(&s, "h01_rutschen").unwrap();
+        let st = Story::new(&p.store, "main");
+        st.set(&format!("actwait:H01:{a}"), "0");
+        st.set("evn:cushion_moved", "1"); // the live move is saved
+        assert!(st.action_done(&s, a));
+        let strip = bi("Ein Papierstreifen kriecht unter dem Kissen hervor …", "A paper strip creeps out from under the cushion …");
+        for replay in [true, false] {
+            p.u.play = Some(Play { scene: s.clone(), idx: a, replay, finished: false, env: Vec::new(), reply: Vec::new(), may_choose: None, profile: "main".into() });
+            assert_eq!(p.frame(vec![]).iter().any(|(t, _)| t == strip), replay);
+        }
+    }
+
+    #[test]
+    fn decoration_icons_have_glyphs() {
+        let ctx = egui::Context::default();
+        crate::dialogs::install_fallback_fonts(&ctx);
+        let _ = ctx.run(Default::default(), |_| {});
+        for (id, de, _) in crate::windows::house::STORY_DECOR {
+            let icon = de.split(' ').next().unwrap();
+            assert!(ctx.fonts(|f| f.has_glyphs(&egui::FontId::proportional(15.0), icon)), "{id}: {icon}");
+        }
+    }
+
+    #[test]
+    fn visit_yes_ignores_a_retired_luna() {
+        let store = crate::game::test_store("story_visit_retired");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        crate::game::adopt(&store, "Luna", "cat_luna", Stage::Adult, Speed::Normal, serde_json::json!({})).unwrap();
+        let st = Story::new(&store, "main");
+        let mut pets = game::pets(&store);
+        let now = chrono::Local::now().timestamp() as f64;
+        pets.iter_mut().for_each(|p| p.active = p.id == 1);
+        visit_answer(&st, &pets, true);
+        assert!(game::goals::visitor(&store, now).is_none(), "nobody would show up");
+        visit_answer(&st, &game::pets(&store), true);
+        assert!(game::goals::visitor(&store, now).is_some());
     }
 
     #[test]
