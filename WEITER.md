@@ -5,7 +5,8 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 ## Stand
 
 - [x] [7.0.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.0.0) veröffentlicht. CI, Pi, öffentlicher Setup-Download und SHA-256 geprüft.
-- [x] 7.1.0 lokal vorbereitet. Im Chat unter **Python-Helfer → Gespeicherte Projekte** lassen sich Python- und React-Projekte erneut öffnen. Keine automatische Ausführung.
+- [x] [7.1.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.1.0) veröffentlicht. Im Chat unter **Python-Helfer → Gespeicherte Projekte** lassen sich Python- und React-Projekte erneut öffnen. Keine automatische Ausführung.
+- [x] [Release-Lauf](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/50837281651) und CI erfolgreich. Der Pi hat zehn Dateien veröffentlicht, darunter beide Update-Patches von 7.0.0. Öffentlicher Setup-Download gegen GitHub und die SHA-256-Datei geprüft.
 - [x] Versionierung über `version.ps1`. Für 7.1.0 bereits erledigt.
 
 ## Abnahme 7.1.0
@@ -19,6 +20,7 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 
 ### P1 · Vor der nächsten Veröffentlichung
 
+- [ ] Im deutschen React-Formular „JSON object required“ verständlich übersetzen. Nach Stopp statt „Failed to fetch“ erklären, wie das Werkzeug erneut gestartet wird. Beide Fälle in Edge auf Deutsch und Englisch prüfen.
 - [ ] Frisches Windows ohne Python, Node und npm testen. Installation ablehnen, erneut anfordern, erlauben und nach Neustart offline arbeiten.
 - [x] React 18.3.1 mit npm im leeren Profil installiert und mit der Rust-Laufzeit in Edge auf Deutsch und Englisch getestet. Nach Stopp erreichte der alte Tab den Server nicht mehr. Details in [Laufzeittest](docs/qa-710-runtime.md).
 - [ ] Update aus der laufenden Version testen. Vorher und danach Haustiere, Homes, Guthaben, Post und Projekte vergleichen.
