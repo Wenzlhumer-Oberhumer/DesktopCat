@@ -174,6 +174,8 @@ pub fn selected_model(cfg: &Config) -> Model {
         .or_else(|| Model::from_id(&cfg.get_str("ai.bench_pick", "")).filter(|&m| find_model(cfg, m).is_some()))
         // Upgraders keep chatting with what they already downloaded.
         .or_else(|| Model::ALL.into_iter().rev().find(|&m| hw.can_load(m) && find_model(cfg, m).is_some()))
+        // 6.x-7.1 gave weak PCs the 4B model: keep it until a light one is downloaded.
+        .or_else(|| find_model(cfg, Model::Qwen4).map(|_| Model::Qwen4))
         .unwrap_or_else(|| hw.recommended())
 }
 

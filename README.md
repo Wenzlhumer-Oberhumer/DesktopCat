@@ -1,14 +1,14 @@
-# Desktop Cat 🐾❄️ für Windows · v7.1.0
+# Desktop Cat 🐾❄️ für Windows · v7.2.0
 
 Kylie lebt auf deinem Desktop. Kümmere dich um sie, richte ihr Haus ein und lerne 16 weitere Tiere kennen. In **„Kylie und die Post für später“** warten zwei Briefe auf ihre Zustellung. Öffne **Kylies Welt → Post**, um die Geschichte zu beginnen. Sie ist vollständig offline und ohne KI spielbar.
 
-[Was ist neu in 7.1.0?](docs/release-notes-7.1.0.md)
+[Was ist neu in 7.2.0?](docs/release-notes-7.2.0.md)
 
 ## Windows-Varianten
 
-- **`DesktopCat-Setup-7.1.0.exe`** installiert beide Programme. Beende vor einem Update auch eine separat laufende Saison-Welt.
-- **`DesktopCat-Cat+Seasons-7.1.0.exe`** enthält Haustiere, Geschichte und Saison-Welt. Du kannst zwischen *Katze + Welt*, *Nur Saison-Welt* und *Nur Katze* wechseln.
-- **`DesktopCat-SeasonsOnly-7.1.0.exe`** zeigt die Saison-Welt ohne Haustier.
+- **`DesktopCat-Setup-7.2.0.exe`** installiert beide Programme. Beende vor einem Update auch eine separat laufende Saison-Welt.
+- **`DesktopCat-Cat+Seasons-7.2.0.exe`** enthält Haustiere, Geschichte und Saison-Welt. Du kannst zwischen *Katze + Welt*, *Nur Saison-Welt* und *Nur Katze* wechseln.
+- **`DesktopCat-SeasonsOnly-7.2.0.exe`** zeigt die Saison-Welt ohne Haustier.
 
 ## Highlights
 

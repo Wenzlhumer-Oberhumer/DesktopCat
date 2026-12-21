@@ -1,6 +1,6 @@
 ; Inno Setup 6 Script fuer Desktop Cat (Pure Rust Edition)
 #ifndef AppVersion
-#define AppVersion "7.1.0"
+#define AppVersion "7.2.0"
 #endif
 #ifdef QaId
   #define PetMutex "DesktopCatQaPet-" + QaId
