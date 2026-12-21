@@ -115,8 +115,9 @@ impl App {
         post_signal.news = post_news(store, cfg);
 
         // SF18 "abgeben": Porto carries the first new post to the cushion edge, once per arrival.
-        // Only while the room is on screen: a claim spent on a hidden bubble is lost for good.
-        if visible && st.get("sf18_ende").as_deref() == Some("abgeben") {
+        // Only while the room is on screen and nobody is talking: a claim spent on a hidden or
+        // overwritten bubble is lost for good.
+        if visible && !bubble.is_visible() && st.get("sf18_ende").as_deref() == Some("abgeben") {
             if let (Some(f), Some(k)) = (room.iter().find(|f| f.kind == "porto"), porto_news(&st)) {
                 if st.claim(&format!("porto:{k}")) {
                     let line = crate::dialogs::bi("Porto rollt heran und bringt die neue Post bis an den Rand des Kissens.", "Porto rolls over and carries the new post to the edge of the cushion.");

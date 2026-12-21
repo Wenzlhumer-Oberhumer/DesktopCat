@@ -129,6 +129,7 @@ impl SpeechBubble {
         if !self.is_visible() {
             return;
         }
+        self.pinned = false; // Kylie's streamed reply took over a piece's line: back to her head
         self.text = text.trim().to_string();
         self.dirty = true;
     }
@@ -430,6 +431,10 @@ mod tests {
         b.show_at_piece("Wuff!", 100, 100, Some(5.0));
         b.update_anchor(400, 400);
         assert_eq!(b.anchor, (100, 100));
+        b.update_text("Mrrp …");
+        b.update_anchor(300, 300);
+        assert_eq!(b.anchor, (300, 300), "a streamed reply is Kylie's, not Porto's");
+        b.show_at_piece("Wuff!", 100, 100, Some(5.0));
         b.show("Mrrp!", 100, 100, Some(5.0));
         b.update_anchor(400, 400);
         assert_eq!(b.anchor, (400, 400), "Kylie's own lines still follow her");

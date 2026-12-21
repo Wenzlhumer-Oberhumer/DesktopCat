@@ -764,6 +764,7 @@ impl StoryUi {
                         }
                         if ui.button(bi("🧩 Zum Üben noch einmal", "🧩 Practise again")).clicked() {
                             self.pz = Pz { id: id.clone(), practice: true, ..Default::default() };
+                            self.focus_step = None; // "Weiter" is gone while practising: refocus it afterwards
                         }
                     });
                 } else if let Some(p) = story::book().puzzle(id) {
@@ -1303,7 +1304,7 @@ impl StoryUi {
                     }
                     if ui.button(bi("Neu aufstellen", "Set up again")).on_hover_text(bi("Neuer Versuch mit zufällig gewähltem Päckchen.", "New attempt with a randomly chosen parcel.")).clicked() {
                         if st.replaying() || st.tx(|t| { Self::clear_balance(t, &p.id); Ok(()) }).is_some() {
-                            *pz = Pz { id: p.id.clone(), hard: true, practice: pz.practice, ..Default::default() };
+                            *pz = Pz { id: p.id.clone(), hard: true, practice: pz.practice, hints: pz.hints, ..Default::default() };
                         } else {
                             pz.msg = Some(Self::puzzle_save_error());
                         }

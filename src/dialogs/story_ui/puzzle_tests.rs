@@ -433,10 +433,17 @@ fn puzzle_input_replay_practice_writes_nothing_and_can_be_left() {
     p.press_puzzle(&format!("⚖ {} (0/2)", bi("Wiegen", "Weigh")));
     assert_eq!(p.u.pz.weighed.len(), 1);
     assert_eq!(snapshot(&p.store), before, "replay practice saves no hint, target or weighing");
-    // Practice never traps the step: leave it without solving.
+    p.press_puzzle(bi("Neu aufstellen", "Set up again"));
+    assert!(p.u.pz.weighed.is_empty());
+    assert!(p.visible(&format!("{hint}: {}", m02.hints[0].get(is_en()))), "a new attempt keeps the hint");
+    // Practice never traps the step: leave it without solving, and Enter continues again.
     p.click(stop);
     assert!(!p.u.pz.practice && p.visible(bi("Weiter ⏎", "Continue ⏎")));
+    let at = p.u.play.clone().unwrap();
+    p.enter();
+    assert!(p.u.play.as_ref().unwrap().idx > at.idx);
     // Reopening the scene never resumes practice.
+    p.u.play = Some(at);
     p.click(practise);
     let (st, s) = (Story::new(&p.store, "main"), p.u.play.clone().unwrap().scene);
     p.u.start(&st, &s, true, Vec::new(), None);
