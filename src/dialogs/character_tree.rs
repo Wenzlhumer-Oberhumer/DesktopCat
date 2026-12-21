@@ -212,7 +212,7 @@ pub fn ui(
                                 .find(|c| c.id == state.selected_char)
                                 .unwrap_or(&CHARACTERS[0]);
                             ui.label(
-                                RichText::new(format!("{} {}", super::pet_icon(info.emoji), info.name))
+                                RichText::new(format!("{} {}", super::dialog_text(info.emoji), info.name))
                                     .strong()
                                     .size(16.0)
                                     .color(COL_TEXT()),
@@ -429,7 +429,7 @@ pub fn ui(
                             let (unlocked, _, _) = is_character_unlocked(ch.id, Some(store));
                             let (req_lvl, req_pts) = get_character_unlock_req(ch.id);
                             let is_cur = state.selected_char == ch.id;
-                            let icon = super::pet_icon(ch.emoji);
+                            let icon = super::dialog_text(ch.emoji);
                             ui.horizontal_wrapped(|ui| {
                                 if unlocked {
                                     let label =

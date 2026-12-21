@@ -289,11 +289,11 @@ fn symbol_font() -> Option<&'static Font> {
         .as_ref()
 }
 
-fn is_selector(ch: char) -> bool {
+pub(crate) fn is_selector(ch: char) -> bool {
     matches!(ch, '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
 }
 
-fn is_modifier(ch: char) -> bool {
+pub(crate) fn is_modifier(ch: char) -> bool {
     matches!(ch, '\u{200d}' | '\u{20e3}' | '\u{1f3fb}'..='\u{1f3ff}' | '\u{e0020}'..='\u{e007f}')
 }
 
@@ -585,6 +585,32 @@ pub fn draw_text_centered(
     dst.draw_pixmap(0, 0, pm.as_ref(), &paint, xf, clip);
 }
 
+/// Every emoji cluster the game's own sources can show, for glyph coverage tests.
+#[cfg(all(test, windows))]
+pub(crate) fn source_emoji() -> std::collections::BTreeSet<String> {
+    fn walk(dir: &std::path::Path, out: &mut std::collections::BTreeSet<String>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let src = std::fs::read_to_string(&path).unwrap();
+                out.extend(
+                    src.graphemes(true)
+                        .filter(|g| {
+                            g.contains('\u{fe0f}')
+                                || matches!(g.chars().next(), Some('\u{2190}'..='\u{2bff}' | '\u{1f000}'..='\u{1faff}'))
+                        })
+                        .map(str::to_owned),
+                );
+            }
+        }
+    }
+    let mut out = Default::default();
+    walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut out);
+    out
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
@@ -660,5 +686,26 @@ mod tests {
         assert!(lines
             .iter()
             .all(|line| measure_text(style, 14.0, line).0 <= 266.0));
+    }
+
+    #[test]
+    fn every_source_emoji_has_a_real_glyph() {
+        let primary = &fonts().regular;
+        let fallback = ['?', '*'].map(|c| primary.lookup_glyph_index(c));
+        let all = source_emoji();
+        assert!(all.len() > 100, "{}", all.len());
+        let missing: Vec<_> = all
+            .iter()
+            .filter(|cluster| {
+                let mut bad = false;
+                cluster_glyphs(primary, cluster, emoji_font, |face, id| {
+                    bad |= id == 0
+                        || (std::ptr::eq(face, primary) && fallback.contains(&id))
+                        || face.rasterize_indexed(id, 28.0).1.iter().all(|&v| v == 0);
+                });
+                bad
+            })
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 }

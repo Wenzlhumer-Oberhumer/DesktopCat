@@ -725,9 +725,9 @@ impl LifeUi {
                     .filter(|c| crate::pet_care::is_character_unlocked(c.id, Some(store)).0)
                     .collect();
                 let cur = crate::sprites::get_character_info(&self.adopt_species);
-                egui::ComboBox::from_id_salt("adopt_species").selected_text(format!("{} {} ({})", pet_icon(cur.emoji), cur.name, cur.species())).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("adopt_species").selected_text(format!("{} {} ({})", dialog_text(cur.emoji), cur.name, cur.species())).show_ui(ui, |ui| {
                     for c in unlocked {
-                        ui.selectable_value(&mut self.adopt_species, c.id.to_string(), format!("{} {} ({})", pet_icon(c.emoji), c.name, c.species()));
+                        ui.selectable_value(&mut self.adopt_species, c.id.to_string(), format!("{} {} ({})", dialog_text(c.emoji), c.name, c.species()));
                     }
                 });
                 ui.end_row();
