@@ -824,6 +824,10 @@ impl<'a> Story<'a> {
                     let n = t.count("letters") + 1;
                     t.w_set(&format!("letter:{}", l.id), &n.to_string())?;
                     out.push(l.id.clone());
+                    // Delivery can beat Porto's 5-second look at the post: leave him a note.
+                    if t.get("sf18_ende").as_deref() == Some("abgeben") {
+                        t.w_set("porto:letter", &format!("pending_letter:{thread}"))?;
+                    }
                 }
                 t.w_del(&format!("pending_letter:{thread}"))?;
             }

@@ -241,7 +241,7 @@ pub const STORY_PIECES: [(&str, &str, &str); 12] = [
 ];
 
 /// Decoration rewards: owned and placeable under Home, but never placed on their own (they
-/// do not "arrive"). Only the concert pots react to a click.
+/// do not "arrive"). Only the upturned pot and the concert pots react to a click.
 pub const STORY_DECOR: [(&str, &str, &str); 12] = [
     ("t01_decke", "🟫 Kylies Decke", "🟫 Kylie’s blanket"),
     ("t01_deckenburg", "🟫 Deckenburg", "🟫 Blanket fort"),
@@ -462,6 +462,7 @@ pub fn use_piece(cfg: &Config, store: &MemoryStore, kind: &str) -> Option<String
             ("t09_nachrichtenschal", false) => bi("Pip steckt die Zettel wieder unter den Saum.", "Pip tucks the notes back under the hem."),
             ("t09_neunte_naht", true) => bi("Hinter der achten Naht leuchtet ein goldener Faden. Hier ist Platz für den nächsten Gast.", "A golden thread shines past the eighth seam. Room for the next guest."),
             ("t09_neunte_naht", false) => bi("Pip faltet das freie Schalende über die Bank.", "Pip folds the loose scarf end over the bench."),
+            ("t10_topf", _) => bi("Unter dem Topf öffnet sich eine neue Blüte.", "A new flower opens under the pot."),
             ("t12_toepfe", true) => bi("Klong, klong, pling! Die zwei Töpfe klopfen Paos Takt.", "Clong, clong, ping! The two pots tap out Pao’s beat."),
             ("t12_toepfe", false) => bi("Ganz leise hüpfen die Deckel im gleichen Muster weiter.", "Without a sound, the lids keep hopping in the same pattern."),
             ("g20_matte", _) => bi("Unter der Matte steht „Wir ziehen mit.“", "Under the mat it says “We’re moving with you.”"),
@@ -943,6 +944,8 @@ mod tests {
         assert!(set_placed(&cfg, &store, 1, "g06_teppich", true));
         assert_eq!(load(&cfg, &store, 1).placed("g06_teppich"), 1);
         assert!(desktop_room(&cfg, &store).iter().any(|p| p.kind == "g06_teppich"));
+        assert!(Story::new(&store, "main").reward("t10_topf", "furniture") && set_placed(&cfg, &store, 1, "t10_topf", true));
+        assert!(use_piece(&cfg, &store, "t10_topf").is_some(), "its scene promises a flower underneath");
         for (id, ..) in STORY_DECOR {
             for on in [false, true] {
                 furniture::render(id, on, false); // a placed piece must never panic on draw
