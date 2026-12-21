@@ -12,6 +12,7 @@ mod screen_tests;
 #[cfg(all(test, target_os = "windows"))]
 mod native_qa;
 
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -77,6 +78,8 @@ pub struct DialogHost {
     thread: Option<JoinHandle<()>>,
     /// The dialog thread's egui context, so commands wake it instead of a fast polling tick.
     ctx_slot: Arc<Mutex<Option<egui::Context>>>,
+    /// The dialog window's HWND (0 until created), so `open` can show a hidden window.
+    hwnd: Arc<AtomicIsize>,
 }
 
 impl DialogHost {
@@ -89,6 +92,7 @@ impl DialogHost {
             act_rx: None,
             thread: None,
             ctx_slot: Arc::new(Mutex::new(None)),
+            hwnd: Arc::new(AtomicIsize::new(0)),
         }
     }
 
@@ -102,7 +106,17 @@ impl DialogHost {
     }
 
     pub fn open(&mut self, page: DialogPage) {
-        if self.send(DialogCmd::Open(page)) {
+        if self.cmd_tx.is_some() {
+            if self.send(DialogCmd::Open(page)) {
+                // A hidden eframe window gets no WM_PAINT on Windows, so its update() never
+                // runs to read the command. Showing it brings the frame that switches the page.
+                #[cfg(target_os = "windows")]
+                show_window(self.hwnd.load(Ordering::Relaxed));
+            } else {
+                // ponytail: winit allows one EventLoop per process, so a dead dialog thread
+                // cannot be restarted; dialogs stay unavailable until DesktopCat restarts.
+                crate::app::log_line("Dialog thread has ended; dialogs cannot open until restart.");
+            }
             return;
         }
         let (cmd_tx, cmd_rx) = mpsc::channel::<DialogCmd>();
@@ -111,9 +125,10 @@ impl DialogHost {
         let store = Arc::clone(&self.store);
         let seasons_only = self.seasons_only;
         let slot = Arc::clone(&self.ctx_slot);
+        let hwnd = Arc::clone(&self.hwnd);
 
         let handle = std::thread::spawn(move || {
-            run_eframe_host(cfg, store, seasons_only, page, cmd_rx, act_tx, slot);
+            run_eframe_host(cfg, store, seasons_only, page, cmd_rx, act_tx, slot, hwnd);
         });
 
         self.cmd_tx = Some(cmd_tx);
@@ -236,6 +251,17 @@ fn fit_window(work: egui::Rect, outer: egui::Rect, frame: Vec2, wanted: Vec2) ->
     (pos, size)
 }
 
+/// Show without activating or restoring; the page's Focus command activates it afterwards.
+#[cfg(target_os = "windows")]
+fn show_window(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindowAsync, SW_SHOWNA};
+    if hwnd != 0 {
+        // Async: never block the desktop thread on the dialog thread's message loop.
+        unsafe { let _ = ShowWindowAsync(HWND(hwnd as *mut _), SW_SHOWNA); }
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn work_area(hwnd: isize, pixels_per_point: f32) -> Option<egui::Rect> {
     use windows::Win32::Foundation::HWND;
@@ -259,6 +285,7 @@ fn run_eframe_host(
     cmd_rx: Receiver<DialogCmd>,
     act_tx: Sender<DialogAction>,
     ctx_slot: Arc<Mutex<Option<egui::Context>>>,
+    hwnd_slot: Arc<AtomicIsize>,
 ) {
     crate::theme::sync(&cfg);
     let (title, sz) = page_spec(initial_page);
@@ -284,7 +311,7 @@ fn run_eframe_host(
         ..Default::default()
     };
 
-    let _ = eframe::run_native(
+    let result = eframe::run_native(
         "DesktopCatDialogs",
         options,
         Box::new(move |cc| {
@@ -303,10 +330,14 @@ fn run_eframe_host(
             }
             let mut app = DialogHostApp::new(cfg, store, seasons_only, initial_page, cmd_rx, act_tx);
             app.hwnd = hwnd;
+            hwnd_slot.store(hwnd, Ordering::Relaxed);
             app.apply_theme(&cc.egui_ctx);
             Ok(Box::new(app))
         }),
     );
+    if let Err(e) = result {
+        crate::app::log_line(&format!("Dialog window failed: {e}"));
+    }
 }
 
 static MICA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -929,8 +960,8 @@ impl eframe::App for DialogHostApp {
             }
         }
 
+        // Hidden: no more frames until DialogHost::open shows the window again.
         if !self.visible {
-            ctx.request_repaint_after(Duration::from_millis(120));
             return;
         }
         // Commands wake us via DialogHost::send; animations request their own frames.
@@ -1128,6 +1159,49 @@ impl DialogHostApp {
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
+
+    /// winit allows one EventLoop per process: a dead dialog thread must not be respawned.
+    #[test]
+    fn dead_dialog_thread_is_not_respawned() {
+        let store = Arc::new(crate::game::test_store("dialog_dead_thread"));
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        let mut host = DialogHost::new(cfg, store, false);
+        host.cmd_tx = Some(mpsc::channel().0); // receiver gone = thread ended
+        host.open(DialogPage::Settings);
+        assert!(host.thread.is_none());
+    }
+
+    /// The first-start benchmark holds the llama start lock for minutes: page state and the
+    /// first Life/Settings frames must not wait for it.
+    #[test]
+    fn dialog_pages_ignore_benchmark_lock() {
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let (held_tx, held_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _held = crate::local_llm::global_qwen_manager().start_lock.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = held_tx.send(());
+            let _ = release_rx.recv_timeout(Duration::from_secs(30));
+        });
+        held_rx.recv().unwrap();
+        let (done_tx, done_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let store = Arc::new(crate::game::test_store("dialog_bench_lock"));
+            let cfg = Config::load(store.path.with_file_name("config.json"));
+            let mut app = DialogHostApp::new(cfg, store, false, DialogPage::Onboarding, mpsc::channel().1, mpsc::channel().0);
+            let ctx = egui::Context::default();
+            for page in [DialogPage::Life, DialogPage::Settings] {
+                app.page = page;
+                app.reload_page_state();
+                for _ in 0..3 {
+                    let _ = ctx.run(Default::default(), |ctx| app.draw(ctx));
+                }
+            }
+            let _ = done_tx.send(());
+        });
+        let done = done_rx.recv_timeout(Duration::from_secs(20)).is_ok();
+        drop(release_tx);
+        assert!(done, "dialog pages blocked while the benchmark held the start lock");
+    }
 
     #[test]
     fn dialog_emoji_keep_one_snowflake_and_no_selector_gap() {

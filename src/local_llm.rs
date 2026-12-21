@@ -395,7 +395,7 @@ struct RunningServer {
 
 pub struct LocalQwenManager {
     state: Mutex<Option<RunningServer>>,
-    start_lock: Mutex<()>,
+    pub(crate) start_lock: Mutex<()>,
 }
 
 impl LocalQwenManager {

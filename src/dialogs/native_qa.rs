@@ -101,3 +101,44 @@ fn windows_dialog_screens() {
     })).unwrap();
     assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst),CASES.len());
 }
+
+/// Regression (first start): after a dialog was hidden (onboarding's last button, the title-bar X),
+/// `DialogHost::open` must show it again. A hidden eframe window gets no frames on Windows.
+#[test]
+#[ignore = "opens a native Windows dialog briefly"]
+fn hidden_dialog_reopens() {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextW, IsWindowVisible, PostMessageW, WM_CLOSE};
+    let store = Arc::new(crate::game::test_store("qa_native_reopen"));
+    let cfg = Config::load(store.path.with_file_name("config.json"));
+    cfg.set_bool("ai.enabled", false);
+    cfg.set_bool("ui.reduced_motion", true);
+    let mut host = DialogHost::new(cfg, store, false);
+    let wait = |ok: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !ok() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        ok()
+    };
+    let slot = Arc::clone(&host.hwnd);
+    let hwnd = move || HWND(slot.load(Ordering::Relaxed) as *mut _);
+    let visible = || unsafe { IsWindowVisible(hwnd()).as_bool() };
+    let title = || {
+        let mut buf = [0u16; 128];
+        let n = unsafe { GetWindowTextW(hwnd(), &mut buf) };
+        String::from_utf16_lossy(&buf[..n as usize])
+    };
+    let close = || unsafe { PostMessageW(hwnd(), WM_CLOSE, WPARAM(0), LPARAM(0)).unwrap() };
+    host.open(Snooze);
+    assert!(wait(&|| !hwnd().0.is_null() && visible()), "dialog never appeared");
+    close();
+    assert!(wait(&|| !visible()), "close did not hide the dialog");
+    host.open(Settings);
+    assert!(wait(&|| visible() && title().starts_with("Desktop Cat v")), "hidden dialog did not reopen: {:?}", title());
+    // First start: the post opens milliseconds after the onboarding hid the window.
+    close();
+    host.open(Snooze);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(wait(&|| visible() && !title().starts_with("Desktop Cat v")), "immediate reopen failed: {:?}", title());
+}
