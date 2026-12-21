@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Iscc)
+param([Parameter(Mandatory)][string]$Iscc, [string]$PreviousVersion, [string]$PreviousDir)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -9,8 +9,8 @@ $app = Join-Path $qa 'app'
 $uninstall = Join-Path $app 'unins000.exe'
 Write-Host "QA logs: $qa"
 
-function New-IsolatedSetup([string]$Version) {
-    & $Iscc /Q /DReleaseBinaries "/DQaId=$id" "/DAppVersion=$Version" "/O$qa" $script
+function New-IsolatedSetup([string]$Version, [string]$SourceRoot = $root) {
+    & $Iscc /Q /DReleaseBinaries "/DQaId=$id" "/DAppVersion=$Version" "/O$qa" (Join-Path $SourceRoot 'installer/mochi.iss')
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
     return (Get-Item -LiteralPath (Join-Path $qa "DesktopCat-QA-$id-$Version.exe")).FullName
 }
@@ -49,7 +49,7 @@ function Invoke-IsolatedSetup([string]$Exe, [string]$Name, [string]$Block, [swit
     } elseif ($code -ne 0) { throw "$Name failed" }
 }
 
-function Assert-IsolatedPayload {
+function Assert-IsolatedPayload([string]$SourceRoot = $root) {
     $files = @{
         'DesktopCat.exe' = 'target\release\DesktopCat.exe'
         'DesktopCat-SeasonsOnly.exe' = 'target\release\DesktopCat-SeasonsOnly.exe'
@@ -61,7 +61,7 @@ function Assert-IsolatedPayload {
         $files[$relative] = $relative
     }
     foreach ($file in $files.Keys) {
-        $expected = (Get-FileHash -LiteralPath (Join-Path $root $files[$file])).Hash
+        $expected = (Get-FileHash -LiteralPath (Join-Path $SourceRoot $files[$file])).Hash
         if ((Get-FileHash -LiteralPath (Join-Path $app $file)).Hash -ne $expected) {
             throw "Hash mismatch: $file"
         }
@@ -97,11 +97,32 @@ function Test-InstalledPrograms([string]$Phase) {
     }
 }
 
-$first = New-IsolatedSetup '1.0.0'
-$next = New-IsolatedSetup '1.0.1'
+$baseline = $root
+if ($PreviousVersion -or $PreviousDir) {
+    $current = [regex]::Match((Get-Content $script -Raw), '(?m)^#define AppVersion "([\d.]+)"').Groups[1].Value
+    if (!$PreviousDir -or $PreviousVersion -notmatch '^\d+\.\d+\.\d+$' -or [version]$PreviousVersion -ge [version]$current) {
+        throw 'Supply a directory with verified binaries and an older version'
+    }
+    # Keep the QA identity and installer rules identical. Only replace the program binaries.
+    $baseline = Join-Path $qa 'baseline'
+    $bin = Join-Path $baseline 'target/release'
+    New-Item -ItemType Directory -Path $bin, (Join-Path $baseline 'installer') | Out-Null
+    Copy-Item -LiteralPath $script -Destination (Join-Path $baseline 'installer')
+    foreach ($item in 'assets', 'LICENSE', 'THIRD_PARTY_LICENSES.txt') {
+        Copy-Item -LiteralPath (Join-Path $root $item) -Destination $baseline -Recurse
+    }
+    Copy-Item -LiteralPath (Join-Path $PreviousDir "DesktopCat-Cat+Seasons-$PreviousVersion.exe") -Destination (Join-Path $bin 'DesktopCat.exe')
+    Copy-Item -LiteralPath (Join-Path $PreviousDir "DesktopCat-SeasonsOnly-$PreviousVersion.exe") -Destination (Join-Path $bin 'DesktopCat-SeasonsOnly.exe')
+    Write-Host "Upgrade test $PreviousVersion -> $current"
+} else {
+    $PreviousVersion = '1.0.0'
+    $current = '1.0.1'
+}
+$first = New-IsolatedSetup $PreviousVersion $baseline
+$next = New-IsolatedSetup $current
 Invoke-IsolatedSetup $first 'wrong-path'
 Invoke-IsolatedSetup $first 'install'
-Assert-IsolatedPayload
+Assert-IsolatedPayload $baseline
 Test-InstalledPrograms 'install'
 $marker = Join-Path $app 'LICENSE.txt'
 Set-Content -LiteralPath $marker -Value 'QA marker'

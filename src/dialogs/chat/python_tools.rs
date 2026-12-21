@@ -10,6 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
+mod library;
+
+fn projects_dir() -> PathBuf {
+    crate::paths::data_dir().join("python-tools")
+}
+
 struct Project {
     dir: PathBuf,
     source: String,
@@ -94,11 +100,12 @@ fn generate(cfg: &Config, task: &str, react: bool, english: bool) -> Result<Proj
     }
     let reply = crate::llm::ask_prompt(cfg, &prompt(task, react, english), 180.0, 1200)?;
     let source = python_source(&reply, react)?;
-    let dir = save(&crate::paths::data_dir().join("python-tools"), &source, react)?;
+    let dir = save(&projects_dir(), &source, react)?;
     Ok(Project { dir, source, react, runtime: runtime::probe(react) })
 }
 
 enum ResultData {
+    Listed(Vec<(String, bool)>),
     Created(Project),
     Installed(String),
     Started(RunningTool),
@@ -115,6 +122,7 @@ pub(super) struct Assistant {
     task: String,
     react: bool,
     project: Option<Project>,
+    projects: Option<Vec<(String, bool)>>,
     job: Option<(&'static str, Receiver<Result<ResultData, String>>)>,
     approval: Option<Approval>,
     running: Option<RunningTool>,
@@ -137,6 +145,7 @@ impl Assistant {
     fn poll(&mut self, ctx: &egui::Context) {
         if let Some((_, rx)) = &self.job {
             match rx.try_recv() {
+                Ok(Ok(ResultData::Listed(entries))) => self.projects = Some(entries),
                 Ok(Ok(ResultData::Created(p))) => self.project = Some(p),
                 Ok(Ok(ResultData::Installed(info))) => {
                     if let Some(p) = &mut self.project { p.runtime = Ok(info); }
@@ -184,7 +193,10 @@ impl Assistant {
             } else if let Some((label, _)) = self.job {
                 ui.horizontal(|ui| { ui.spinner(); ui.label(label); });
             } else if self.approval.is_none() {
-                self.request(ui, cfg);
+                self.saved_projects(ui);
+                if self.job.is_none() && self.projects.is_none() {
+                    self.request(ui, cfg);
+                }
             }
             if let Some(log) = &self.log {
                 match log {
@@ -192,10 +204,12 @@ impl Assistant {
                     Err(error) => { ui.colored_label(COL_WARN(), error); }
                 }
             }
+            if self.projects.is_some() { return; }
             let Some(p) = &self.project else { return };
             ui.separator();
             ui.horizontal_wrapped(|ui| {
-                ui.strong(if p.react { "main.py + React" } else { "main.py" });
+                let name = p.dir.file_name().unwrap_or_default().to_string_lossy();
+                ui.strong(format!("{name} · {}", if p.react { "main.py + React" } else { "main.py" }));
                 if ui.button(bi("Ordner öffnen", "Open folder")).clicked() && p.dir.is_dir() {
                     open_path_or_url(&p.dir.to_string_lossy());
                 }
@@ -212,6 +226,46 @@ impl Assistant {
             }
         });
         true
+    }
+
+    fn saved_projects(&mut self, ui: &mut egui::Ui) {
+        let refresh = ui.horizontal_wrapped(|ui| {
+            if self.projects.is_none() {
+                return ui.button(bi("Gespeicherte Projekte", "Saved projects")).clicked();
+            }
+            if ui.button(bi("Zurück zum Helfer", "Back to helper")).clicked() {
+                self.projects = None;
+                return false;
+            }
+            ui.button(bi("Aktualisieren", "Refresh")).clicked()
+        }).inner;
+        if refresh {
+            self.projects = None;
+            self.spawn(ui.ctx(), bi("Lade Projekte …", "Loading projects …"), || {
+                library::list(&projects_dir()).map(ResultData::Listed)
+            });
+            return;
+        }
+        let Some(entries) = &self.projects else { return };
+        if entries.is_empty() {
+            ui.label(bi("Keine gespeicherten Projekte.", "No saved projects."));
+            return;
+        }
+        ui.label(bi("Projekt zur Codeprüfung öffnen", "Open a project to review its code"));
+        for (name, react) in entries {
+            let mode = if *react { "Python + React" } else { "Python" };
+            if ui.button(format!("{name} · {mode}")).clicked() {
+                let name = name.clone();
+                self.projects = None;
+                self.project = None;
+                self.spawn(ui.ctx(), bi("Öffne Projekt …", "Opening project …"), move || {
+                    let mut p = library::open(&projects_dir(), &name)?;
+                    p.runtime = runtime::probe(p.react);
+                    Ok(ResultData::Created(p))
+                });
+                return;
+            }
+        }
     }
 
     fn request(&mut self, ui: &mut egui::Ui, cfg: &Config) {

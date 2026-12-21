@@ -1,5 +1,7 @@
 use super::*;
+use super::super::{ui, ChatState};
 use crate::local_llm::{global_qwen_manager, Model};
+use egui::{Context, Event, Pos2};
 
 #[test]
 #[ignore = "requires an existing Qwen9 GGUF, local llama-server and isolated DESKTOPCAT_DATA_DIR"]
@@ -52,43 +54,70 @@ fn code_extraction_and_unique_project_names() {
     assert!(prompt("test", false, false).contains("German"));
 }
 
-#[test]
-fn chat_requires_separate_install_and_launch_clicks() {
-    use super::super::{ui, ChatState};
-    use egui::{Context, Event, Pos2};
-    let store = crate::game::test_store("python_confirm");
+fn chat_driver(store: &crate::memory_store::MemoryStore, size: egui::Vec2)
+    -> impl Fn(&mut ChatState, Option<&str>) -> Vec<String> + '_
+{
     let cfg = Config::load(store.path.with_file_name("config.json"));
     cfg.set_bool("ai.enabled", false);
-    let mut chat = ChatState::new();
     let ctx = Context::default();
     crate::dialogs::install_base_style(&ctx);
-    let frame = |chat: &mut ChatState, events| {
+    ctx.style_mut(|s| s.animation_time = 0.0);
+    let view = egui::Rect::from_min_size(Pos2::ZERO, size);
+    let frame = move |chat: &mut ChatState, events| {
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(460.0, 900.0))),
-            events, ..Default::default()
+            screen_rect: Some(view), predicted_dt: 0.10, events, ..Default::default()
         };
         let out = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |panel| {
-                ui(panel, ctx, &cfg, &store, "Kylie", chat, &mut Vec::new());
+                ui(panel, ctx, &cfg, store, "Kylie", chat, &mut Vec::new());
             });
         });
-        out.shapes.into_iter().filter_map(|s| match s.shape {
-            egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.pos + 0.5 * t.galley.size())),
-            _ => None,
+        out.shapes.into_iter().filter_map(|s| {
+            let egui::Shape::Text(t) = s.shape else { return None };
+            let rect = t.galley.rect.translate(t.pos.to_vec2());
+            s.clip_rect.intersect(view).expand(1.0).contains_rect(rect)
+                .then(|| (t.galley.text().to_owned(), rect.center()))
         }).collect::<Vec<_>>()
     };
-    let click = |chat: &mut ChatState, label: &str| {
-        let visible = frame(chat, vec![]);
-        let pos = visible.iter().find(|(t, _)| t == label).unwrap_or_else(|| panic!("{label} in {visible:?}")).1;
-        for pressed in [true, false] {
-            frame(chat, vec![Event::PointerMoved(pos), Event::PointerButton {
-                pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
-            }]);
+    move |chat, label| {
+        if let Some(label) = label {
+            for step in 0..=20 {
+                let visible = frame(chat, vec![]);
+                if let Some(&(_, pos)) = visible.iter().find(|(t, _)| t == label) {
+                    for pressed in [true, false] {
+                        frame(chat, vec![Event::PointerMoved(pos), Event::PointerButton {
+                            pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+                        }]);
+                    }
+                    break;
+                }
+                assert!(step < 20, "unreachable {label} in {visible:?}, {:?}", chat.tools.log);
+                frame(chat, vec![Event::PointerMoved(view.center()), Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point, modifiers: Default::default(),
+                    delta: egui::vec2(0.0, if step < 10 { -100.0 } else { 100.0 }),
+                }]);
+            }
         }
-    };
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while chat.tools.job.is_some() {
+            assert!(std::time::Instant::now() < deadline, "timeout after {label:?}");
+            std::thread::sleep(Duration::from_millis(10));
+            frame(chat, vec![]);
+        }
+        frame(chat, vec![]);
+        frame(chat, vec![]).into_iter().map(|(t, _)| t).collect()
+    }
+}
+
+#[test]
+fn chat_requires_separate_install_and_launch_clicks() {
+    let store = crate::game::test_store("python_confirm");
+    let mut chat = ChatState::new();
+    let drive = chat_driver(&store, egui::vec2(460.0, 900.0));
+    let click = |chat: &mut ChatState, label: &str| { drive(chat, Some(label)); };
     click(&mut chat, bi("Python-Helfer", "Python helper"));
     assert!(chat.show_tools);
-    assert!(!frame(&mut chat, vec![]).iter().any(|(t, _)| t == bi("Code erstellen", "Generate code")));
+    assert!(!drive(&mut chat, None).iter().any(|t| t == bi("Code erstellen", "Generate code")));
     chat.tools.project = Some(Project {
         dir: store.path.with_file_name("absent"), source: "print(2)".into(), react: false, runtime: Err("missing".into()),
     });
@@ -106,12 +135,90 @@ fn chat_requires_separate_install_and_launch_clicks() {
     click(&mut chat, review);
     click(&mut chat, bi("Einmal ausführen", "Run once"));
     // The path does not exist. Even after approval nothing can run here.
-    for _ in 0..100 {
-        if chat.tools.job.is_none() { break; }
-        std::thread::sleep(Duration::from_millis(5));
-        frame(&mut chat, vec![]);
-    }
     assert!(matches!(chat.tools.log, Some(Err(_))));
     assert!(chat.tools.approval.is_none() && chat.tools.running.is_none());
-    assert!(frame(&mut chat, vec![]).iter().any(|(t, _)| t == review));
+    assert!(drive(&mut chat, None).iter().any(|t| t == review));
+}
+
+#[test]
+#[ignore = "requires installed Python 3.9+; fixed scripts and loopback only"]
+fn saved_projects_small_chat() {
+    const SCRIPT: &str = "import time\nopen('started', 'x').close()\ntime.sleep(30)\n";
+    const API: &str = "open('started', 'x').close()\ndef handle(data): return data\n";
+    const CHILD: &str = "DESKTOPCAT_QA_CHAT_ID";
+    let profile = |id: u64| std::env::temp_dir().join(format!("dc-chat-{id:016x}"));
+    // A new test process gets only the on-disk files and its own language.
+    let Ok(id) = std::env::var(CHILD) else {
+        for lang in ["de", "en"] {
+            let id = rand::random::<u64>();
+            let data = profile(id);
+            fs::create_dir(&data).unwrap();
+            let root = data.join("python-tools");
+            let script = save(&root, SCRIPT, false).unwrap();
+            let api = save(&root, API, true).unwrap();
+            // The test starts the backend without rendering a browser page.
+            for package in ["react", "react-dom"] {
+                let dir = data.join("runtime/react-18.3.1/node_modules").join(package).join("umd");
+                fs::create_dir_all(&dir).unwrap();
+                fs::write(dir.join(format!("{package}.production.min.js")), "// fixture").unwrap();
+            }
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["saved_projects_small_chat", "--ignored", "--nocapture"])
+                .env(CHILD, id.to_string()).env("DESKTOPCAT_TEST_LANG", lang)
+                .env("DESKTOPCAT_TEST", "1").env("DESKTOPCAT_DATA_DIR", &data)
+                .status().unwrap();
+            let ran = script.join("started").exists() && api.join("started").exists();
+            fs::remove_dir_all(data).unwrap();
+            assert!(status.success() && ran, "saved projects in {lang}");
+        }
+        return;
+    };
+    let data = profile(id.parse().unwrap());
+    assert_eq!(std::env::var_os("DESKTOPCAT_DATA_DIR").unwrap(), data.as_os_str());
+    assert_eq!(crate::i18n::lang(), std::env::var("DESKTOPCAT_TEST_LANG").unwrap());
+    let store = crate::memory_store::MemoryStore::open(data.join("mochi.db")).unwrap();
+    let mut chat = ChatState::new();
+    let drive = chat_driver(&store, egui::vec2(360.0, 320.0));
+    let click = |chat: &mut ChatState, label: &str| drive(chat, Some(label));
+    let saved = bi("Gespeicherte Projekte", "Saved projects");
+    let review = bi("Start prüfen", "Review launch");
+    let run = bi("Einmal ausführen", "Run once");
+    assert!(drive(&mut chat, None).iter().any(|t| t == bi("KI aus", "AI off")));
+    click(&mut chat, "Python");
+    click(&mut chat, saved);
+    assert_eq!(chat.tools.projects.as_ref().unwrap().len(), 2);
+    save(&projects_dir(), "print(3)\n", false).unwrap();
+    let refreshed = click(&mut chat, bi("Aktualisieren", "Refresh"));
+    assert!(refreshed.iter().any(|t| t == "tool-0003 · Python"));
+    for (label, source, react) in [("tool-0001 · Python", SCRIPT, false), ("tool-0002 · Python + React", API, true)] {
+        click(&mut chat, label);
+        let project = chat.tools.project.as_ref().unwrap();
+        let marker = project.dir.join("started");
+        assert_eq!(project.source, source);
+        assert_eq!(project.react, react);
+        assert!(project.runtime.is_ok(), "{:?}", project.runtime);
+        assert!(chat.tools.approval.is_none() && chat.tools.running.is_none());
+        click(&mut chat, review);
+        assert!(chat.tools.approval == Some(Approval::Start) && !marker.exists());
+        let running = click(&mut chat, run);
+        assert!(!running.iter().any(|t| t == saved));
+        let tool = chat.tools.running.as_ref().expect("tool did not start");
+        assert_eq!(tool.url.is_some(), react);
+        assert!(chat.tools.approval.is_none());
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !marker.exists() {
+            assert!(std::time::Instant::now() < deadline, "missing {marker:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        click(&mut chat, bi("Stopp", "Stop"));
+        assert!(chat.tools.running.is_none() && chat.tools.approval.is_none());
+        click(&mut chat, saved);
+        click(&mut chat, label);
+        assert!(chat.tools.approval.is_none() && chat.tools.running.is_none());
+        click(&mut chat, review);
+        assert!(chat.tools.approval == Some(Approval::Start) && chat.tools.running.is_none());
+        click(&mut chat, bi("Abbrechen", "Cancel"));
+        click(&mut chat, saved);
+        eprintln!("{} · {label} · 360×320 OK", crate::i18n::lang());
+    }
 }

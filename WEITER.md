@@ -1,0 +1,72 @@
+# Desktop Cat · Prompt für die Übernahme
+
+Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh release list -L 3`. Erhalte fremde Änderungen, Kylies Originalgrafik und den Offline-Spielweg. Koordiniere Sol für UI und Terra für Logik und Tests.
+
+## Stand
+
+- [x] [7.0.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.0.0) veröffentlicht. CI, Pi, öffentlicher Setup-Download und SHA-256 geprüft.
+- [x] 7.1.0 lokal vorbereitet. Im Chat unter **Python-Helfer → Gespeicherte Projekte** lassen sich Python- und React-Projekte erneut öffnen. Keine automatische Ausführung.
+- [x] Versionierung über `version.ps1`. Für 7.1.0 bereits erledigt.
+
+## Abnahme 7.1.0
+
+- [x] DE/EN bei 360 × 320 Punkten. Beide Projekttypen in neuen Testprozessen offline geöffnet, Liste aktualisiert, Start, Stopp und erneute Freigabe geprüft.
+- [x] `cargo test --release --locked --offline` mit 254 bestandenen Tests. Vier von sechs ausgelassenen Integrationstests separat bestanden. Die zwei sichtbaren Windows-Fenstertests wurden nicht wiederholt.
+- [x] Isoliertes Setup mit verifizierten Originalprogrammen von 7.0.0 auf 7.1.0 aktualisiert, 22 Hashes, vier Starts, Sperren und Deinstallation geprüft. Wiederholen mit `./installer/test-isolated.ps1 -Iscc $iscc -PreviousVersion 7.0.0 -PreviousDir target/qa-700`.
+- [x] Lokale Story, Chat und Abschalten mit Gemma 4 E4B und Qwen 3.5 9B geprüft. Bei 20 angeforderten GPU-Schichten auf diesem PC 32,1 bzw. 18,9 Token/s. Qwen hat zusätzlich Python-Code erzeugt.
+
+## Als Nächstes
+
+### P1 · Vor der nächsten Veröffentlichung
+
+- [ ] Frisches Windows ohne Python, Node und npm testen. Installation ablehnen, erneut anfordern, erlauben und nach Neustart offline arbeiten.
+- [x] React 18.3.1 mit npm im leeren Profil installiert und mit der Rust-Laufzeit in Edge auf Deutsch und Englisch getestet. Nach Stopp erreichte der alte Tab den Server nicht mehr. Details in [Laufzeittest](docs/qa-710-runtime.md).
+- [ ] Update aus der laufenden Version testen. Vorher und danach Haustiere, Homes, Guthaben, Post und Projekte vergleichen.
+- [ ] Einen beschädigten Patch simulieren. Der Updater muss die alte EXE behalten und einen vollständigen Download anbieten.
+- [ ] GitHub-Runner nach längerer Pause auf Erreichbarkeit prüfen. Bei Fehlern Registrierungsstatus, Timer und Workflow-Labels vergleichen.
+- [ ] Zeitbedarf der Windows-Tests messen. Die langsamsten Oberflächentests beschleunigen und die Abdeckung beibehalten.
+
+### P2 · Vorschläge für Spiel und Geschichte
+
+- [ ] Nach der Rückkehr genau eine kurze Zusammenfassung mit Käufen, Besuchen und Kontostand zeigen. Details aufklappbar machen.
+- [ ] Kylie nach wichtigen Entscheidungen am nächsten Spieltag darauf zurückkommen lassen. Pro Ereignis nur eine Reaktion speichern.
+- [ ] Bei Tierbesuchen eine kleine gemeinsame Handlung anbieten, etwa Tee kochen oder eine Schneekugel basteln.
+- [ ] Für jedes Tier eine Lieblingsspeise mit einer kurzen Erinnerung verbinden. Vorlieben beim selbstständigen Einkauf berücksichtigen.
+- [ ] Das letzte Rätsel im Briefalbum wiederfinden. Schon gelesene Hinweise bleiben nach Neustart sichtbar.
+- [ ] Bei schweren Rätseln drei Hilfestufen anbieten. Erst die letzte darf die Lösung verraten.
+- [ ] Für beide Bonusenden je eine neue Begegnung schreiben. Die Szene auch ohne lokale KI vollständig spielbar machen.
+- [ ] Im Album für unentdeckte Geheimnisse auf Wunsch einen vagen Hinweis anzeigen. Namen und Fundort verborgen halten.
+- [ ] Für jedes Alter eine eigene Reaktion auf einen neuen Gegenstand testen. Kylies ursprüngliche Silhouette erhalten.
+- [ ] Ein Fotoalbum mit lokal gespeicherten Zimmeransichten anbieten. Vor dem Speichern eine Vorschau zeigen.
+
+### P2 · Vorschläge für Desktop, Zimmer und Wirtschaft
+
+- [ ] Lieblingsmöbel an Wänden ausrichten und die letzte Verschiebung rückgängig machen.
+- [ ] Bei Monitorwechsel Möbel, Katze und Sprechblasen auf der sichtbaren Arbeitsfläche halten.
+- [ ] Bei 125, 150 und 200 Prozent Skalierung Emoji-Sequenzen, Hauttöne und lange deutsche Menütexte prüfen.
+- [ ] Schneemenge und Fallgeschwindigkeit als eigene Presets speichern. Beim Wechsel ins Haus alle Außenpartikel ausblenden.
+- [ ] Akkumodus mit niedrigerer Bildrate und weniger Partikeln messen. Der Spielverlauf muss gleich bleiben.
+- [ ] Vor größeren Käufen zeigen, welches Tier zahlt und wie viel Bargeld oder Kontoguthaben übrig bleibt.
+- [ ] Für automatische Einkäufe pro Tier ein Tageslimit und eine geschützte Reserve anbieten.
+- [ ] Die letzte Woche im Haushaltsbuch nach Tier, Bargeld und Karte filtern.
+- [ ] Für erwachsene Tiere Gewinne und Verluste bei Miaucoin getrennt von Einzahlungen darstellen.
+- [ ] Alle Kernmenüs mit Tastatur testen. Escape soll immer genau eine Ebene schließen.
+
+### P3 · Vorschläge für lokale KI und Werkzeuge
+
+- [ ] Projekte benennen, durchsuchen und favorisieren. Ordnernamen und gespeicherte Dateien unverändert lassen.
+- [ ] Eine neue Codefassung mit der alten vergleichen. Zurücksetzen nur nach bewusster Auswahl.
+- [ ] JSON-Eingaben im React-Formular vor dem Absenden prüfen und die fehlerhafte Stelle markieren.
+- [ ] Bei Modellwechsel Ladezeit, Speicherbedarf und Antworttempo im gleichen Test vergleichen.
+- [ ] Jede gelernte Erinnerung mit ihrer freigegebenen Quelle anzeigen. Beim Widerruf Behalten oder Löschen anbieten.
+- [ ] Modell-Downloads nach Verbindungsabbruch fortsetzen und vor der Aktivierung die Integrität prüfen.
+- [ ] Bei fehlender KI alle vorhandenen Projekte, Spielstände und Storywege offline nutzbar halten.
+
+Die Vorschläge sind noch nicht zugesagt. Wähle pro Arbeitsgang eine zusammenhängende Änderung, beschreibe den Test und aktualisiere die Checkliste.
+
+## Version und Deployment
+
+1. Pro neuer Änderung in PowerShell 7 einmal `./version.ps1 minor -Title "Titel" -Notes "Änderung für Spieler"` ausführen. Für Fehlerkorrekturen `patch`, für inkompatible Änderungen `major` wählen. Dann `./version.ps1 check` und `git diff --check`.
+2. Geprüfte Dateien inklusive neuer Module und Versionsnotizen committen. Bei Release-Auftrag `git push origin dev`, dann `$tag = 'v' + (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version`, `git tag $tag` und `git push origin "refs/tags/$tag"`. Nur bei Erfolg fortfahren. Bestehende Tags nie verschieben.
+3. `gh run list -w release.yml`, danach `gh run watch RUN_ID --exit-status`. Windows baut und testet. Der Pi startet bei Bedarf, prüft die Pakete und veröffentlicht sie. Offline im Leerlauf ist normal.
+4. Bei Fehlern `gh run view RUN_ID --log-failed` und vorhandene Entwürfe prüfen. Zum Abschluss Setup öffentlich herunterladen, SHA-256 vergleichen und Downloadlink melden. Diese Liste aktualisieren.

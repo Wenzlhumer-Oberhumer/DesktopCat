@@ -8,6 +8,10 @@
 4. Falls die Laufzeit fehlt, zuerst „Installation prüfen“ lesen. „Jetzt installieren“ erlaubt die fehlenden Downloads. DesktopCat verwendet [WinGet](https://learn.microsoft.com/windows/package-manager/winget/install) mit der Quelle `winget` und festen Paketkennungen. Dabei werden die Quellen- und Paketbedingungen akzeptiert. Windows kann eine zusätzliche Bestätigung verlangen. Bei fehlendem WinGet zuerst den Microsoft App-Installer einrichten.
 5. Vor jedem Start den vollständigen Inhalt von `main.py` prüfen. „Start prüfen“ und danach „Einmal ausführen“ startet das Projekt mit den Rechten des angemeldeten Benutzers. Bei einem React-Projekt anschließend „Im Browser öffnen“ wählen. Das Formular schickt die Eingabe erst bei „Ausführen“ an die Funktion. „Stopp“ im Helfer beendet den laufenden Prozess.
 
+## Projekt erneut öffnen
+
+Wähle im Python-Helfer **Gespeicherte Projekte** und anschließend etwa **tool-0001 · Python**. Die neueren Projekte stehen oben. **Aktualisieren** liest die Liste erneut ein. Die lokale KI darf dabei ausgeschaltet sein. Vor dem Wechsel musst du ein laufendes Werkzeug stoppen. Beim Öffnen siehst du den aktuellen Code und musst den Start erneut freigeben.
+
 ## Laufzeit und Grenzen
 
 - Für Python genügen Python 3 ab 3.9 und die Standardbibliothek. Fehlt Python, ist `Python.Python.3.13` das Installationsziel. Terminaleingaben werden nicht unterstützt. Textausgaben erscheinen nach dem Ende des Prozesses und sind auf 32 KiB begrenzt.

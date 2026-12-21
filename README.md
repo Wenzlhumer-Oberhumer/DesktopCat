@@ -1,14 +1,14 @@
-# Desktop Cat 🐾❄️ für Windows · v7.0.0
+# Desktop Cat 🐾❄️ für Windows · v7.1.0
 
 Kylie lebt auf deinem Desktop. Kümmere dich um sie, richte ihr Haus ein und lerne 16 weitere Tiere kennen. In **„Kylie und die Post für später“** warten zwei Briefe auf ihre Zustellung. Öffne **Kylies Welt → Post**, um die Geschichte zu beginnen. Sie ist vollständig offline und ohne KI spielbar.
 
-[Was ist neu in 7.0.0?](docs/release-notes-7.0.0.md)
+[Was ist neu in 7.1.0?](docs/release-notes-7.1.0.md)
 
 ## Windows-Varianten
 
-- **`DesktopCat-Setup-7.0.0.exe`** installiert beide Programme. Beende vor einem Update auch eine separat laufende Saison-Welt.
-- **`DesktopCat-Cat+Seasons-7.0.0.exe`** enthält Haustiere, Geschichte und Saison-Welt. Du kannst zwischen *Katze + Welt*, *Nur Saison-Welt* und *Nur Katze* wechseln.
-- **`DesktopCat-SeasonsOnly-7.0.0.exe`** zeigt die Saison-Welt ohne Haustier.
+- **`DesktopCat-Setup-7.1.0.exe`** installiert beide Programme. Beende vor einem Update auch eine separat laufende Saison-Welt.
+- **`DesktopCat-Cat+Seasons-7.1.0.exe`** enthält Haustiere, Geschichte und Saison-Welt. Du kannst zwischen *Katze + Welt*, *Nur Saison-Welt* und *Nur Katze* wechseln.
+- **`DesktopCat-SeasonsOnly-7.1.0.exe`** zeigt die Saison-Welt ohne Haustier.
 
 ## Highlights
 
@@ -35,3 +35,14 @@ Für die Windows-Programme brauchst du Rust (`rustup`, MSVC `x86_64-pc-windows-m
 # Ohne Installer
 .\build.ps1 -SkipInstaller
 ```
+
+## Versionen
+
+Nutze in PowerShell 7 für eine Korrektur `patch`, für eine neue Funktion `minor` und für eine inkompatible Änderung `major`. Der Befehl aktualisiert Paket, Lockdatei, Installer und README und legt die Versionsnotizen an.
+
+```powershell
+./version.ps1 minor -Title "Titel der Funktion" -Notes "Was sich für Spieler ändert."
+./version.ps1 check
+```
+
+Erst ein neuer Tag im Format `vX.Y.Z` auf einem bereits nach `dev` oder `main` gepushten Commit startet die Veröffentlichung. CI und Release prüfen die Versionsangaben.
