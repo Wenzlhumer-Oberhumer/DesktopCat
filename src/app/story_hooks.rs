@@ -78,12 +78,13 @@ pub(crate) fn visits(store: &MemoryStore, cfg: &Config, ts: f64) {
     }
 }
 
-/// The post Porto brings: a waiting letter, else a queued day scene. The day's date is part of
+/// The post Porto brings: a waiting letter, one just delivered that he has not brought yet
+/// (`porto:letter`, see `Story::open_post`), else a queued day scene. The day's date is part of
 /// the key, so a day scene that comes back another day is a new arrival.
 fn porto_news(st: &Story) -> Option<String> {
-    st.keys_with_prefix("pending_letter:").first().map(|(k, _)| k.clone()).or_else(|| {
-        st.queued_days().first().map(|id| format!("queued:{id}:{}", st.get(&format!("dayseen:{id}")).unwrap_or_default()))
-    })
+    st.keys_with_prefix("pending_letter:").first().map(|(k, _)| k.clone())
+        .or_else(|| st.get("porto:letter").filter(|k| st.get(&format!("claim:porto:{k}")).is_none()))
+        .or_else(|| st.queued_days().first().map(|id| format!("queued:{id}:{}", st.get(&format!("dayseen:{id}")).unwrap_or_default())))
 }
 
 impl App {
@@ -164,5 +165,15 @@ mod tests {
         assert_eq!(porto_news(&st).as_deref(), Some("queued:D08:2026-12-21"), "a new day is a new arrival");
         st.set("pending_letter:T06", "1");
         assert_eq!(porto_news(&st).as_deref(), Some("pending_letter:T06"), "letters first");
+        // Letters read before Porto got the job are old news ...
+        assert_eq!(st.open_post(), ["B06"]);
+        assert_eq!(porto_news(&st).as_deref(), Some("queued:D08:2026-12-21"));
+        // ... later ones still reach him when the open post delivers them first, once.
+        st.set("sf18_ende", "abgeben");
+        st.set("pending_letter:T07", "1");
+        assert_eq!(st.open_post(), ["B07"]);
+        assert_eq!(porto_news(&st).as_deref(), Some("pending_letter:T07"));
+        assert!(st.claim("porto:pending_letter:T07"));
+        assert_eq!(porto_news(&st).as_deref(), Some("queued:D08:2026-12-21"));
     }
 }

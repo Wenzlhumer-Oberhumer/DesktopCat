@@ -124,6 +124,7 @@ impl LifeUi {
                             "t02_blumentopf" => bi("🌼 Blüte öffnen oder schließen", "🌼 Open or close the flower"),
                             "t09_nachrichtenschal" => bi("💌 Nachrichten ansehen", "💌 Check notes"),
                             "t09_neunte_naht" => bi("🧣 Schal umdrehen", "🧣 Turn scarf over"),
+                            "t10_topf" => bi("🌼 Unter den Topf schauen", "🌼 Look under the pot"),
                             "t12_toepfe" => bi("🥁 Töpfe spielen oder anhalten", "🥁 Start or stop the pots"),
                             "g20_matte" => bi("✉ Matte anheben", "✉ Lift mat"),
                             "porto" if view.switches.contains("porto") => bi("🐕 Porto: Bellen aus", "🐕 Porto: bark off"),
