@@ -20,6 +20,10 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 
 ### P1 · Vor der nächsten Veröffentlichung
 
+- [ ] **Emoji in Sprechblasen und Menüs.** Die Sprechblase über der Katze (tiny-skia) zeigt Emoji als `□□` (z. B. „□□ Ball erst 24 %, …“). Auch im Onboarding Schritt 4 erscheint `□` neben „KI-Gehirn & Lokales Gedächtnis“. Farbige Emoji über Segoe UI Emoji (DirectWrite/Direct2D oder eine Glyphen-Rasterung als Fallback) in Blase, Popup-Menü und egui-Dialogen; Test, der `has_glyphs` für typische Spieltexte prüft.
+- [ ] **Dialoge öffnen nicht beim ersten Start.** Gesehen am 20.12. mit frischem Profil (`DESKTOPCAT_DATA_DIR`): Nach „Los geht's“ im Onboarding öffneten weder Post (inklusive automatischem Ei-Angebot) noch Kylies Welt oder Einstellungen. Kylie lief weiter. Parallel lud der erste KI-Leistungstest Gemma 4 E2B (2,5 GB). Nach einem Neustart öffnete die Post sofort. Verdacht: Der Dialog-Thread blockiert beim ersten Life-Frame, solange der Leistungstest läuft (Sperren in `local_llm` / `Config` / `MemoryStore` prüfen). Der Headless-Test `fresh_profile_first_open_does_not_hang` deckt es noch nicht ab. Nachstellen: frisches Profil, Onboarding durchklicken, sofort „Post“ im Rechtsklickmenü wählen.
+- [ ] **Zweite Review-Runde der Story-Welle** wurde abgebrochen, bevor ihre Funde gegengeprüft waren. Die 29 Funde der ersten Runde sind in `68ae5a0` behoben. Eine Runde über `git diff 05872b4..68ae5a0` (Engine, Story-UI, Hooks, Wirtschaft, Inhalte) prüft, ob diese Fixes neue Fehler eingebaut haben.
+
 - [ ] Im deutschen React-Formular „JSON object required“ verständlich übersetzen. Nach Stopp statt „Failed to fetch“ erklären, wie das Werkzeug erneut gestartet wird. Beide Fälle in Edge auf Deutsch und Englisch prüfen.
 - [ ] Frisches Windows ohne Python, Node und npm testen. Installation ablehnen, erneut anfordern, erlauben und nach Neustart offline arbeiten.
 - [x] React 18.3.1 mit npm im leeren Profil installiert und mit der Rust-Laufzeit in Edge auf Deutsch und Englisch getestet. Nach Stopp erreichte der alte Tab den Server nicht mehr. Details in [Laufzeittest](docs/qa-710-runtime.md).
