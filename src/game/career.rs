@@ -82,7 +82,7 @@ pub fn shift_state(cfg: &Config, p: &Pet) -> Shift {
 
 pub fn start_shift(cfg: &Config, store: &MemoryStore, p: &mut Pet, id: &str) -> bool {
     let Some(j) = job(id) else { return false };
-    if crate::game::goals::is_away(p, now()) {
+    if !p.current(store) || crate::game::goals::is_away(p, now()) {
         return false; // on an expedition
     }
     // A shift that ran past midnight still owes its wage: pay it before it gets overwritten.
@@ -103,6 +103,9 @@ pub fn settle(cfg: &Config, store: &MemoryStore, p: &mut Pet) -> Option<String> 
     let pay_for = |j: &Job| wage(cfg, p, j);
     let (state, paid_job) = store
         .with_db(|db| {
+            if !p.current(store) {
+                return Ok((serde_json::Value::Null, None));
+            }
             let tx = db.transaction()?;
             let raw: String = tx.query_row("SELECT habits FROM pets WHERE id=?1", [p.id], |r| r.get(0))?;
             let mut habits: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
@@ -145,7 +148,7 @@ pub fn take_loan(store: &MemoryStore, p: &Pet, amount: i64, consent: Consent) ->
     if !consent.by_player() {
         return Err(MoneyError::NoConsent);
     }
-    if !(10..=500).contains(&amount) || debt(store, p.id) + amount > 500 {
+    if !p.current(store) || !(10..=500).contains(&amount) || debt(store, p.id) + amount > 500 {
         return Err(MoneyError::Invalid);
     }
     store
@@ -175,7 +178,7 @@ pub fn repay(store: &MemoryStore, p: &Pet, amount: i64, consent: Consent) -> Res
         return Err(MoneyError::NoConsent);
     }
     let pay = amount.min(debt(store, p.id));
-    if pay <= 0 {
+    if !p.current(store) || pay <= 0 {
         return Err(MoneyError::Invalid);
     }
     store
@@ -225,10 +228,14 @@ pub const ASSETS: &[Asset] = &[
     Asset { id: "estate:house", de: "Ferienhaus", en: "Holiday cottage", icon: "🏡", price: 900, income: (14, 22) },
     Asset { id: "biz:stand", de: "Fischbrötchen-Stand", en: "Fish sandwich stand", icon: "🥪", price: 250, income: (0, 14) },
     Asset { id: "biz:bakery", de: "Pfoten-Bäckerei", en: "Paw bakery", icon: "🥐", price: 700, income: (4, 30) },
+    Asset { id: "biz:boutique", de: "Boutique mit eigenem Halstuch im Schaufenster", en: "Boutique with your own scarf on display", icon: "🧣", price: 700, income: (4, 30) },
 ];
 
 /// Daily things on a new active day: wages reset, loan interest, rent and company income.
 pub fn new_day(store: &MemoryStore, cfg: &Config, p: &Pet) -> Vec<String> {
+    if !p.current(store) {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     if !super::enabled(cfg, "economy") {
         return out;
@@ -263,7 +270,7 @@ pub fn buy_asset(store: &MemoryStore, cfg: &Config, p: &Pet, id: &str, consent: 
     if !consent.by_player() {
         return Err(MoneyError::NoConsent);
     }
-    if !p.stage(Speed::from_cfg(cfg)).0.is_adult() {
+    if !p.current(store) || !p.stage(Speed::from_cfg(cfg)).0.is_adult() {
         return Err(MoneyError::Invalid);
     }
     let price = asset_price(cfg, a);
@@ -278,8 +285,8 @@ pub fn buy_asset(store: &MemoryStore, cfg: &Config, p: &Pet, id: &str, consent: 
             }
         })
         .map_err(MoneyError::from)??;
-    // ponytail: the game has no boutique; a first own business stands in for "first own product".
-    if a.id.starts_with("biz:") {
+    // The scarf comes with the boutique. A bakery or sandwich stand has no such display.
+    if a.id == "biz:boutique" {
         super::fire_first(store, cfg, "boutique_product");
     }
     Ok(())
@@ -332,13 +339,13 @@ mod tests {
         let kitten = pet(&store, kid).unwrap();
         assert_eq!(buy_asset(&store, &cfg, &kitten, "biz:stand", Consent::confirmed()), Err(MoneyError::Invalid));
         assert_eq!(buy_asset(&store, &cfg, &k, "estate:house", Consent::confirmed()), Err(MoneyError::Insufficient));
-        // Property is paid from the bank; a first business is the story's "first own product".
+        // Property is paid from the bank. The sandwich stand is not a boutique.
         money::earn(&store, BANK, 300, "test");
         let (bank, price) = (money::balance(&store, BANK), asset_price(&cfg, &ASSETS[2]));
         assert!(!crate::story::Story::new(&store, "main").event_seen("boutique_product"));
         buy_asset(&store, &cfg, &k, "biz:stand", Consent::confirmed()).unwrap();
         assert_eq!(money::balance(&store, BANK), bank - price);
         assert_eq!(money::qty(&store, "1", "biz:stand"), 1);
-        assert!(crate::story::Story::new(&store, "main").event_seen("boutique_product"));
+        assert!(!crate::story::Story::new(&store, "main").event_seen("boutique_product"));
     }
 }

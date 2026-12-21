@@ -3,7 +3,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::paths::data_dir;
@@ -63,6 +63,15 @@ pub struct MemoryStore {
     pub path: PathBuf,
     lock: Arc<Mutex<()>>,
     epoch: Arc<AtomicU64>,
+    sandbox: Arc<AtomicBool>,
+    mode_revision: Arc<AtomicU64>,
+}
+
+/// Read from the transaction's own connection so a stale dialog cannot apply a
+/// story reward to a pet in the other profile.
+pub(crate) fn active_profile(db: &Connection) -> rusqlite::Result<String> {
+    db.query_row("SELECT CASE WHEN EXISTS(SELECT 1 FROM pragma_database_list WHERE name='shared_story')
+                  THEN 'sandbox' ELSE 'main' END", [], |r| r.get(0))
 }
 
 fn now_ts() -> f64 {
@@ -104,7 +113,40 @@ const MIGRATIONS: &[&str] = &[
     // (main / sandbox). Rewards are claimed here with INSERT OR IGNORE, so they pay exactly once.
     "CREATE TABLE IF NOT EXISTS story(profile TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
         PRIMARY KEY(profile, key));",
+    // v3: ownership of legacy furniture is reconciled in split_legacy_room below.
+    "DELETE FROM stats WHERE key='game_sandbox';",
 ];
+
+/// v2 used a single room and always wrote placement claims under main. Only
+/// story rewards identify their owner. Leave all ambiguous purchases in main.
+fn split_legacy_room(db: &Connection) -> rusqlite::Result<()> {
+    let raw: Option<String> = db.query_row("SELECT house FROM pets WHERE id=1", [], |r| r.get(0)).optional()?;
+    let mut room: serde_json::Value = raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let mut moved = Vec::new();
+    for kind in ["handtuch", "posttuer", "porto", "presse"] {
+        let exclusive: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM story WHERE profile='sandbox' AND key=?1)
+                AND NOT EXISTS(SELECT 1 FROM story WHERE profile='main' AND key=?1)",
+            [format!("item:{kind}")], |r| r.get(0))?;
+        if !exclusive {
+            continue;
+        }
+        db.execute("UPDATE OR REPLACE story SET profile='sandbox' WHERE profile='main' AND key=?1",
+            [format!("claim:placed:{kind}")])?;
+        if let Some(items) = room.get_mut("furniture").and_then(|v| v.as_array_mut()) {
+            if let Some(piece) = items.iter().find(|v| v["kind"] == kind) {
+                moved.push(piece.clone());
+                items.retain(|v| v["kind"] != kind);
+            }
+        }
+    }
+    if !moved.is_empty() {
+        db.execute("UPDATE pets SET house=?1 WHERE id=1", [room.to_string()])?;
+        let saved = serde_json::json!({"migrated": true, "furniture": moved});
+        db.execute("INSERT INTO story VALUES('sandbox','migration:room',?1)", [saved.to_string()])?;
+    }
+    Ok(())
+}
 
 impl MemoryStore {
     pub fn open_default() -> rusqlite::Result<Self> {
@@ -120,6 +162,8 @@ impl MemoryStore {
             path,
             lock: Arc::new(Mutex::new(())),
             epoch: Arc::default(),
+            sandbox: Arc::default(),
+            mode_revision: Arc::default(),
         };
         store.init_db()?;
         Ok(store)
@@ -128,8 +172,68 @@ impl MemoryStore {
     /// Shared connection/lock for the 7.0 game tables (src/game).
     pub(crate) fn with_db<T>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
         let _g = self.lock.lock().unwrap();
-        let mut db = self.conn()?;
+        let mut db = self.game_conn()?;
         f(&mut db)
+    }
+
+    pub fn game_profile(&self) -> &'static str {
+        if self.sandbox.load(Ordering::Acquire) { "sandbox" } else { "main" }
+    }
+
+    pub(crate) fn mode_revision(&self) -> u64 {
+        self.mode_revision.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn finish_mode_switch(&self) {
+        self.mode_revision.fetch_add(1, Ordering::Release);
+    }
+
+    pub fn select_game_profile(&self, cfg: &crate::config::Config) -> rusqlite::Result<()> {
+        self.select_sandbox(crate::story::profile(cfg) == "sandbox")
+    }
+
+    pub(crate) fn select_sandbox(&self, sandbox: bool) -> rusqlite::Result<()> {
+        let _g = self.lock.lock().unwrap();
+        if sandbox {
+            let mut db = Connection::open(self.path.with_extension("sandbox.db"))?;
+            if db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 0 {
+                let tx = db.transaction()?;
+                Self::base_tables(&tx)?;
+                tx.execute_batch(MIGRATIONS[0])?;
+                tx.execute_batch("PRAGMA user_version=1")?;
+                tx.commit()?;
+            }
+            self.attach_story(&db)?;
+        }
+        self.sandbox.store(sandbox, Ordering::Release);
+        Ok(())
+    }
+
+    /// Only story has explicit profile keys. Keep its original table so a
+    /// room update and its story claim can share one SQLite transaction.
+    fn attach_story(&self, db: &Connection) -> rusqlite::Result<()> {
+        // SQLite looks up missing tables in attached databases. Fail closed if
+        // a sandbox is incomplete, instead of falling through to regular money.
+        let valid: bool = db.query_row(
+            "SELECT count(*)=10 AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='story')
+             FROM sqlite_schema WHERE type='table' AND name IN
+             ('pets','accounts','ledger','inventory','loans','holdings','events','stats','friendship','friendship_daily')",
+            [], |r| r.get(0))?;
+        if !valid {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        db.execute("ATTACH DATABASE ?1 AS shared_story", [self.path.to_string_lossy()])?;
+        Ok(())
+    }
+
+    fn game_conn(&self) -> rusqlite::Result<Connection> {
+        if self.game_profile() == "main" {
+            return self.conn();
+        }
+        let db = Connection::open_with_flags(self.path.with_extension("sandbox.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        db.busy_timeout(std::time::Duration::from_secs(10))?;
+        self.attach_story(&db)?;
+        Ok(db)
     }
 
     fn conn(&self) -> rusqlite::Result<Connection> {
@@ -141,6 +245,11 @@ impl MemoryStore {
     fn init_db(&self) -> rusqlite::Result<()> {
         let _g = self.lock.lock().unwrap();
         let mut db = self.conn()?;
+        Self::base_tables(&db)?;
+        self.migrate(&mut db)
+    }
+
+    fn base_tables(db: &Connection) -> rusqlite::Result<()> {
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS conversations(id INTEGER PRIMARY KEY, started REAL, character TEXT, title TEXT);
              CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, conversation_id INTEGER, ts REAL, role TEXT, text TEXT);
@@ -155,8 +264,7 @@ impl MemoryStore {
              CREATE TABLE IF NOT EXISTS play_records(game TEXT, mode TEXT, score INTEGER, turns INTEGER, completed INTEGER, rounds INTEGER, completed_rounds INTEGER, PRIMARY KEY(game, mode));
              CREATE TABLE IF NOT EXISTS play_preferences(game TEXT PRIMARY KEY, count INTEGER);
              CREATE TABLE IF NOT EXISTS play_badges(name TEXT PRIMARY KEY);",
-        )?;
-        self.migrate(&mut db)
+        )
     }
 
     /// Versioned schema steps (`PRAGMA user_version`). Before any step runs, the whole DB and
@@ -170,12 +278,15 @@ impl MemoryStore {
         let has_data: i64 = db.query_row(
             "SELECT (SELECT COUNT(*) FROM stats) + (SELECT COUNT(*) FROM messages) + (SELECT COUNT(*) FROM facts)",
             [], |r| r.get(0))?;
-        if has_data > 0 {
+        if version > 0 || has_data > 0 {
             self.backup(db, version);
         }
         let tx = db.transaction()?;
         for step in &MIGRATIONS[version..] {
             tx.execute_batch(step)?;
+        }
+        if version < 3 {
+            split_legacy_room(&tx)?;
         }
         tx.execute_batch(&format!("PRAGMA user_version = {}", MIGRATIONS.len()))?;
         tx.commit()
@@ -436,9 +547,14 @@ impl MemoryStore {
         scored.into_iter().take(limit).map(|s| s.2).collect()
     }
 
+    // Chat and learning stay global, including the diary derived from messages.
+    fn stat_conn(&self, key: &str) -> rusqlite::Result<Connection> {
+        if key.starts_with("diary:") { self.conn() } else { self.game_conn() }
+    }
+
     pub fn get_stat(&self, key: &str) -> Option<String> {
         let _g = self.lock.lock().unwrap();
-        let db = self.conn().ok()?;
+        let db = self.stat_conn(key).ok()?;
         db.query_row(
             "SELECT value FROM stats WHERE key = ?1",
             params![key],
@@ -451,8 +567,13 @@ impl MemoryStore {
     pub fn all_stats(&self) -> HashMap<String, String> {
         let _g = self.lock.lock().unwrap();
         let mut out = HashMap::new();
-        let Ok(db) = self.conn() else { return out };
-        let Ok(mut stmt) = db.prepare("SELECT key, value FROM stats") else {
+        let Ok(db) = self.game_conn() else { return out };
+        let sql = if self.game_profile() == "sandbox" {
+            "SELECT key,value FROM stats UNION ALL SELECT key,value FROM shared_story.stats WHERE key LIKE 'diary:%'"
+        } else {
+            "SELECT key,value FROM stats"
+        };
+        let Ok(mut stmt) = db.prepare(sql) else {
             return out;
         };
         if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
@@ -465,7 +586,7 @@ impl MemoryStore {
 
     pub fn set_stat(&self, key: &str, value: &str) {
         let _g = self.lock.lock().unwrap();
-        if let Ok(db) = self.conn() {
+        if let Ok(db) = self.stat_conn(key) {
             let _ = db.execute(
                 "INSERT INTO stats(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 params![key, value],
@@ -475,7 +596,7 @@ impl MemoryStore {
 
     pub fn increment_stat(&self, key: &str, amount: i64) -> i64 {
         let _g = self.lock.lock().unwrap();
-        let Ok(db) = self.conn() else { return 0 };
+        let Ok(db) = self.stat_conn(key) else { return 0 };
         let _ = db.execute(
             "INSERT INTO stats(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + excluded.value",
             params![key, amount.to_string()],
@@ -492,7 +613,7 @@ impl MemoryStore {
 
     pub fn get_friendship_points(&self) -> i64 {
         let _g = self.lock.lock().unwrap();
-        let Ok(db) = self.conn() else { return 0 };
+        let Ok(db) = self.game_conn() else { return 0 };
         db.query_row("SELECT points FROM friendship WHERE id = 1", [], |r| r.get(0))
             .optional()
             .unwrap_or(None)
@@ -502,7 +623,7 @@ impl MemoryStore {
     pub fn set_friendship_points(&self, points: i64) {
         let today = Local::now().format("%Y-%m-%d").to_string();
         let _g = self.lock.lock().unwrap();
-        if let Ok(db) = self.conn() {
+        if let Ok(db) = self.game_conn() {
             let _ = db.execute(
                 "INSERT INTO friendship(id, points, last_update) VALUES(1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET points = excluded.points, last_update = excluded.last_update",
                 params![points, today],
@@ -512,7 +633,7 @@ impl MemoryStore {
 
     pub fn award_friendship(&self, kind: &str, date_str: &str, limit: i64, points: i64) -> (i64, i64) {
         let _g = self.lock.lock().unwrap();
-        let Ok(mut db) = self.conn() else { return (0, 0) };
+        let Ok(mut db) = self.game_conn() else { return (0, 0) };
         let Ok(tx) = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) else {
             return (0, 0);
         };
@@ -549,7 +670,7 @@ impl MemoryStore {
 
     pub fn claim_achievement(&self, ach_id: &str, stat: &str, target: i64, reward: i64) -> bool {
         let _g = self.lock.lock().unwrap();
-        let Ok(mut db) = self.conn() else { return false };
+        let Ok(mut db) = self.game_conn() else { return false };
         let Ok(tx) = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) else {
             return false;
         };
@@ -777,6 +898,8 @@ impl MemoryStore {
     pub fn wipe_everything(&self) {
         let _g = self.lock.lock().unwrap();
         let Ok(mut db) = self.conn() else { return };
+        let sandbox = self.path.with_extension("sandbox.db");
+        let attached = sandbox.exists() && db.execute("ATTACH DATABASE ?1 AS sandbox", [sandbox.to_string_lossy()]).is_ok();
         if let Ok(tx) = db.transaction() {
             for tbl in [
                 "story",
@@ -802,16 +925,62 @@ impl MemoryStore {
                 "events",
             ] {
                 let _ = tx.execute(&format!("DELETE FROM {tbl}"), []);
+                if attached && tbl != "story" {
+                    let _ = tx.execute(&format!("DELETE FROM sandbox.{tbl}"), []);
+                }
             }
             let _ = tx.commit();
         }
         let _ = db.execute_batch("VACUUM;");
+        if attached {
+            let _ = db.execute_batch("VACUUM sandbox;");
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_sandbox_placement_keeps_coordinates_and_stowed_items_stay_stowed() {
+        use crate::game::{ensure_kylie, goals::set_mode, pet};
+        let store = crate::game::test_store("legacy_room");
+        let cfg = crate::config::Config::load(store.path.with_file_name("config.json"));
+        ensure_kylie(&cfg, &store);
+        store.with_db(|db| db.execute_batch(r#"
+            UPDATE pets SET house='{"migrated":true,"floor":"tiles","furniture":[{"kind":"presse"},{"kind":"posttuer","x":77,"y":88}]}' WHERE id=1;
+            INSERT INTO story VALUES ('main','item:presse','furniture'), ('sandbox','item:posttuer','furniture'),
+                ('sandbox','item:porto','furniture'), ('main','claim:placed:posttuer','1'), ('main','claim:placed:porto','1');
+            PRAGMA user_version=2;"#)).unwrap();
+        let store = MemoryStore::open(&store.path).unwrap();
+        let main = pet(&store, 1).unwrap().house;
+        assert_eq!(main["floor"], "tiles");
+        assert_eq!(main["furniture"], serde_json::json!([{"kind":"presse"}]));
+        assert!(set_mode(&cfg, &store, "sandbox"));
+        assert_eq!(pet(&store, 1).unwrap().house["furniture"], serde_json::json!([{"kind":"posttuer","x":77,"y":88}]));
+        for id in ["posttuer", "porto"] {
+            let key = format!("claim:placed:{id}");
+            assert_eq!(crate::story::Story::new(&store, "sandbox").get(&key).as_deref(), Some("1"));
+            assert_eq!(crate::story::Story::new(&store, "main").get(&key), None);
+        }
+        store.wipe_everything();
+        assert!(pet(&store, 1).is_none());
+        store.select_sandbox(false).unwrap();
+        assert!(pet(&store, 1).is_none());
+    }
+
+    #[test]
+    fn incomplete_sandbox_does_not_fall_through_to_main() {
+        let store = crate::game::test_store("incomplete_sandbox");
+        let cfg = crate::config::Config::load(store.path.with_file_name("config.json"));
+        let db = Connection::open(store.path.with_extension("sandbox.db")).unwrap();
+        db.execute_batch("PRAGMA user_version=1").unwrap();
+        assert!(!crate::game::goals::set_mode(&cfg, &store, "sandbox"));
+        assert_eq!(crate::game::goals::mode(&cfg), "story");
+        assert_eq!(store.game_profile(), "main");
+        assert_eq!(crate::game::money::balance(&store, "bank"), 50);
+    }
 
     #[test]
     fn migrating_a_68_db_backs_up_and_converts_once() {

@@ -1,4 +1,5 @@
 use tiny_skia::{Color, Pixmap};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::gfx::layered_window::{clipboard_get_text, WinEvent, WinEventKind};
 use crate::gfx::text::{measure_text, FontStyle};
@@ -166,6 +167,7 @@ pub fn draw_card_chrome(
 pub struct TextInputState {
     pub text: String,
     pub max_chars: usize,
+    /// Cursor positions count whole graphemes, even when WM_CHAR delivers them in pieces.
     pub cursor_char: usize,
     pub select_all: bool,
     pub cursor_visible: bool,
@@ -193,7 +195,7 @@ impl TextInputState {
     }
 
     pub fn char_len(&self) -> usize {
-        self.text.chars().count()
+        self.text.graphemes(true).count()
     }
 
     pub fn clamp_cursor(&mut self) {
@@ -205,7 +207,7 @@ impl TextInputState {
 
     pub fn byte_index_for_char(&self, char_idx: usize) -> usize {
         self.text
-            .char_indices()
+            .grapheme_indices(true)
             .nth(char_idx)
             .map(|(b, _)| b)
             .unwrap_or(self.text.len())
@@ -330,12 +332,12 @@ impl TextInputState {
         if self.cursor_char == 0 {
             return false;
         }
-        let chars: Vec<char> = self.text.chars().take(self.cursor_char).collect();
+        let chars: Vec<_> = self.text.graphemes(true).take(self.cursor_char).collect();
         let mut new_pos = chars.len();
-        while new_pos > 0 && chars[new_pos - 1].is_whitespace() {
+        while new_pos > 0 && chars[new_pos - 1].trim().is_empty() {
             new_pos -= 1;
         }
-        while new_pos > 0 && !chars[new_pos - 1].is_whitespace() {
+        while new_pos > 0 && !chars[new_pos - 1].trim().is_empty() {
             new_pos -= 1;
         }
         let start = self.byte_index_for_char(new_pos);
@@ -409,17 +411,7 @@ impl TextInputState {
     }
 
     pub fn push_char(&mut self, ch: char) {
-        if self.select_all {
-            self.text.clear();
-            self.cursor_char = 0;
-            self.select_all = false;
-        }
-        self.clamp_cursor();
-        if self.char_len() < self.max_chars {
-            let byte_idx = self.byte_index_for_char(self.cursor_char);
-            self.text.insert(byte_idx, ch);
-            self.cursor_char += 1;
-        }
+        self.push_str(ch.encode_utf8(&mut [0; 4]));
     }
 
     pub fn push_str(&mut self, s: &str) {
@@ -429,19 +421,22 @@ impl TextInputState {
             self.select_all = false;
         }
         self.clamp_cursor();
-        let mut cur_len = self.char_len();
-        for ch in s.chars() {
-            if ch == '\r' || ch == '\n' || ch.is_control() {
+        let mut at = self.byte_index_for_char(self.cursor_char);
+        // Preserve the character limit, but never cut a pasted cluster in half.
+        let mut left = self.max_chars.saturating_sub(self.text.chars().count());
+        for cluster in s.graphemes(true) {
+            if cluster.chars().any(char::is_control) {
                 continue;
             }
-            if cur_len >= self.max_chars {
+            let len = cluster.chars().count();
+            if len > left {
                 break;
             }
-            let byte_idx = self.byte_index_for_char(self.cursor_char);
-            self.text.insert(byte_idx, ch);
-            self.cursor_char += 1;
-            cur_len += 1;
+            self.text.insert_str(at, cluster);
+            at += cluster.len();
+            left -= len;
         }
+        self.cursor_char = self.text[..at].graphemes(true).count();
     }
 }
 
@@ -601,6 +596,23 @@ mod tests {
             hwnd: 1,
             kind: WinEventKind::Char { ch },
         }
+    }
+
+    #[test]
+    fn editing_keeps_emoji_clusters_whole() {
+        let mut inp = TextInputState::new(32);
+        inp.push_str("❄️!");
+        inp.move_left();
+        for ch in "🐈‍⬛".chars() {
+            inp.handle_event(&char_ev(ch));
+        }
+        assert_eq!(inp.text, "❄️🐈‍⬛!");
+        assert_eq!(inp.cursor_char, 2);
+        inp.backspace();
+        assert_eq!(inp.text, "❄️!");
+        inp.move_left();
+        inp.delete_forward();
+        assert_eq!(inp.text, "!");
     }
 
     #[test]

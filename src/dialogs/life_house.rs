@@ -2,15 +2,24 @@
 //! plus the big Drinnen/Draußen toggle. Placing furniture never spends anything (no Consent needed).
 
 use super::*;
-use crate::windows::house::{self, House, Placed, FLOORS, WALLPAPERS};
+use crate::windows::house::{self, House, FLOORS, WALLPAPERS};
+use crate::windows::furniture;
 
 fn c32((r, g, b): (u8, u8, u8)) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-/// First token of the label, i.e. the emoji.
-fn icon(kind: &str) -> String {
-    house::label(kind).split_whitespace().next().unwrap_or("📦").to_string()
+/// Share the desktop artwork with the keyboard-accessible room preview.
+fn preview_piece(ui: &egui::Ui, kind: &str, on: bool, letter: bool) -> egui::TextureHandle {
+    let id = egui::Id::new(("piece", kind, on, letter));
+    if let Some(texture) = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return texture;
+    }
+    let pm = furniture::render(kind, on, letter);
+    let image = egui::ColorImage::from_rgba_premultiplied([pm.width() as usize, pm.height() as usize], pm.data());
+    let texture = ui.ctx().load_texture(kind, image, egui::TextureOptions::LINEAR);
+    ui.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
+    texture
 }
 
 impl LifeUi {
@@ -37,7 +46,11 @@ impl LifeUi {
 
         self.pet_chips(ui);
         let Some(p) = self.selected() else { return };
-        let h = house::resolve(p.id, &p.house, &cfg.get_str("room.items", ""));
+        let Some(view) = house::view(cfg, store, p.id) else {
+            ui.label(bi("Das Zimmer konnte nicht geladen werden.", "The room could not be loaded."));
+            return;
+        };
+        let (h, owned) = (&view.room, &view.owned);
         if p.id != 1 {
             let kylie = self.pet_name(1);
             let line = if is_en() { format!("🏡 Only {kylie}’s home shows on the desktop – but {} loves a cozy den too!", p.name) } else { format!("🏡 Auf dem Desktop erscheint {kylie}s Zuhause – aber auch {} mag es kuschelig!", p.name) };
@@ -45,9 +58,10 @@ impl LifeUi {
             ui.add_space(4.0);
         }
 
-        section_card(ui, |ui| self.house_preview(ui, cfg, p.id, &h));
+        section_card(ui, |ui| self.house_preview(ui, cfg, p.id, &view));
 
         let mut change: Option<Box<dyn FnOnce(&mut House)>> = None;
+        let mut placement = None;
         section_card(ui, |ui| {
             ui.label(RichText::new(bi("🎨 Tapete", "🎨 Wallpaper")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             ui.horizontal_wrapped(|ui| {
@@ -75,7 +89,6 @@ impl LifeUi {
 
         section_card(ui, |ui| {
             ui.label(RichText::new(bi("🛋 Möbel", "🛋 Furniture")).strong().size(16.0).color(COL_ACCENT_TEXT()));
-            let owned = house::owned(cfg, store, p.id);
             if owned.is_empty() {
                 ui.label(RichText::new(bi("Noch keine Möbel – im Laden gibt es Kuschelbett, Pflanze & Co. 🪴", "No furniture yet – the shop has cozy beds, plants & more. 🪴")).color(COL_MUTED()));
                 if accent_button(ui, bi("🛒 Zum Laden", "🛒 To the shop")).clicked() {
@@ -85,22 +98,15 @@ impl LifeUi {
             }
             ui.label(RichText::new(bi("Aufgestellte Möbel kannst du auf dem Desktop frei verschieben.", "Placed furniture can be dragged freely on the desktop.")).color(COL_MUTED()).size(12.5));
             egui::Grid::new(("house_furniture", p.id)).num_columns(4).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
-                for (kind, n) in &owned {
+                for (kind, n) in owned {
                     let placed = h.placed(kind);
                     ui.label(house::label(kind));
                     ui.label(RichText::new(format!("{placed}/{n} {}", bi("aufgestellt", "placed"))).color(COL_MUTED()));
                     if ui.add_enabled(placed < *n, egui::Button::new(bi("➕ Aufstellen", "➕ Place"))).clicked() {
-                        crate::story::fire(store, cfg, "furniture_placed");
-                        let k = kind.clone();
-                        change = Some(Box::new(move |h: &mut House| h.furniture.push(Placed { kind: k, pos: None })));
+                        placement = Some((kind, true));
                     }
                     if ui.add_enabled(placed > 0, egui::Button::new(bi("➖ Wegräumen", "➖ Put away"))).clicked() {
-                        let k = kind.clone();
-                        change = Some(Box::new(move |h: &mut House| {
-                            if let Some(i) = h.furniture.iter().rposition(|f| f.kind == k) {
-                                h.furniture.remove(i);
-                            }
-                        }));
+                        placement = Some((kind, false));
                     }
                     ui.end_row();
                 }
@@ -108,9 +114,18 @@ impl LifeUi {
             // Same as clicking the piece on the desktop, for keyboard users.
             if p.id == 1 {
                 ui.horizontal_wrapped(|ui| {
-                    for (kind, _) in &owned {
+                    for (kind, _) in owned {
+                        if h.placed(kind) == 0 { continue; }
                         let text = match kind.as_str() {
-                            "porto" if house::porto_barks(cfg, store) => bi("🐕 Porto: Bellen aus", "🐕 Porto: bark off"),
+                            "fruehstueckstisch" => bi("☕ Tisch decken oder abräumen", "☕ Set or clear the table"),
+                            "lieferkorb" => bi("💌 Korb öffnen oder schließen", "💌 Open or close basket"),
+                            "leuchtende_fensterbank" => bi("🌟 Fensterlicht umschalten", "🌟 Toggle window light"),
+                            "t02_taktgeber" => bi("🎵 Takt starten oder anhalten", "🎵 Start or stop the beat"),
+                            "t02_blumentopf" => bi("🌼 Blüte öffnen oder schließen", "🌼 Open or close the flower"),
+                            "t09_nachrichtenschal" => bi("💌 Nachrichten ansehen", "💌 Check notes"),
+                            "t09_neunte_naht" => bi("🧣 Schal umdrehen", "🧣 Turn scarf over"),
+                            "g20_matte" => bi("✉ Matte anheben", "✉ Lift mat"),
+                            "porto" if view.switches.contains("porto") => bi("🐕 Porto: Bellen aus", "🐕 Porto: bark off"),
                             "porto" => bi("🐕 Porto: Bellen an", "🐕 Porto: bark on"),
                             "presse" => bi("📰 Heute drucken", "📰 Print today"),
                             _ => continue,
@@ -118,16 +133,30 @@ impl LifeUi {
                         if kind == "presse" {
                             // The player picks the motif; the desktop click prints the same one.
                             let st = crate::story::Story::new(store, crate::story::profile(cfg));
-                            let motifs = house::press_motifs(cfg, store);
-                            let cur = st.get("presse:motif").filter(|m| motifs.contains(m));
-                            let show = |m: &str| crate::sprites::CHARACTERS.get(m.strip_prefix('T').and_then(|n| n.parse::<usize>().ok()).unwrap_or(0).wrapping_sub(1)).map_or_else(|| m.to_string(), |c| c.name.to_string());
+                            let cur = view.selected_motif.clone();
+                            let show = |m: &str| {
+                                if let Some(s) = house::press_scene(m) {
+                                    let title = s.title.get(is_en());
+                                    return if title.starts_with(s.id.as_str()) { title.to_string() } else { format!("{} · {title}", s.id) };
+                                }
+                                crate::story::book().thread(m).flat_map(|s| &s.steps).find_map(|step| match &step.kind {
+                                    crate::story::StepKind::Reward { kind, label, .. } if kind == "stamp" => Some(format!("{m} · {}", label.get(is_en()))),
+                                    _ => None,
+                                }).unwrap_or_else(|| m.to_string())
+                            };
                             let mut pick = cur.clone();
                             egui::ComboBox::from_id_salt("press_motif")
+                                .width(300.0)
+                                .truncate()
                                 .selected_text(cur.as_deref().map_or_else(|| bi("Motiv: Tageswahl", "Motif: day’s pick").to_string(), |m| format!("{} {}", bi("Motiv:", "Motif:"), show(m))))
                                 .show_ui(ui, |ui| {
                                     ui.selectable_value(&mut pick, None, bi("Tageswahl", "Day’s pick"));
-                                    for m in &motifs {
-                                        ui.selectable_value(&mut pick, Some(m.clone()), show(m));
+                                    for (scene, title) in [(true, bi("Abgeschlossene Szenen", "Completed scenes")), (false, bi("Gesammelte Marken", "Collected stamps"))] {
+                                        ui.separator();
+                                        ui.strong(title);
+                                        for m in view.motifs.iter().filter(|m| m.starts_with("scene:") == scene) {
+                                            ui.selectable_value(&mut pick, Some(m.clone()), show(m));
+                                        }
                                     }
                                 });
                             if pick != cur {
@@ -140,8 +169,10 @@ impl LifeUi {
                         if ui.button(text).clicked() {
                             if let Some(line) = house::use_piece(cfg, store, kind) {
                                 self.say(line, true);
-                                // Redraw Porto's switch on the desktop.
+                                // Redraw the same change on the desktop.
                                 cfg.set_i64("game.house_rev", cfg.get_i64("game.house_rev", 0) + 1);
+                            } else {
+                                self.say(bi("Änderung nicht gespeichert. Bitte erneut versuchen.", "Change not saved. Please try again."), false);
                             }
                         }
                     }
@@ -149,14 +180,22 @@ impl LifeUi {
             }
         });
 
-        if let Some(f) = change {
-            house::update(cfg, store, p.id, f);
-            self.dirty = true;
+        let saved = if let Some((kind, place)) = placement {
+            house::set_placed(cfg, store, p.id, kind, place)
+        } else if let Some(f) = change {
+            house::update(cfg, store, p.id, f)
+        } else {
+            return;
+        };
+        self.dirty = true;
+        if !saved {
+            self.say(bi("Zimmer nicht gespeichert. Bitte erneut versuchen.", "Room not saved. Please try again."), false);
         }
     }
 
     /// Little egui painting of the room: wallpaper, floor, window, lamp glow and furniture icons.
-    fn house_preview(&self, ui: &mut egui::Ui, cfg: &Config, pet_id: i64, h: &House) {
+    fn house_preview(&self, ui: &mut egui::Ui, cfg: &Config, pet_id: i64, view: &house::RoomView) {
+        let h = &view.room;
         let w = ui.available_width().max(200.0);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 150.0), egui::Sense::hover());
         let painter = ui.painter_at(rect);
@@ -225,8 +264,11 @@ impl LifeUi {
         // Furniture on the floor, mapped from desktop positions onto the preview.
         let work = crate::gfx::layered_window::primary_monitor().work;
         for (i, f) in h.furniture.iter().enumerate() {
-            let frac = f.pos.map_or(0.12 + i as f32 * 0.1, |(x, _)| (x - work.0) as f32 / work.2.max(1) as f32).clamp(0.03, 0.97);
-            painter.text(egui::pos2(rect.left() + frac * w, floor_y - 2.0), egui::Align2::CENTER_BOTTOM, icon(&f.kind), egui::FontId::proportional(26.0), COL_TEXT());
+            let frac = f.pos.map_or((i as f32 + 0.5) / h.furniture.len() as f32, |(x, _)| (x - work.0) as f32 / work.2.max(1) as f32);
+            let center = egui::pos2(rect.left() + (frac * w).clamp(26.0, w - 26.0), floor_y - 21.0);
+            let tex = preview_piece(ui, &f.kind, view.switches.contains(&f.kind), f.kind == "porto" && view.letter);
+            let dst = egui::Rect::from_center_size(center, Vec2::new(52.0, 65.0));
+            painter.image(tex.id(), dst, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
         }
     }
 }

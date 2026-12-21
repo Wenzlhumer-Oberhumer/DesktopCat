@@ -1,6 +1,6 @@
 [package]
 name = "desktop_cat"
-version = "6.8.0"
+version = "7.0.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Desktop Cat – Kylie, dein kleines Tamagotchi für den Windows-Desktop mit lokalem Qwen 3.5 4B & Saison-Welt"
@@ -31,6 +31,8 @@ base64 = "0.22"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 tiny-skia = "0.11"
 fontdue = "0.9"
+ttf-parser = "0.25"
+unicode-segmentation = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "ico"] }
 eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts"] }
 winit = "0.30"

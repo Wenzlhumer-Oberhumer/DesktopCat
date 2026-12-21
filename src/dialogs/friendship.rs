@@ -34,8 +34,9 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
     ui.heading(RichText::new(hdr).color(COL_ACCENT_TEXT()).size(20.0));
     ui.add_space(8.0);
 
-    egui::ScrollArea::vertical()
+    egui::ScrollArea::both()
         .id_salt("friendship_scroll")
+        .min_scrolled_height(48.0)
         .show(ui, |ui| {
             section_card(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -45,7 +46,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 for q in crate::quests::todays_quests() {
                     let p = crate::quests::progress(store, q).min(q.goal);
                     let done = p >= q.goal;
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(if done { "✅" } else { "⬜" }));
                         ui.label(RichText::new(q.title()).color(if done { COL_OK() } else { COL_TEXT() }));
                         ui.label(RichText::new(format!("{p}/{} · +{}🍪", q.goal, q.reward)).color(COL_MUTED()));

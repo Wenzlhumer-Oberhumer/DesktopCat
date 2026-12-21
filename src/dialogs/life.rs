@@ -65,6 +65,8 @@ struct Snap {
 }
 
 pub struct LifeUi {
+    revision: Option<u64>,
+    switching: Option<String>,
     tab: usize,
     sel: i64,
     snap: Snap,
@@ -101,6 +103,8 @@ pub struct LifeUi {
 impl LifeUi {
     pub fn new() -> Self {
         Self {
+            revision: None,
+            switching: None,
             tab: 0,
             sel: 1,
             snap: Snap::default(),
@@ -134,6 +138,12 @@ impl LifeUi {
 
     pub fn go_post(&mut self) {
         self.tab = POST_TAB;
+    }
+
+    #[cfg(all(test, target_os = "windows"))]
+    pub(super) fn show_station_for_capture(&mut self) {
+        self.go_post();
+        self.story.show_station_for_capture();
     }
 
     /// The dialog window was opened again.
@@ -201,6 +211,24 @@ impl LifeUi {
 
     pub fn show(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, tx: &Sender<DialogAction>) {
         let ctx = ui.ctx().clone();
+        let revision = store.mode_revision();
+        if self.revision.is_some_and(|old| old != revision) {
+            let failed = self.switching.as_deref().is_some_and(|mode| mode != game::goals::mode(cfg));
+            // Drop old pets, confirmations, cached prices, story player and all
+            // edit buffers together. Pet IDs alone cannot identify a profile.
+            *self = Self { tab: self.tab, ..Self::new() };
+            // life_work also keeps the bank confirmation in egui across tabs.
+            ctx.data_mut(|d| d.remove_by_type::<Option<Pending>>());
+            if failed {
+                self.say(bi("Spielstand konnte nicht geöffnet werden.", "Could not open this save."), false);
+            }
+        }
+        self.revision = Some(revision);
+        if self.switching.is_some() {
+            ui.spinner();
+            ctx.request_repaint_after(Duration::from_millis(50));
+            return;
+        }
         let n = TABS.len();
         // Ctrl+Shift+Tab first: a Ctrl pattern also matches Ctrl+Shift.
         let step = if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Tab)) {
@@ -219,32 +247,52 @@ impl LifeUi {
         }
         self.refresh(&ctx, cfg, store);
 
-        ui.heading(RichText::new(bi("Kylies Welt", "Kylie’s world")).color(COL_ACCENT_TEXT()));
-        ui.add_space(4.0);
+        let compact = ui.available_width() < 580.0 || ui.available_height() < 365.0;
+        if !compact {
+            ui.heading(RichText::new(bi("Kylies Welt", "Kylie’s world")).color(COL_ACCENT_TEXT()));
+            ui.add_space(4.0);
+        }
         // Quiet "new post" dot on the tab (checked twice a second).
         if self.news.1.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
             self.news = (crate::app::post_news(store, cfg), Some(Instant::now()));
         }
         let mut rects = Vec::new();
-        ui.horizontal_wrapped(|ui| {
-            for (i, (de, en)) in TABS.iter().enumerate() {
-                if tab_hidden(cfg, i) {
-                    rects.push(egui::Rect::NOTHING);
-                    continue;
+        if compact {
+            let (de, en) = TABS[self.tab];
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("life_tabs").selected_text(bi(de, en)).width(152.0)
+                    .height((ui.available_height() - 50.0).clamp(80.0, 360.0)).show_ui(ui, |ui| {
+                        for (i, (de, en)) in TABS.iter().enumerate() {
+                            if !tab_hidden(cfg, i) {
+                                ui.selectable_value(&mut self.tab, i, bi(de, en));
+                            }
+                        }
+                    });
+                if self.tab != POST_TAB && ui.button(if self.news.0 { bi("✉ Post • neu", "✉ Post • new") } else { "✉ Post" }).clicked() {
+                    self.tab = POST_TAB;
                 }
-                let sel = i == self.tab;
-                let (fill, fg) = if sel { (COL_ACCENT(), Color32::from_rgb(24, 24, 30)) } else { (COL_PANEL(), COL_TEXT()) };
-                let mut text = bi(de, en).to_string();
-                if i == POST_TAB && self.news.0 && !sel {
-                    text.push_str(bi(" • neu", " • new"));
+            });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                for (i, (de, en)) in TABS.iter().enumerate() {
+                    if tab_hidden(cfg, i) {
+                        rects.push(egui::Rect::NOTHING);
+                        continue;
+                    }
+                    let sel = i == self.tab;
+                    let (fill, fg) = if sel { (COL_ACCENT(), Color32::from_rgb(24, 24, 30)) } else { (COL_PANEL(), COL_TEXT()) };
+                    let mut text = bi(de, en).to_string();
+                    if i == POST_TAB && self.news.0 && !sel {
+                        text.push_str(bi(" • neu", " • new"));
+                    }
+                    let r = ui.add(egui::Button::new(RichText::new(text).color(fg).strong()).fill(fill).corner_radius(CornerRadius::same(255)));
+                    if r.clicked() {
+                        self.tab = i;
+                    }
+                    rects.push(r.rect);
                 }
-                let r = ui.add(egui::Button::new(RichText::new(text).color(fg).strong()).fill(fill).corner_radius(CornerRadius::same(255)));
-                if r.clicked() {
-                    self.tab = i;
-                }
-                rects.push(r.rect);
-            }
-        });
+            });
+        }
         // Sliding underline under the active pill + content fade.
         if let Some(r) = rects.get(self.tab) {
             let x = smooth(&ctx, cfg, "life_tab_x", r.center().x, 0.22);
@@ -252,39 +300,53 @@ impl LifeUi {
             let y = r.bottom() + 4.0;
             ui.painter().rect_filled(egui::Rect::from_center_size(egui::pos2(x, y), Vec2::new(w, 3.0)), 2.0, COL_ACCENT());
         }
-        ui.add_space(10.0);
+        if !compact {
+            ui.add_space(10.0);
+        }
         let t = smooth(&ctx, cfg, "life_tab_fade", self.tab as f32, 0.25);
         ui.multiply_opacity(1.0 - (t - self.tab as f32).abs().min(1.0) * 0.85);
 
-        if let Some((text, ok, at)) = &self.toast {
-            let age = at.elapsed().as_secs_f32();
-            if age < 5.0 {
-                let a = if reduced(cfg) { 1.0 } else { (5.0 - age).min(1.0) };
-                let col = if *ok { COL_OK() } else { COL_WARN() };
-                status_badge(ui, text, col.gamma_multiply(a), COL_PANEL());
-                ui.add_space(6.0);
-                ctx.request_repaint_after(Duration::from_millis(100));
-            }
-        }
-
-        egui::ScrollArea::vertical().id_salt(("life_scroll", self.tab)).auto_shrink([false, false]).show(ui, |ui| match self.tab {
-            0 => self.tab_pets(ui, cfg, store, tx),
-            1 => self.tab_shop(ui, cfg, store),
-            2 => self.tab_bank(ui, cfg, store),
-            3 => self.tab_work(ui, cfg, store),
-            4 => self.tab_market(ui, cfg, store),
-            5 => {
-                if let Some(t) = self.goals.show(ui, cfg, store, &self.snap.pets) {
-                    self.tab = t;
+        let scroll = ("life_scroll", self.tab, (self.tab == POST_TAB).then(|| self.story.scroll_key()));
+        egui::ScrollArea::both().id_salt(scroll).min_scrolled_height(44.0).auto_shrink([false, false]).show(ui, |ui| {
+            if let Some((text, ok, at)) = &self.toast {
+                let age = at.elapsed().as_secs_f32();
+                if age < 5.0 {
+                    let a = if reduced(cfg) { 1.0 } else { (5.0 - age).min(1.0) };
+                    let col = if *ok { COL_OK() } else { COL_WARN() };
+                    status_badge(ui, text, col.gamma_multiply(a), COL_PANEL());
+                    ui.add_space(6.0);
+                    ctx.request_repaint_after(Duration::from_millis(100));
                 }
-                self.dirty |= std::mem::take(&mut self.goals.changed);
             }
-            6 => self.tab_journal(ui),
-            7 => self.tab_house(ui, cfg, store),
-            8 => self.tab_options(ui, cfg, store, tx),
-            _ => self.story.show_post(ui, cfg, store),
+
+            match self.tab {
+                0 => self.tab_pets(ui, cfg, store, tx),
+                1 => self.tab_shop(ui, cfg, store),
+                2 => self.tab_bank(ui, cfg, store),
+                3 => self.tab_work(ui, cfg, store),
+                4 => self.tab_market(ui, cfg, store),
+                5 => {
+                    if let Some(t) = self.goals.show(ui, cfg, store, &self.snap.pets) {
+                        self.tab = t;
+                    }
+                    self.dirty |= std::mem::take(&mut self.goals.changed);
+                }
+                6 => self.tab_journal(ui),
+                7 => self.tab_house(ui, cfg, store),
+                8 => self.tab_options(ui, cfg, store, tx),
+                _ => self.story.show_post(ui, cfg, store),
+            }
         });
 
+        if let Some(mode) = self.goals.requested_mode.take() {
+            if tx.send(DialogAction::SwitchMode(mode.clone())).is_ok() {
+                self.switching = Some(mode);
+                ctx.request_repaint();
+            } else {
+                self.say(bi("Wechsel fehlgeschlagen.", "Mode switch failed."), false);
+            }
+            return;
+        }
         self.confirm_modal(&ctx, cfg, store);
         if key_switch {
             // egui's own Tab focus-walk also ran on Ctrl+Tab; drop that focus so ←/→ keep working.
@@ -334,23 +396,23 @@ impl LifeUi {
             Pending::Repay { pet, amount } => format!(
                 "{}: {}🍪\n{}: {}",
                 bi("Kredit tilgen", "Repay loan"), (*amount).min(career::debt(store, *pet)),
-                bi("Bezahlt von", "Paid by"), self.acc_label(&format!("cash:{pet}"))
+                bi("Bezahlt von", "Paid by"), self.acc_label(career::BANK)
             ),
-            Pending::Asset { pet, id } => {
+            Pending::Asset { id, .. } => {
                 let a = career::ASSETS.iter().find(|a| a.id == *id);
                 format!(
                     "{} {}\n{}: {}🍪\n{}: {}",
                     a.map_or("", |a| a.icon), a.map_or("", |a| a.name()), bi("Preis", "Price"),
                     a.map_or(0, |a| life_work::asset_price(cfg, a)), bi("Bezahlt von", "Paid by"),
-                    self.acc_label(&format!("cash:{pet}"))
+                    self.acc_label(career::BANK)
                 )
             }
-            Pending::StockBuy { pet, symbol, amount } => {
+            Pending::StockBuy { symbol, amount, .. } => {
                 let px = market::ticker(symbol).map_or(1.0, market::price);
                 format!(
                     "{symbol} {} {amount}🍪 (≈ {:.3} × {px:.2}🍪)\n{}: {}",
                     bi("kaufen für", "buy for"), *amount as f64 / px, bi("Bezahlt von", "Paid by"),
-                    self.acc_label(&format!("cash:{pet}"))
+                    self.acc_label(market::ACCOUNT)
                 )
             }
             Pending::StockSell { pet, symbol } => {
@@ -358,7 +420,7 @@ impl LifeUi {
                 let px = market::ticker(symbol).map_or(0.0, market::price);
                 format!(
                     "{} {q:.3} {symbol} {}\n≈ {}🍪 → {}",
-                    bi("Alle", "Sell all"), bi("verkaufen", ""), (q * px).floor(), self.acc_label(&format!("cash:{pet}"))
+                    bi("Alle", "Sell all"), bi("verkaufen", ""), (q * px).floor(), self.acc_label(market::ACCOUNT)
                 )
             }
         }
@@ -369,7 +431,7 @@ impl LifeUi {
         let text = self.describe(&p, cfg, store);
         let (mut confirm, mut cancel) = (false, false);
         let resp = egui::Modal::new(egui::Id::new("life_confirm")).show(ctx, |ui| {
-            ui.set_width(360.0);
+            ui.set_width((ctx.screen_rect().width() - 48.0).clamp(200.0, 360.0));
             ui.heading(RichText::new(bi("Bitte bestätigen", "Please confirm")).color(COL_ACCENT_TEXT()));
             ui.add_space(6.0);
             ui.label(RichText::new(text).color(COL_TEXT()).size(15.0));
@@ -484,7 +546,8 @@ impl LifeUi {
         let kylie = p.id == 1;
         let (stage, pct) = p.stage(speed);
         section_card(ui, |ui| {
-            ui.horizontal(|ui| {
+            let layout = if ui.available_width() < 415.0 { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Center) };
+            ui.with_layout(layout, |ui| {
                 // Portrait: Kylie keeps the classic big one; younger pets are drawn smaller.
                 ui.vertical(|ui| {
                     let worn: Vec<String> = if kylie { cfg.get_str("fun.worn", "").split(',').map(str::to_owned).collect() } else { Vec::new() };
@@ -504,9 +567,9 @@ impl LifeUi {
                     }
                     // Stage + progress to the next one.
                     let next = if stage == Stage::Experienced { String::new() } else { format!(" → {}", Stage::from_i(stage as i64 + 1).label()) };
-                    ui.label(RichText::new(format!("{}{next}", stage.label())).strong().color(COL_TEXT()));
+                    ui.label(RichText::new(format!("{}{next}   ·   {:.0} %", stage.label(), pct * 100.0)).strong().color(COL_TEXT()));
                     let v = smooth(&ctx, cfg, ("stage", p.id), pct as f32, 0.6);
-                    ui.add(egui::ProgressBar::new(v).fill(COL_ACCENT()).text(format!("{:.0} %", pct * 100.0)));
+                    ui.add(egui::ProgressBar::new(v).fill(COL_ACCENT()).desired_height(7.0));
                     if cfg.get_bool("game.growth_paused", false) {
                         ui.label(RichText::new(bi("⏸ Wachstum pausiert", "⏸ Growth paused")).color(COL_MUTED()).size(12.0));
                     }
@@ -522,7 +585,8 @@ impl LifeUi {
                         ("e", bi("Energie", "Energy"), p.energy, Color32::from_rgb(130, 170, 255)),
                     ] {
                         let v = smooth(&ctx, cfg, (key, p.id), value as f32 / 100.0, 0.6);
-                        ui.add(egui::ProgressBar::new(v).fill(col).text(format!("{label} {value:.0} %")));
+                        ui.label(RichText::new(format!("{label}   ·   {value:.0} %")).color(COL_TEXT()));
+                        ui.add(egui::ProgressBar::new(v).fill(col).desired_height(7.0));
                     }
                     let cash = self.snap.cash.get(&p.id).copied().unwrap_or(0);
                     let fav = shop::favorite_food(p).map_or_else(String::new, |f| format!("   ·   {} {} {}", bi("Liebt", "Loves"), f.icon, f.name()));
@@ -567,7 +631,7 @@ impl LifeUi {
     }
 
     fn name_row(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, tx: &Sender<DialogAction>, p: &Pet) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let editing = self.renaming.as_ref().is_some_and(|(id, _)| *id == p.id);
             if !editing {
                 ui.label(RichText::new(&p.name).heading().color(COL_TEXT()));
@@ -661,9 +725,9 @@ impl LifeUi {
                     .filter(|c| crate::pet_care::is_character_unlocked(c.id, Some(store)).0)
                     .collect();
                 let cur = crate::sprites::get_character_info(&self.adopt_species);
-                egui::ComboBox::from_id_salt("adopt_species").selected_text(format!("{} {} ({})", cur.emoji, cur.name, cur.species())).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("adopt_species").selected_text(format!("{} {} ({})", pet_icon(cur.emoji), cur.name, cur.species())).show_ui(ui, |ui| {
                     for c in unlocked {
-                        ui.selectable_value(&mut self.adopt_species, c.id.to_string(), format!("{} {} ({})", c.emoji, c.name, c.species()));
+                        ui.selectable_value(&mut self.adopt_species, c.id.to_string(), format!("{} {} ({})", pet_icon(c.emoji), c.name, c.species()));
                     }
                 });
                 ui.end_row();
@@ -759,6 +823,7 @@ impl LifeUi {
                 ("game.inflation", true, "Sanfte Inflation (Preise steigen langsam, max. +50 %)", "Gentle inflation (prices rise slowly, max +50 %)"),
                 ("game.auto_feed", true, "Automatisch füttern, während du weg bist", "Feed automatically while you’re away"),
                 ("game.growth_paused", false, "Wachstum pausieren", "Pause growth"),
+                ("game.evening_card", false, "Nach dem Finale eine freiwillige Abendkarte erhalten", "Receive an optional evening card after the finale"),
             ] {
                 let mut on = cfg.get_bool(key, def);
                 if ui.checkbox(&mut on, bi(de, en)).changed() {
@@ -841,6 +906,69 @@ fn rel_time(secs: f64) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn profile_change_discards_pending_trade_and_old_pet_selection() {
+        let store = game::test_store("switch_ui");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        game::ensure_kylie(&cfg, &store);
+        let luna = game::adopt(&store, "Luna", "cat_luna", Stage::Adult, Speed::Normal, serde_json::json!({})).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut life = LifeUi::new();
+        let ctx = egui::Context::default();
+        let frame = |life: &mut LifeUi| {
+            let _ = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| life.show(ui, &cfg, &store, &tx));
+            });
+        };
+        life.tab = 5;
+        life.sel = luna;
+        life.pending = Some(Pending::Transfer { from: "bank".into(), to: "cash:1".into(), amount: 10 });
+        life.ask(&ctx, Pending::StockBuy { pet: luna, symbol: "MIAU", amount: 10 });
+        life.goals.requested_mode = Some("sandbox".into());
+        frame(&mut life);
+        let DialogAction::SwitchMode(mode) = rx.try_recv().unwrap() else { panic!("expected mode request"); };
+        frame(&mut life);
+        assert_eq!(store.game_profile(), "main");
+        assert_eq!(ctx.data(|d| d.count::<Option<Pending>>()), 1);
+        assert!(game::goals::set_mode(&cfg, &store, &mode));
+        frame(&mut life);
+        assert!(life.pending.is_none() && life.switching.is_none());
+        assert_eq!(ctx.data(|d| d.count::<Option<Pending>>()), 0);
+        assert_eq!((life.sel, life.snap.pets.len(), life.snap.bank), (1, 1, 50));
+        assert!(game::goals::set_mode(&cfg, &store, "story"));
+        frame(&mut life);
+        assert_eq!((life.snap.pets.len(), life.snap.bank), (2, 50));
+    }
+
+    /// A brand-new profile right after onboarding (no pets yet): the first frames of the Life
+    /// dialog and its Post tab must not hang (regression: dialog thread froze on first open).
+    #[test]
+    fn fresh_profile_first_open_does_not_hang() {
+        let (done_tx, done_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let store = crate::game::test_store("life_fresh");
+            let cfg = Config::load(store.path.with_file_name("config.json"));
+            assert!(crate::game::goals::set_mode(&cfg, &store, "story"));
+            let (tx, _rx) = mpsc::channel();
+            let mut life = LifeUi::new();
+            let ctx = egui::Context::default();
+            for tab in [0, 0, TABS.len() - 1, TABS.len() - 1] {
+                life.tab = tab.min(TABS.len() - 1);
+                let _ = ctx.run(Default::default(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| life.show(ui, &cfg, &store, &tx));
+                });
+            }
+            life.go_post();
+            for _ in 0..3 {
+                let _ = ctx.run(Default::default(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| life.show(ui, &cfg, &store, &tx));
+                });
+            }
+            let _ = done_tx.send(());
+        });
+        assert!(done_rx.recv_timeout(Duration::from_secs(20)).is_ok(), "Life dialog hung on a fresh profile");
+    }
+
     /// Renders every tab (and the confirmation modal) headless: catches panics a clean build can't.
     #[test]
     fn all_tabs_render() {
@@ -871,7 +999,7 @@ mod tests {
             }
         }
         // Desktop mode hides work/market: a selected hidden tab moves on.
-        crate::game::goals::set_mode(&cfg, "desktop");
+        assert!(crate::game::goals::set_mode(&cfg, &store, "desktop"));
         life.tab = 3;
         let _ = ctx.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| life.show(ui, &cfg, &store, &tx));

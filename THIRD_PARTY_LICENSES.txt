@@ -7,6 +7,8 @@ Bundled Rust Crates:
 - windows-rs / windows-sys (MIT OR Apache-2.0) — Microsoft Windows API bindings
 - tiny-skia (BSD-3-Clause) — 2D software vector rasterizer
 - fontdue (MIT OR Apache-2.0 OR Zlib) — TrueType font rasterization
+- ttf-parser (MIT OR Apache-2.0) — OpenType emoji ligatures
+- unicode-segmentation (MIT OR Apache-2.0) — Unicode grapheme boundaries
 - eframe / egui / winit (MIT OR Apache-2.0) — Immediate-mode native GUI dialogs
 - rusqlite (MIT, with bundled SQLite in Public Domain) — Local memory database
 - serde / serde_json (MIT OR Apache-2.0) — Configuration serialization

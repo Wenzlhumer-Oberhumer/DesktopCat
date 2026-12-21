@@ -170,6 +170,30 @@ pub struct Config {
     inner: Arc<Mutex<Value>>,
 }
 
+// Keep the old 6.x/7.0 main keys intact. UI, accessibility, consent, AI and
+// desktop-wide controls are shared. A sandbox never falls back to main progress.
+fn sandbox_field(root: &Value, key: &str) -> bool {
+    let local = match key {
+        "game.mode" | "game.hide_until" | "game.house_rev" | "game.pet_rev" => false,
+        "pet.name" | "pet.character" | "pets.companions" | "fun.worn" | "room.items" => true,
+        _ => key.starts_with("game.") || key.starts_with("care."),
+    };
+    local && root.pointer("/game/mode").and_then(Value::as_str) == Some("sandbox")
+}
+
+fn seed_sandbox(root: &mut Value) {
+    if root.get("sandbox").is_some_and(Value::is_object) {
+        return;
+    }
+    root["sandbox"] = json!({
+        "game": { "difficulty": "cozy" },
+        "pet": {
+            "name": root.pointer("/pet/name").and_then(Value::as_str).unwrap_or("Kylie"),
+            "character": root.pointer("/pet/character").and_then(Value::as_str).unwrap_or("cat_mochi")
+        }
+    });
+}
+
 impl Config {
     pub fn load_default() -> Self {
         Self::load(data_dir().join("config.json"))
@@ -207,6 +231,9 @@ impl Config {
                                 pet.insert("name".to_string(), Value::String("Kylie".to_string()));
                                 save_needed = true;
                             }
+                        }
+                        if merged.pointer("/game/mode").and_then(Value::as_str) == Some("sandbox") {
+                            seed_sandbox(&mut merged);
                         }
                         *guard = merged;
                     }
@@ -255,10 +282,9 @@ impl Config {
             let _ = std::fs::create_dir_all(parent);
         }
         let tmp = self.path.with_extension("json.tmp");
-        let payload = {
-            let guard = self.inner.lock().unwrap();
-            serde_json::to_string_pretty(&*guard).unwrap_or_else(|_| "{}".to_string())
-        };
+        // The dialog and the desktop share the same temporary file.
+        let guard = self.inner.lock().unwrap();
+        let Ok(payload) = serde_json::to_string_pretty(&*guard) else { return };
         if std::fs::write(&tmp, payload).is_ok() {
             let _ = std::fs::rename(&tmp, &self.path);
         }
@@ -266,7 +292,7 @@ impl Config {
 
     pub fn get_value(&self, dotted: &str) -> Option<Value> {
         let guard = self.inner.lock().unwrap();
-        let mut node: &Value = &guard;
+        let mut node: &Value = if sandbox_field(&guard, dotted) { guard.get("sandbox")? } else { &guard };
         for part in dotted.split('.') {
             node = node.as_object()?.get(part)?;
         }
@@ -306,7 +332,10 @@ impl Config {
             return;
         }
         let mut guard = self.inner.lock().unwrap();
-        let mut node: &mut Value = &mut guard;
+        if dotted == "game.mode" && value.as_str() == Some("sandbox") {
+            seed_sandbox(&mut guard);
+        }
+        let mut node: &mut Value = if sandbox_field(&guard, dotted) { &mut guard["sandbox"] } else { &mut guard };
         for part in &parts[..parts.len() - 1] {
             if !node.is_object() {
                 *node = Value::Object(Map::new());
@@ -351,6 +380,38 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sandbox_preserves_main_progress_and_shared_consent_across_restart() {
+        let path = std::env::temp_dir().join(format!("dc_modes_{}_{}.json", std::process::id(), rand::random::<u64>()));
+        let cfg = Config::load(&path);
+        cfg.set_str("pet.name", "Kylie");
+        cfg.set_str("game.difficulty", "demanding");
+        cfg.set_str("room.items", "lamp:12:34");
+        cfg.set_i64("care.hunger", 72);
+        cfg.set_str("game.mode", "sandbox");
+        assert_eq!(cfg.get_str("game.difficulty", ""), "cozy");
+        assert_eq!(cfg.get_str("room.items", ""), "");
+        assert_eq!(cfg.get_i64("care.hunger", 100), 100);
+        cfg.set_i64("care.hunger", 48);
+        cfg.set_str("pet.name", "Luna");
+        cfg.set_str("fun.worn", "crown");
+        cfg.set_bool("learning.chat", false);
+        cfg.save();
+        let reopened = Config::load(&path);
+        assert_eq!(reopened.get_i64("care.hunger", 0), 48);
+        reopened.set_str("game.mode", "desktop");
+        assert!(!reopened.get_bool("learning.chat", true));
+        assert_eq!(reopened.get_str("room.items", ""), "lamp:12:34");
+        assert_eq!(reopened.get_str("game.difficulty", ""), "demanding");
+        assert_eq!(reopened.get_str("pet.name", ""), "Kylie");
+        assert_eq!(reopened.get_str("fun.worn", ""), "");
+        assert_eq!(reopened.get_i64("care.hunger", 0), 72);
+        reopened.set_str("game.mode", "sandbox");
+        assert_eq!(reopened.get_str("pet.name", ""), "Luna");
+        assert_eq!(reopened.get_str("fun.worn", ""), "crown");
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn config_loads_defaults_and_persists_roundtrip() {

@@ -138,13 +138,12 @@ pub fn ui(
     close_now: &mut bool,
     store: &crate::memory_store::MemoryStore,
 ) {
+    let compact = ui.available_width() < 560.0 || ui.available_height() < 330.0;
     ui.horizontal_wrapped(|ui| {
-        ui.heading(
-            RichText::new(bi("⚙ Einstellungen", "⚙ Settings"))
-                .color(COL_ACCENT())
-                .size(20.0),
-        );
-        ui.add_space(12.0);
+        if !compact {
+            ui.heading(RichText::new(bi("⚙ Einstellungen", "⚙ Settings")).color(COL_ACCENT()).size(20.0));
+            ui.add_space(12.0);
+        }
         let mut tabs: Vec<(SettingsTab, &str)> = Vec::new();
         if !seasons_only {
             tabs.push((SettingsTab::General, bi("🐾 Allgemein & Pflege", "🐾 General & Care")));
@@ -154,17 +153,29 @@ pub fn ui(
         }
         tabs.push((SettingsTab::SeasonWorld, bi("❄ Saison-Welt", "❄ Season World")));
         tabs.push((SettingsTab::Appearance, bi("🎨 Aussehen", "🎨 Appearance")));
-        for (tab, label) in tabs {
-            if crate::dialogs::tab_pill(ui, st.tab == tab, label) {
-                st.tab = tab;
+        if compact {
+            let title = tabs.iter().find(|(t, _)| *t == st.tab).map(|(_, l)| *l).unwrap_or_default();
+            egui::ComboBox::from_id_salt("settings_tabs").selected_text(title).width(206.0).show_ui(ui, |ui| {
+                for (tab, label) in tabs {
+                    ui.selectable_value(&mut st.tab, tab, label);
+                }
+            });
+        } else {
+            for (tab, label) in tabs {
+                if crate::dialogs::tab_pill(ui, st.tab == tab, label) {
+                    st.tab = tab;
+                }
             }
         }
     });
-    ui.add_space(8.0);
+    if !compact {
+        ui.add_space(8.0);
+    }
 
-    egui::ScrollArea::vertical()
-        .id_salt("settings_body_scroll")
-        .max_height((ui.available_height() - 48.0).max(160.0))
+    egui::ScrollArea::both()
+        .id_salt(("settings_body_scroll", st.tab as u8))
+        .min_scrolled_height(32.0)
+        .max_height((ui.available_height() - 58.0).max(32.0))
         .show(ui, |ui| match st.tab {
             SettingsTab::Appearance => appearance_tab(ui, cfg, st),
             SettingsTab::General => general_tab(ui, cfg, st, actions, store),
@@ -178,7 +189,7 @@ pub fn ui(
     ui.horizontal(|ui| {
         if accent_button(
             ui,
-            bi("💾 Übernehmen & Speichern", "💾 Apply & Save"),
+            if compact { bi("💾 Speichern", "💾 Save") } else { bi("💾 Übernehmen & Speichern", "💾 Apply & Save") },
         )
         .clicked()
         {
@@ -209,26 +220,34 @@ fn general_tab(
                 .color(COL_TEXT()),
         );
         ui.add_space(4.0);
-        egui::Grid::new("gen_grid")
-            .num_columns(2)
+        let columns = if ui.available_width() < 440.0 { 1 } else { 2 };
+        let label = |ui: &mut egui::Ui, caption: &str| {
+            ui.label(caption);
+            if columns == 1 {
+                ui.end_row();
+            }
+        };
+        ui.spacing_mut().text_edit_width = ui.spacing().text_edit_width.min(ui.available_width() - 12.0);
+        egui::Grid::new(("gen_grid", columns))
+            .num_columns(columns)
             .spacing([12.0, 6.0])
             .show(ui, |ui| {
-                ui.label(bi("Haustier-Name:", "Pet Name:"));
+                label(ui, bi("Haustier-Name:", "Pet Name:"));
                 ui.text_edit_singleline(&mut st.pet_name);
                 ui.end_row();
-                ui.label(bi("Dein Name:", "Your Name:"));
+                label(ui, bi("Dein Name:", "Your Name:"));
                 ui.text_edit_singleline(&mut st.user_name);
                 ui.end_row();
-                ui.label(bi("Größe:", "Scale:"));
+                label(ui, bi("Größe:", "Scale:"));
                 ui.add(egui::Slider::new(&mut st.scale, 0.5..=3.0).step_by(0.05));
                 ui.end_row();
-                ui.label(bi("Deckkraft:", "Opacity:"));
+                label(ui, bi("Deckkraft:", "Opacity:"));
                 ui.add(egui::Slider::new(&mut st.opacity, 0.3..=1.0).step_by(0.05));
                 ui.end_row();
-                ui.label(bi("Schlafenszeit (HH:MM):", "Bedtime (HH:MM):"));
+                label(ui, bi("Schlafenszeit (HH:MM):", "Bedtime (HH:MM):"));
                 ui.text_edit_singleline(&mut st.bedtime);
                 ui.end_row();
-                ui.label(bi("Wetter-Stadt (optional):", "Weather City (optional):"));
+                label(ui, bi("Wetter-Stadt (optional):", "Weather City (optional):"));
                 ui.text_edit_singleline(&mut st.weather_city);
                 ui.end_row();
             });
@@ -627,7 +646,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                 {
                     spawn_download(st, cfg, false, active);
                 }
-                let spare: Vec<Model> = Model::ALL.into_iter().filter(|&m| m != active && local_llm::is_downloaded(cfg, m)).collect();
+                let spare: Vec<Model> = Model::ALL.into_iter().filter(|&m| m != active && local_llm::managed_download(cfg, m).is_some()).collect();
                 if !spare.is_empty() && ui.button(bi("🧹 Andere Modelle löschen", "🧹 Delete other models")).clicked() {
                     for m in spare {
                         local_llm::delete_model(cfg, m);

@@ -281,6 +281,11 @@ pub fn strip_thinking_tags(raw: &str) -> String {
 }
 
 pub fn find_llama_server_exe() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(server) = std::env::var_os("DESKTOPCAT_QA_SERVER") {
+        let server = PathBuf::from(server);
+        return server.is_file().then_some(server);
+    }
     let dir = runtime_dir();
     let cand = dir.join("llama-server.exe");
     if cand.is_file() {
@@ -326,7 +331,7 @@ fn local_client(timeout_s: f64) -> ureq::Agent {
 
 // -- Win32 Job Object to guarantee llama-server dies if DesktopCat exits/crashes --
 #[cfg(target_os = "windows")]
-mod job_obj {
+pub(crate) mod job_obj {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::System::JobObjects::{
@@ -835,17 +840,32 @@ fn free_disk_gb(_: &Path) -> f32 {
     f32::MAX
 }
 
-/// Fresh installs have no model: run the test once in the background so chat works out of the box.
-pub fn needs_first_benchmark(cfg: &Config) -> bool {
+/// Existing installations keep their choice. Settings can still run a test manually.
+pub(crate) fn offer_first_benchmark(cfg: &Config) -> bool {
     cfg.get_bool("ai.enabled", true)
         && !cfg.get_bool("ai.bench_cancelled", false)
         && cfg.get_str("ai.bench_pick", "").is_empty()
+        && !cfg.get_value("ai.bench").is_some_and(|v| v.as_object().is_some_and(|o| !o.is_empty()))
+        && !Path::new(&cfg.get_str("ai.local_model_path", "")).is_file()
         && !Model::ALL.into_iter().any(|m| find_model(cfg, m).is_some())
 }
 
-/// Deletes a downloaded model file (frees disk after a manual switch).
+pub(crate) fn needs_first_benchmark(cfg: &Config, requested: bool, smoke_test: bool, seasons_only: bool) -> bool {
+    requested && !smoke_test && !seasons_only && cfg.get_bool("first_run_done", false) && offer_first_benchmark(cfg)
+}
+
+/// Only remove downloads owned by DesktopCat, never models linked from another application.
+pub fn managed_download(cfg: &Config, model: Model) -> Option<PathBuf> {
+    let file = find_model(cfg, model)?;
+    let root = models_dir().canonicalize().ok()?;
+    if file.is_symlink() || file.parent()?.canonicalize().ok()? != root {
+        return None;
+    }
+    Some(file)
+}
+
 pub fn delete_model(cfg: &Config, model: Model) -> bool {
-    find_model(cfg, model).is_some_and(|p| std::fs::remove_file(p).is_ok())
+    managed_download(cfg, model).is_some_and(|p| std::fs::remove_file(p).is_ok())
 }
 
 pub fn is_downloaded(cfg: &Config, model: Model) -> bool {
@@ -1096,6 +1116,90 @@ pub fn download_model(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spare_cleanup_preserves_external_model() {
+        let store = crate::game::test_store("qa_external_model");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        let file = store.path.with_file_name("Qwen3.5-9B-qa.gguf");
+        std::fs::write(&file, b"external").unwrap();
+        cfg.set_str("ai.local_model_path", &file.to_string_lossy());
+        assert_eq!(find_model(&cfg, Model::Qwen9), Some(file.clone()));
+        assert!(!delete_model(&cfg, Model::Qwen9));
+        assert_eq!(std::fs::read(&file).unwrap(), b"external");
+    }
+
+    #[test]
+    #[ignore = "requires DESKTOPCAT_QA_MODEL and a local llama-server; never downloads"]
+    fn local_story_roundtrip() {
+        let path = PathBuf::from(std::env::var_os("DESKTOPCAT_QA_MODEL").expect("existing GGUF"));
+        let model = Model::ALL.into_iter().find(|m| m.matches(&path)).expect("supported GGUF");
+        let store = crate::game::test_store("local_story_roundtrip");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        cfg.set_bool("ai.enabled", true);
+        cfg.set_str("ai.model", model.id());
+        cfg.set_str("ai.local_model_path", &path.to_string_lossy());
+        let port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+        cfg.set_value("ai.local_port", json!(port));
+        let layers = std::env::var("DESKTOPCAT_QA_LAYERS").unwrap_or_else(|_| "20".into()).parse::<u32>().unwrap();
+        cfg.set_value("ai.local_gpu_layers", json!(layers));
+        assert_eq!(find_local_gguf(&cfg), Some(path));
+        let manager = global_qwen_manager();
+        struct Stop;
+        impl Drop for Stop {
+            fn drop(&mut self) { global_qwen_manager().stop(); }
+        }
+        let _stop = Stop;
+        assert_eq!(manager.status(&cfg), LocalStatus::ReadyStopped);
+        let start = Instant::now();
+        let speed = benchmark_model(&cfg, model).expect("benchmark using existing local files");
+        eprintln!("{} {:?}, requested layers {layers}, {:.1} tokens/s, cold benchmark {:.2}s",
+            model.label(), manager.status(&cfg), speed, start.elapsed().as_secs_f32());
+        assert!(speed.is_finite() && speed > 0.0);
+        let prompt = crate::story::prompt("kylie", "erwachsen", "Ich hab dich gehört.", "", false);
+        let line = crate::llm::ask_prompt(&cfg, &prompt, 90.0, 90).unwrap();
+        eprintln!("Story: {line}");
+        let st = crate::story::Story::new(&store, "main");
+        let accepted = crate::story::dialogue::variant_allowed(&st, &line);
+        let mut partials = Vec::new();
+        let answer = crate::llm::ask_chat(&cfg, "Du bist Kylie. Antworte in einem kurzen deutschen Satz.", &[],
+            "Gast", "Hallo Kylie! Was möchtest du spielen?", 90.0, Some(&mut |s| partials.push(s.to_string()))).unwrap();
+        eprintln!("Chat ({} chunks): {answer}", partials.len());
+        assert!(!answer.trim().is_empty() && !answer.contains("<think>"));
+        assert_eq!(partials.last(), Some(&answer));
+        assert!(accepted && !line.contains("Hälfte"), "story variant unsuitable: {line}");
+        cfg.set_bool("ai.enabled", false);
+        assert!(crate::llm::ask_prompt(&cfg, "disabled", 1.0, 1).is_err());
+        manager.stop();
+        assert_eq!(manager.status(&cfg), LocalStatus::ReadyStopped);
+    }
+
+    #[test]
+    fn first_benchmark_requires_explicit_completed_onboarding() {
+        let store = crate::game::test_store("ai_consent");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        let requested = || needs_first_benchmark(&cfg, true, false, false);
+        assert!(!crate::dialogs::onboarding::OnboardingState::from_cfg(&cfg).benchmark);
+        assert!(!requested());
+        cfg.set_bool("first_run_done", true);
+        assert!(!needs_first_benchmark(&cfg, false, false, false));
+        assert!(!needs_first_benchmark(&cfg, true, true, false));
+        assert!(!needs_first_benchmark(&cfg, true, false, true));
+        // A developer's existing local model also suppresses this prompt.
+        assert_eq!(requested(), !Model::ALL.into_iter().any(|m| is_downloaded(&cfg, m)));
+        cfg.set_bool("ai.enabled", false);
+        assert!(!requested());
+        cfg.set_bool("ai.enabled", true);
+        cfg.set_bool("ai.bench_cancelled", true);
+        assert!(!requested());
+        cfg.set_bool("ai.bench_cancelled", false);
+        cfg.set_str("ai.local_model_path", &store.path.to_string_lossy());
+        assert!(!requested());
+        cfg.set_str("ai.local_model_path", "");
+        cfg.set_str("ai.bench_pick", Model::Gemma12.id());
+        assert!(!requested());
+        assert_eq!(cfg.get_str("ai.bench_pick", ""), Model::Gemma12.id());
+    }
 
     #[test]
     fn hardware_and_explicit_choice_are_independent() {

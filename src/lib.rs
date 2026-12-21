@@ -5,6 +5,7 @@ pub mod chat;
 pub mod config;
 pub mod context;
 pub mod theme;
+pub(crate) mod tool_runtime;
 pub mod quests;
 pub mod voice;
 pub mod daily;

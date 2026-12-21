@@ -1,15 +1,18 @@
-# Desktop Cat 🐾❄️ — Native Rust Edition (v6.8.0)
+# Desktop Cat 🐾❄️ für Windows · v7.0.0
 
-Dein kleines Desktop-Tamagotchi **Kylie** (+ 16 weitere Gefährten) für Windows — komplett auf **natives Rust** (`windows` + `tiny-skia` + `egui` + `rusqlite`) umgeschrieben, mit **Saison-Welt** für jede Jahreszeit und **lokalem Qwen 3.5 4B KI-Gehirn**!
+Kylie lebt auf deinem Desktop. Kümmere dich um sie, richte ihr Haus ein und lerne 16 weitere Tiere kennen. In **„Kylie und die Post für später“** warten zwei Briefe auf ihre Zustellung. Öffne **Kylies Welt → Post**, um die Geschichte zu beginnen. Sie ist vollständig offline und ohne KI spielbar.
 
-## Zwei eigenständige Windows-Builds
+[Was ist neu in 7.0.0?](docs/release-notes-7.0.0.md)
 
-1. **`DesktopCat-Cat+Seasons-6.8.0.exe`** — Das volle Desktop-Cat-Erlebnis (alle 17 Charaktere, 28 Accessoires, Tamagotchi-Pflege, Wollknäuel, Laserpointer, Polaroid-Fotobox, lokales Qwen 3.5 4B Gehirn **+** Saison-Welt; jederzeit umschaltbar zwischen *Katze + Welt*, *Nur Saison-Welt* oder *Nur Katze*).
-2. **`DesktopCat-SeasonsOnly-6.8.0.exe`** — Schlanke Standalone-Version **nur für die Saison-Welt** (ohne Katze).
+## Windows-Varianten
+
+- **`DesktopCat-Setup-7.0.0.exe`** installiert beide Programme. Beende vor einem Update auch eine separat laufende Saison-Welt.
+- **`DesktopCat-Cat+Seasons-7.0.0.exe`** enthält Haustiere, Geschichte und Saison-Welt. Du kannst zwischen *Katze + Welt*, *Nur Saison-Welt* und *Nur Katze* wechseln.
+- **`DesktopCat-SeasonsOnly-7.0.0.exe`** zeigt die Saison-Welt ohne Haustier.
 
 ## Highlights
 
-- **Pure Rust Native**: Kein Python, kein PyQt6 — eine einzige kompakte EXE, minimaler RAM-Verbrauch und 60-FPS-Layered-Windows.
+- **Kylies Welt** bietet 89 Szenen, 35 Rätsel, 17 Briefe und 20 Geheimnisse. Der Sandkasten hat eigene Tiere, Konten und Fortschritte.
 - **Saison-Welt (alle Jahreszeiten & Events)**:
   - **Winter**: Bokeh- & Kristall-Schneeflocken, Schneeablagerung auf echten Fenster-Oberkanten & Taskleiste (DWM-Verdeckungserkennung), leuchtende Lichterketten, gelber **Schneepflug** mit Sprühbogen und baubarer 3-Stufen-**Schneemann**.
   - **Frühling**: Kirschblüten, Blüten-Bonsai & Frühlingsbrise.
@@ -18,13 +21,12 @@ Dein kleines Desktop-Tamagotchi **Kylie** (+ 16 weitere Gefährten) für Windows
   - **Halloween**: Fledermäuse, lila Nebel, kleiner Besen-Geist & 3-stufiges Kürbis-Totem.
   - **Silvester**: Aufsteigende Feuerwerksraketen, Konfetti & klickbare Raketenkiste.
   - **Sternennacht**: Funkelnde Sterne, Sternschnuppen & Wunschglas.
-- **Lokales Qwen 3.5 4B KI-Gehirn**:
-  - 1-Klick-Installer in *Einstellungen → KI-Gehirn* lädt `llama-server` (Vulkan GPU + automatischem CPU-Fallback) und **Qwen 3.5 4B Q4_K_M** lokal herunter — 100 % offline, ohne API-Key und unbegrenzt!
-  - Alternativ werden **Ollama** (`qwen3.5:4b`) und die **Google Gemini API** unterstützt.
+- **Lokale KI** ist optional. Unter *Einstellungen → KI-Gehirn* kannst du Qwen oder Gemma auswählen. Der Leistungstest kann mehrere Gigabyte herunterladen und startet bei der Ersteinrichtung nur mit deiner Zustimmung.
+- **Python-Helfer im Chat (Vorschau)** erstellt mit einem lokalen KI-Modell kleine Skripte, auf Wunsch mit einer React-Oberfläche. Prüfe den Code vor jeder Freigabe. Die Skripte laufen mit deinen Windows-Benutzerrechten.
 
 ## Selbst bauen (Lokal, Windows)
 
-Voraussetzungen: Rust (`rustup`, MSVC `x86_64-pc-windows-msvc`), optional Inno Setup 6 für den Installer.
+Für die Windows-Programme brauchst du Rust (`rustup`, MSVC `x86_64-pc-windows-msvc`) und für den Installer zusätzlich Inno Setup 6. Python und Node.js sind nur für den optionalen Helfer relevant.
 
 ```powershell
 # Unit-Tests + beide Release-EXEs (+ Setup-Installer, falls Inno Setup installiert ist)

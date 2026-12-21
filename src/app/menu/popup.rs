@@ -83,7 +83,9 @@ impl Popup {
         };
         menu.present();
         menu.win.show();
-        menu.win.force_foreground();
+        if !cfg!(test) {
+            menu.win.force_foreground();
+        }
         menu
     }
 
@@ -174,4 +176,62 @@ impl Popup {
         self.present();
         None
     }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[test]
+#[ignore = "opens native windows briefly, run on the Windows desktop with --ignored"]
+fn native_pet_menu_keeps_simulation_running() {
+    use crate::{game, sprites::SpriteLibrary, windows::WindowAction};
+    use crate::season_world::{snow::SnowProfile, SeasonWorldEngine};
+    use crate::windows::house;
+
+    let store = game::test_store("native_menu");
+    let cfg = Config::load(store.path.with_file_name("config.json"));
+    cfg.set_bool("ai.enabled", false);
+    cfg.set_bool("season_world.desktop_wallpaper", false);
+    cfg.set_bool("season_world.windows_colors", false);
+    cfg.set_str("season_world.theme", "winter");
+    game::ensure_kylie(&cfg, &store);
+    let sprites = SpriteLibrary::load(store.path.parent().unwrap(), None);
+    let mut pet = PetWindow::new("cat_mochi", 1.0, 1.0, false, false, false, Some((60, 80)), sprites);
+    let mut actions = Vec::new();
+    pet.handle_event(&WinEvent {
+        hwnd: pet.win.id(),
+        kind: WinEventKind::RightUp { x: 10, y: 10, gx: 70, gy: 90 },
+    }, &mut actions);
+    let [WindowAction::OpenContextMenu { screen_x, screen_y }] = actions.as_slice() else { panic!("right click") };
+    let mut menu = Popup::open((*screen_x, *screen_y), false, &pet, &cfg, true);
+    let hwnd = menu.win.id();
+    let press = |vk| WinEvent { hwnd, kind: WinEventKind::KeyDown { vk, shift: false, ctrl: false } };
+    assert!(menu.tick(&[press(VK_DOWN.0)]).is_none());
+    let start = game::pet(&store, 1).unwrap().care_ts;
+    for frame in 1..=3 {
+        pet.tick(false, &mut actions);
+        game::sim::tick(&store, &cfg, start + frame as f64 * 60.0);
+        assert!(menu.tick(&[]).is_none());
+        assert!(menu.win.is_visible());
+    }
+    assert_eq!(game::pet(&store, 1).unwrap().care_ts, start + 180.0);
+    assert!(matches!(menu.tick(&[press(VK_DOWN.0), press(VK_RETURN.0)]), Some(Selection::Run(MenuCmd::OpenPost))));
+    drop(menu);
+
+    let gentle = SnowProfile::preset("gentle").unwrap();
+    let storm = SnowProfile::preset("blizzard").unwrap();
+    gentle.store(&cfg);
+    let mut world = SeasonWorldEngine::new(&SeasonWorldConfig::from_config_value(&cfg.snapshot()), false);
+    house::go(&cfg, house::parse_chat_intent("Lass nach Hause gehen").unwrap());
+    world.set_indoors(house::indoors(&cfg));
+    let props = world.props.hwnds().len();
+    world.spawn_prop();
+    assert_eq!(world.props.hwnds().len(), props);
+    assert!(!world.collectible_visible());
+    storm.store(&cfg);
+    world.set_snow(storm);
+    house::go(&cfg, house::parse_chat_intent("Lass nach draußen gehen").unwrap());
+    world.set_indoors(house::indoors(&cfg));
+    world.spawn_prop();
+    assert_eq!(world.props.hwnds().len(), props + 1);
+    let active = SnowProfile::from_cfg(&cfg);
+    assert!(active.speed > gentle.speed && active.density > gentle.density && active.growth > gentle.growth);
 }

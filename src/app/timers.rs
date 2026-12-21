@@ -1,5 +1,65 @@
 use super::*;
 
+/// One settlement and a single, profile-local report, including completed trips.
+pub(super) fn game_update(store: &MemoryStore, cfg: &Config, now: f64, startup: bool) -> Option<String> {
+    let mut lines = crate::game::sim::tick(store, cfg, now).lines;
+    let returned = store.get_stat("absence_return").as_deref() == Some("1");
+    if returned || !startup {
+        lines.extend(crate::game::goals::tick(store, cfg, now));
+    }
+    let bi = crate::dialogs::bi;
+    if returned && lines.is_empty() {
+        lines.push(bi("Hier war alles ruhig. Schön, dass du wieder da bist!", "All quiet here. Glad you're back!").to_string());
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    let heading = if returned || startup {
+        bi("🐾 Während du weg warst", "🐾 While you were away")
+    } else {
+        bi("🐾 Neues von deinen Tieren", "🐾 Pet news")
+    };
+    let full = format!("{heading}\n{}", lines.join("\n"));
+    if returned || startup || lines.len() > 2 || full.chars().count() > 200 {
+        crate::game::log_event(store, None, "recap", &full);
+    }
+    if lines.len() <= 2 && full.chars().count() <= 200 {
+        return Some(full);
+    }
+    use unicode_segmentation::UnicodeSegmentation;
+    let short = lines.iter().take(2).map(|line| {
+        if let Some((cut, _)) = line.grapheme_indices(true).nth(78) {
+            format!("{}…", line[..cut].trim_end())
+        } else {
+            line.clone()
+        }
+    }).collect::<Vec<_>>().join("\n");
+    let tail = bi("Alles nachlesen im Tagebuch", "Full report in the journal");
+    Some(format!("{heading}\n{short}\n📖 {tail}"))
+}
+
+#[cfg(test)]
+#[test]
+fn return_recap_is_short_and_preserves_every_pet_in_the_journal_once() {
+    use crate::game::{self, Speed, Stage};
+    let store = game::test_store("recap_restart");
+    let cfg = Config::load(store.path.with_file_name("config.json"));
+    game::ensure_kylie(&cfg, &store);
+    for name in ["Luna", "Pip", "Byte", "Kakao"] {
+        game::adopt(&store, name, "cat_luna", Stage::Kitten, Speed::Normal, serde_json::json!({})).unwrap();
+    }
+    let now = Local::now().timestamp() as f64 + 86400.0;
+    let notice = game_update(&store, &cfg, now, true).unwrap();
+    assert!(notice.lines().count() <= 4 && notice.contains("📖"));
+    let record = game::recent_events(&store, 1).pop().unwrap().1;
+    for name in ["Luna", "Pip", "Byte", "Kakao"] {
+        assert!(record.contains(name), "{name} missing from {record}");
+    }
+    let reopened = MemoryStore::open(&store.path).unwrap();
+    assert!(game_update(&reopened, &cfg, now, true).is_none());
+    assert_eq!(game::recent_events(&reopened, 1).pop().unwrap().1, record);
+}
+
 impl App {
     /// Periodic jobs: care, friendship, chatter, weather, updates, context, reminders, idle unload.
     pub(super) fn tick_timers(&mut self) {
@@ -13,10 +73,8 @@ impl App {
             // Life sim: runs while the pet, snow and world are hidden too.
             if !seasons_only {
                 let now = chrono::Local::now().timestamp() as f64;
-                let mut lines = crate::game::sim::tick(&store, &cfg, now).lines;
-                lines.extend(crate::game::goals::tick(&store, &cfg, now));
-                if !lines.is_empty() {
-                    reminders.push((Instant::now(), lines.into_iter().take(4).collect::<Vec<_>>().join("\n")));
+                if let Some(text) = game_update(store, cfg, now, false) {
+                    self.game_notice = Some((Instant::now(), text));
                 }
             }
             let stats = get_care_stats(&cfg);
@@ -171,6 +229,15 @@ impl App {
             global_qwen_manager().check_idle_unload(&cfg);
         }
 
+        if !cat_fullscreen_hidden && !seasons_only && season_world.mode.shows_cat()
+            && pet.visible_enabled && !bubble.is_visible() && !self.streaming_reply
+            && self.game_notice.as_ref().is_some_and(|(due, _)| *due <= Instant::now())
+        {
+            if let Some((_, text)) = self.game_notice.take() {
+                let (x, y) = pet.physics.head_anchor();
+                bubble.show(&text, x, y, Some(12.0));
+            }
+        }
         *tick_count += 1;
         if smoke_test && *tick_count >= 5 {
             log_line("SMOKE_TEST_OK");

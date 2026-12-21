@@ -9,7 +9,8 @@ impl App {
         // Background task results (AI, Weather, Auto-updater)
         while let Ok(res) = bg_rx.try_recv() {
             match res {
-                BgResult::ChatPartial(text) => {
+                BgResult::ChatPartial(revision, text) => {
+                    if revision != store.mode_revision() { continue; }
                     let text = crate::context::extract_tools(&text).0;
                     dialogs.push_chat_partial(&text);
                     if !cat_fullscreen_hidden && !text.is_empty() {
@@ -22,12 +23,13 @@ impl App {
                         }
                     }
                 }
-                BgResult::Diary { epoch, key, text } => {
-                    if cfg.get_bool("learning.chat", false) && store.memory_epoch() == epoch {
+                BgResult::Diary { revision, epoch, key, text } => {
+                    if revision == store.mode_revision() && cfg.get_bool("learning.chat", false) && store.memory_epoch() == epoch {
                         store.set_stat(&key, &text);
                     }
                 }
-                BgResult::ChatReply { reply, save_epoch } => {
+                BgResult::ChatReply { revision, reply, save_epoch } => {
+                    if revision != store.mode_revision() { continue; }
                     let remember = cfg.get_bool("learning.chat", false) && save_epoch == Some(store.memory_epoch());
                     let (reply, tools) = crate::context::extract_tools(&reply);
                     if cfg.get_bool("voice.tts", true) {
@@ -67,7 +69,7 @@ impl App {
                                 log.join(" | ")
                             );
                             if let Ok(text) = crate::llm::ask_prompt(&cfg_bg, &prompt, 40.0, 140) {
-                                let _ = tx.send(BgResult::Diary { epoch, key: diary_key, text });
+                                let _ = tx.send(BgResult::Diary { revision, epoch, key: diary_key, text });
                             }
                         });
                     }

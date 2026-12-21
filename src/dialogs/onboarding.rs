@@ -18,6 +18,7 @@ pub struct OnboardingState {
     pub world_mode: String,
     pub season_theme: String,
     pub consent_local_memory: bool,
+    pub benchmark: bool,
     pub autostart: bool,
     pub game_mode: String,
 }
@@ -33,6 +34,7 @@ impl OnboardingState {
             world_mode: cfg.get_str("season_world.mode", "cat_and_world"),
             season_theme: cfg.get_str("season_world.theme", "auto"),
             consent_local_memory: cfg.get_bool("learning.chat", false),
+            benchmark: false,
             autostart: cfg.get_bool("autostart", true),
             game_mode: crate::game::goals::mode(cfg),
         }
@@ -56,52 +58,53 @@ pub fn ui(
     ui.heading(RichText::new(step_hdr).color(COL_ACCENT_TEXT()).size(19.0));
     ui.add_space(6.0);
 
-    ui.horizontal(|ui| {
-        preview.show(ui, ctx, &st.char_id, &[], 116.0);
-        ui.add_space(8.0);
-        ui.vertical(|ui| {
-            let titles: &[(&str, &str)] = &[
-                ("Hallo! Schön, dass du da bist 💖", "Hello! Lovely to meet you 💖"),
-                ("Wie sollen wir heißen?", "What should our names be?"),
-                ("Wähle deinen Start-Gefährten", "Choose your starter companion"),
-                ("KI-Gehirn & Lokales Gedächtnis 🧠🔒", "AI Brain & Local Memory 🧠🔒"),
-                ("Deine Saison-Welt ❄🌸☀🍂", "Your Season World ❄🌸☀🍂"),
-                ("Tipps & Steuerung ✨", "Tips & Controls ✨"),
-                ("Alles bereit!", "All set!"),
-            ];
-            let (de, en) = titles[st.step.min(6)];
-            ui.label(RichText::new(bi(de, en)).strong().size(16.0).color(COL_TEXT()));
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(bi(
-                    "Du kannst alles jederzeit im Einstellungs-Menü ändern.",
-                    "You can change everything anytime in Settings.",
-                ))
-                .color(COL_MUTED()),
-            );
-        });
-    });
-    ui.add_space(10.0);
+    egui::ScrollArea::both()
+        .id_salt(("onboarding_step_scroll", st.step))
+        .auto_shrink([false, false])
+        .min_scrolled_height(48.0)
+        .max_height((ui.available_height() - 55.0).max(48.0))
+        .show(ui, |ui| {
+            let portrait = if ui.available_width() < 450.0 { 72.0 } else { 116.0 };
+            ui.horizontal(|ui| {
+                preview.show(ui, ctx, &st.char_id, &[], portrait);
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    let titles: &[(&str, &str)] = &[
+                        ("Hallo! Schön, dass du da bist 💖", "Hello! Lovely to meet you 💖"),
+                        ("Wie sollen wir heißen?", "What should our names be?"),
+                        ("Wähle deinen Start-Gefährten", "Choose your starter companion"),
+                        ("KI-Gehirn & Lokales Gedächtnis 🧠🔒", "AI Brain & Local Memory 🧠🔒"),
+                        ("Deine Saison-Welt ❄🌸☀🍂", "Your Season World ❄🌸☀🍂"),
+                        ("Tipps & Steuerung ✨", "Tips & Controls ✨"),
+                        ("Alles bereit!", "All set!"),
+                    ];
+                    let (de, en) = titles[st.step.min(6)];
+                    ui.label(RichText::new(bi(de, en)).strong().size(16.0).color(COL_TEXT()));
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(bi(
+                            "Du kannst alles jederzeit im Einstellungs-Menü ändern.",
+                            "You can change everything anytime in Settings.",
+                        ))
+                        .color(COL_MUTED()),
+                    );
+                });
+            });
+            ui.add_space(10.0);
 
-    let card_h = (ui.available_height() - 56.0).max(200.0);
-    section_card(ui, |ui| {
-        ui.set_min_height(card_h - 32.0);
-        egui::ScrollArea::vertical()
-            .id_salt("onboarding_step_scroll")
-            .max_height((card_h - 32.0).max(170.0))
-            .show(ui, |ui| match st.step {
+            section_card(ui, |ui| match st.step {
                 0 => {
                     ui.label(RichText::new("Sprache / Language:").strong().color(COL_TEXT()));
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         if ui
-                            .selectable_value(&mut st.lang, "de".to_string(), "🇩🇪 Deutsch")
+                            .selectable_value(&mut st.lang, "de".to_string(), "Deutsch")
                             .clicked()
                         {
                             i18n::set_language("de");
                         }
                         if ui
-                            .selectable_value(&mut st.lang, "en".to_string(), "🇬🇧 English")
+                            .selectable_value(&mut st.lang, "en".to_string(), "English")
                             .clicked()
                         {
                             i18n::set_language("en");
@@ -109,8 +112,8 @@ pub fn ui(
                     });
                     ui.add_space(10.0);
                     ui.label(bi(
-                        "Ich bin dein kleiner Desktop-Begleiter in nativem Rust — extrem sparsam, blitzschnell und mit kompletter Saison-Welt inklusive Vollbild-Schutz!",
-                        "I'm your tiny desktop companion written in native Rust — super lightweight, fast, and complete with Season World & fullscreen protection!",
+                        "Öffne nach der Einrichtung „Kylies Welt → Post“. Dort wartet Kylies Ei auf dich. Hilf ihm beim Wackeln, um die Geschichte zu beginnen.",
+                        "After setup, open “Kylie’s world → Post”. Kylie’s egg is waiting there. Help it wobble to start the story.",
                     ));
                 }
                 1 => {
@@ -131,20 +134,32 @@ pub fn ui(
                             let _ = ui.selectable_value(
                                 &mut st.char_id,
                                 cid.to_string(),
-                                format!("{} {} — {}", ch.emoji, ch.name, ch.species()),
+                                format!("{} {} — {}", super::pet_icon(ch.emoji), ch.name, ch.species()),
                             );
                             ui.add_space(4.0);
                         }
                     }
                 }
                 3 => {
-                    let model = local_llm::selected_model(cfg);
-                    ui.label(RichText::new(bi("🧠 Das KI-Gehirn läuft komplett auf deinem PC", "🧠 The AI brain runs entirely on your PC")).strong().color(COL_TEXT()));
-                    ui.label(RichText::new(if is_en() {
-                        format!("No cloud, no account. For your PC we suggest {} – the performance test in Settings → AI Brain measures every model that fits and keeps the best.", model.label())
+                    ui.label(RichText::new(bi("🧠 Die ganze Geschichte ist ohne KI spielbar.", "🧠 You can play the entire story without AI.")).strong().color(COL_TEXT()));
+                    ui.label(bi(
+                        "Lokale KI für den Chat kannst du jederzeit unter Einstellungen → KI-Gehirn einrichten.",
+                        "You can set up local AI for chat anytime in Settings → AI Brain.",
+                    ));
+                    if local_llm::offer_first_benchmark(cfg) {
+                        let total: f32 = local_llm::Hardware::detect().candidates().iter().map(|m| m.download_gb()).sum();
+                        ui.label(RichText::new(if is_en() {
+                            format!("The test downloads several GB of models (about {total:.1} GB on this PC), measures their speed locally and keeps the best fit.")
+                        } else {
+                            format!("Der Test lädt mehrere GB an Modellen herunter (auf diesem PC etwa {total:.1} GB), misst ihr Tempo lokal und behält das passendste Modell.")
+                        }).color(COL_MUTED()).size(12.0));
+                        ui.checkbox(&mut st.benchmark, bi(
+                            "Nach der Einrichtung Modelle herunterladen und testen",
+                            "Download and test models after setup",
+                        ));
                     } else {
-                        format!("Keine Cloud, kein Konto. Für deinen PC empfehlen wir {} – der Leistungstest unter Einstellungen → KI-Gehirn misst jedes passende Modell und behält das beste.", model.label())
-                    }).color(COL_MUTED()).size(12.0));
+                        st.benchmark = false;
+                    }
                     ui.label(RichText::new(local_llm::Hardware::detect().summary()).color(COL_MUTED()).size(11.5));
                     ui.add_space(8.0);
                     ui.separator();
@@ -161,8 +176,8 @@ pub fn ui(
                     ui.add_space(2.0);
                     ui.label(
                         RichText::new(bi(
-                            "Alles wird 100 % lokal in einer SQLite-Datei auf deinem PC (%APPDATA%\\Mochi\\mochi.db) gespeichert – niemals in einer Cloud. Du kannst deine Einwilligung jederzeit unter Freundschaft oder Einstellungen ändern oder alles löschen.",
-                            "Everything is stored 100% locally in a SQLite database on your PC (%APPDATA%\\Mochi\\mochi.db) — never uploaded to any cloud. You can change your consent or wipe all data anytime in Friendship or Settings.",
+                            "Deine Daten bleiben lokal unter %APPDATA%\\Mochi. Chat und Erinnerungen sind in mochi.db für beide Spielmodi verfügbar. Der Sandkasten nutzt zusätzlich mochi.sandbox.db für seinen Spielstand. Freigaben kannst du jederzeit in den Einstellungen ändern.",
+                            "Your data stays on this PC in %APPDATA%\\Mochi. Chat and memories in mochi.db are shared across modes. Sandbox also uses mochi.sandbox.db for its game save. You can change permissions in Settings at any time.",
                         ))
                         .color(COL_MUTED())
                         .size(11.5),
@@ -286,7 +301,7 @@ pub fn ui(
                     );
                 }
             });
-    });
+        });
 
     ui.add_space(6.0);
     ui.horizontal(|ui| {
@@ -312,10 +327,10 @@ pub fn ui(
                     cfg.set_bool("learning.play", st.consent_local_memory);
                     cfg.set_bool("first_run_done", true);
                     cfg.set_bool("autostart", st.autostart);
-                    crate::game::goals::set_mode(cfg, &st.game_mode);
+                    actions.push(DialogAction::SwitchMode(st.game_mode.clone()));
                     crate::dialogs::settings::set_windows_autostart(st.autostart);
                     cfg.save();
-                    actions.push(DialogAction::OnboardingFinished);
+                    actions.push(DialogAction::OnboardingFinished { benchmark: std::mem::take(&mut st.benchmark) });
                     actions.push(DialogAction::ConfigChanged);
                     actions.push(DialogAction::SeasonChanged);
                     *close_now = true;

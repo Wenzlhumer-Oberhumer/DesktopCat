@@ -1,0 +1,226 @@
+//! Dialog sizing, clipping and reachability in the real egui panels.
+use super::*;
+use crate::story::{book, Story};
+use egui::{pos2, vec2, Event, Pos2, Rect};
+
+struct Dialog {
+    ctx: egui::Context,
+    app: DialogHostApp,
+    actions: Receiver<DialogAction>,
+    size: Vec2,
+    dpi: f32,
+    texts: Vec<(String, Rect, Rect)>,
+}
+
+impl Dialog {
+    fn new() -> Self {
+        let ctx = egui::Context::default();
+        install_base_style(&ctx);
+        apply_cozy_theme(&ctx);
+        ctx.style_mut(|s| s.animation_time = 0.0);
+        let store = Arc::new(crate::game::test_store("screen_matrix"));
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        cfg.set_bool("ai.enabled", false);
+        cfg.set_bool("ui.reduced_motion", true);
+        cfg.set_bool("game.start_as_egg", false);
+        crate::game::ensure_kylie(&cfg, &store);
+        let st = Story::new(&store, "main");
+        assert!(st.skip_intro());
+        st.set("scene:H12", "done");
+        let (tx, actions) = mpsc::channel();
+        let app = DialogHostApp::new(cfg, store, false, DialogPage::Life, mpsc::channel().1, tx);
+        Self { ctx, app, actions, size: Vec2::ZERO, dpi: 1.0, texts: Vec::new() }
+    }
+
+    fn show(&mut self, page: DialogPage, size: Vec2, dpi: f32) {
+        self.size = size;
+        self.dpi = dpi;
+        self.app.page = page;
+        for _ in 0..3 {
+            self.frame(vec![]);
+        }
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        let mut input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+            events, predicted_dt: 0.10, ..Default::default()
+        };
+        input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point = Some(self.dpi);
+        let output = self.ctx.run(input, |ctx| self.app.draw(ctx));
+        assert_eq!(output.pixels_per_point, self.dpi);
+        let view = Rect::from_min_size(Pos2::ZERO, self.size);
+        self.texts = output.shapes.iter().filter_map(|s| {
+            let egui::Shape::Text(t) = &s.shape else { return None };
+            let rect = t.galley.rect.translate(t.pos.to_vec2());
+            let clip = s.clip_rect.intersect(view);
+            rect.intersects(clip).then(|| (t.galley.text().to_string(), rect, clip))
+        }).collect();
+        assert!(!self.ctx.tessellate(output.shapes, self.dpi).is_empty());
+    }
+
+    fn fits(&self, label: &str) -> Option<Pos2> {
+        self.texts.iter().find(|(t, r, clip)| t == label && clip.expand(1.0).contains_rect(*r)).map(|(_, r, _)| r.center())
+    }
+
+    fn wheel(&mut self, delta: f32) {
+        // Keep the mouse above the pinned message input and setup footer.
+        let p = pos2(self.size.x * 0.62, self.size.y * 0.57);
+        self.frame(vec![Event::PointerMoved(p), Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, delta), modifiers: Default::default(),
+        }]);
+        self.frame(vec![]);
+    }
+
+    fn reach(&mut self, label: &str, down: bool) -> Pos2 {
+        for _ in 0..85 {
+            if let Some(pos) = self.fits(label) { return pos; }
+            let step = (self.size.y * 0.27).min(210.0);
+            self.wheel(if down { -step } else { step });
+        }
+        panic!("unreachable {label} at {:?}, {}x: {:?}", self.size, self.dpi, self.texts);
+    }
+
+    fn click(&mut self, label: &str, down: bool) {
+        let pos = self.reach(label, down);
+        for pressed in [true, false] {
+            self.frame(vec![Event::PointerMoved(pos), Event::PointerButton {
+                pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+            }]);
+        }
+        self.frame(vec![]);
+    }
+}
+
+fn matrix(mut test: impl FnMut(&mut Dialog, Vec2, f32)) {
+    let _motion = crate::theme::force_reduced_motion();
+    for physical in [vec2(800.0, 600.0), vec2(1366.0, 768.0), vec2(1920.0, 1080.0)] {
+        for dpi in [1.0, 1.5, 2.0] {
+            // Secondary monitor to the left of the primary, 48 pt taskbar.
+            let work = Rect::from_min_size(pos2(-physical.x / dpi, 0.0), physical / dpi - vec2(0.0, 48.0));
+            let outer = Rect::from_min_size(work.max - vec2(84.0, 56.0), vec2(480.0, 640.0));
+            let frame = vec2(16.0, 40.0);
+            let (origin, size) = fit_window(work, outer, frame, HUB_SIZE.into());
+            assert!(work.expand(0.01).contains_rect(Rect::from_min_size(origin, size + frame)));
+            eprintln!("{physical:?} @ {dpi}x -> {size:?}");
+            test(&mut Dialog::new(), size, dpi);
+        }
+    }
+}
+
+#[test]
+fn station_and_album_reach_the_last_scene() {
+    matrix(|d, size, dpi| {
+        d.show(DialogPage::Life, size, dpi);
+        let post = d.texts.iter().find(|(t, _, _)| t.starts_with("✉ Post")).expect("Post tab").0.clone();
+        d.click(&post, true);
+        d.click(bi("🏤 Poststation", "🏤 Post station"), true);
+        let scene = |id| format!("▶ {}", book().scene(id).unwrap().title.get(is_en()));
+        let close = bi("✖ Schließen", "✖ Close");
+        d.click(&scene("T17.1"), true);
+        d.click(close, false);
+        d.click(bi("📒 Album", "📒 Album"), false);
+        d.click(&scene("SF18.0"), true);
+        d.click(close, false);
+    });
+}
+
+#[test]
+fn chat_diary_and_long_message() {
+    matrix(|d, size, dpi| {
+        d.app.cfg.set_str("pet.name", "Kylie mit besonders langem Namen");
+        d.show(DialogPage::Chat, size.min(vec2(480.0, 640.0)), dpi);
+        assert!(d.fits(bi("KI aus", "AI off")).is_some());
+        assert!(d.texts.iter().all(|(t, _, _)| !t.contains("Gemma")));
+        let text = "Schneeflocken ❄️ und Pfoten 🐾. ".repeat(9);
+        d.frame(vec![Event::Text(text.clone())]);
+        d.click(bi("Senden", "Send"), true);
+        assert!(matches!(d.actions.try_recv(), Ok(DialogAction::SendChat(t)) if t == text.trim()));
+        d.app.chat_state.push_reply("Freundschaftspost".repeat(12));
+        d.frame(vec![]);
+        d.frame(vec![]);
+        for (t, r, clip) in &d.texts {
+            assert!(r.left() >= clip.left() - 2.0 && r.right() <= clip.right() + 2.0, "{t} {r:?} clipped by {clip:?}, {size:?}");
+        }
+        d.click(bi("📔 Tagebuch", "📔 Diary"), false);
+        d.click("💬 Chat", false);
+    });
+}
+
+#[test]
+fn offline_suggestion_needs_a_send_click() {
+    let _motion = crate::theme::force_reduced_motion();
+    let mut d = Dialog::new();
+    d.show(DialogPage::Chat, vec2(340.0, 200.0), 2.0);
+    let command = bi("Geh rein", "Go inside");
+    d.click(command, true);
+    assert!(d.actions.try_recv().is_err());
+    d.click(bi("Senden", "Send"), false);
+    assert!(matches!(d.actions.try_recv(), Ok(DialogAction::SendChat(t)) if t == command));
+    assert_eq!(crate::windows::house::parse_chat_intent(command), Some(true));
+}
+
+#[test]
+fn compact_hub_switch_and_settings_footer() {
+    let _motion = crate::theme::force_reduced_motion();
+    let mut d = Dialog::new();
+    d.show(DialogPage::Life, vec2(340.0, 200.0), 2.0);
+    d.click(bi("★ Kylies Welt", "★ Kylie’s world"), true);
+    d.click(bi("⚙ Einstellungen", "⚙ Settings"), true);
+    assert_eq!(d.app.page, DialogPage::Settings);
+    d.frame(vec![]);
+    assert!(d.fits(bi("💾 Speichern", "💾 Save")).is_some(), "{:?}", d.texts);
+    assert!(d.fits(bi("Schließen", "Close")).is_some(), "{:?}", d.texts);
+    d.show(DialogPage::Onboarding, vec2(340.0, 200.0), 2.0);
+    d.reach("English", true);
+    assert!(d.fits("Deutsch").is_some());
+    for step in 1..=6 {
+        d.click(bi("Weiter →", "Next →"), true);
+        assert_eq!(d.app.onboarding_state.step, step);
+    }
+    // Never submit the last step. That would touch actual Windows startup settings.
+    assert!(d.fits(bi("🚀 Los geht's!", "🚀 Let's go!")).is_some(), "{:?}", d.texts);
+}
+
+#[test]
+fn character_columns_and_selection_contrast() {
+    let _motion = crate::theme::force_reduced_motion();
+    let mut d = Dialog::new();
+    d.show(DialogPage::CharacterTree, vec2(720.0, 510.0), 1.5);
+    let visuals = d.ctx.style().visuals.selection;
+    let rgb = |c: Color32| (c.r(), c.g(), c.b());
+    assert!(crate::theme::contrast(rgb(visuals.stroke.color), rgb(visuals.bg_fill)) >= 4.5);
+    let luna = d.texts.iter().find(|(t, _, _)| t.contains("Luna")).unwrap();
+    assert!(luna.0.contains("🐈 Luna") && luna.1.left() > 360.0);
+    let editor = d.texts.iter().find(|(t, _, _)| t.contains(bi("Eigener Charakter", "Custom character"))).unwrap();
+    assert!(editor.2.right() < luna.2.left() + 2.0, "{editor:?} / {luna:?}");
+    d.show(DialogPage::CharacterTree, vec2(340.0, 200.0), 2.0);
+    d.click(bi("Gefährten & Erfolge", "Pets & achievements"), true);
+    d.reach(bi("🐾 Alle 17 Gefährten (8 Level-Stufen)", "🐾 All 17 Companions (8 Levels)"), false);
+    d.click(bi("Garderobe", "Wardrobe"), false);
+    d.reach(bi("Importieren", "Import"), true);
+}
+
+#[test]
+fn season_grid_is_reachable_in_both_axes() {
+    let _motion = crate::theme::force_reduced_motion();
+    let mut d = Dialog::new();
+    d.show(DialogPage::SeasonHub, vec2(340.0, 200.0), 2.0);
+    let pos = d.reach(bi("🖼 Hintergrundbild", "🖼 Wallpaper"), true);
+    for _ in 0..5 {
+        d.frame(vec![Event::PointerMoved(pos), Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point, delta: vec2(-60.0, 0.0), modifiers: Default::default(),
+        }]);
+        d.frame(vec![]);
+    }
+    assert!(d.fits("Original").is_some(), "{:?}", d.texts);
+}
+
+#[test]
+fn small_timer_scrolls_to_last_action() {
+    let _motion = crate::theme::force_reduced_motion();
+    let mut d = Dialog::new();
+    d.show(DialogPage::Snooze, vec2(340.0, 200.0), 2.0);
+    d.click(bi("Wieder einblenden", "Show again"), true);
+    assert!(matches!(d.actions.try_recv(), Ok(DialogAction::HideFor(0))));
+}

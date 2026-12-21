@@ -425,7 +425,7 @@ impl SeasonWorldEngine {
     }
 
     pub fn spawn_prop(&mut self) {
-        if !self.effects_visible() || !self.props_enabled {
+        if self.paused() || !self.effects_visible() || !self.props_enabled {
             return;
         }
         let kind = self.active_theme.prop_kind();

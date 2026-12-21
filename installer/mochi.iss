@@ -1,22 +1,44 @@
 ; Inno Setup 6 Script fuer Desktop Cat (Pure Rust Edition)
 #ifndef AppVersion
-#define AppVersion "6.8.0"
+#define AppVersion "7.0.0"
+#endif
+#ifdef QaId
+  #define PetMutex "DesktopCatQaPet-" + QaId
+  #define SeasonsMutex "DesktopCatQaSeasons-" + QaId
+  #define QaDir "{%TEMP}\desktopcat-setup-qa-" + QaId + "\app"
+#else
+  #define PetMutex "MochiDesktopPetMutex"
+  #define SeasonsMutex "MochiSeasonsOnlyMutex"
 #endif
 
 [Setup]
+#ifdef QaId
+AppId=DesktopCatQa-{#QaId}
+AppName=Desktop Cat QA
+DefaultDirName={#QaDir}
+DisableDirPage=yes
+UsePreviousAppDir=no
+CreateUninstallRegKey=no
+OutputBaseFilename=DesktopCat-QA-{#QaId}-{#AppVersion}
+#else
 AppId={{B42E7A91-8D64-4CE2-A9F7-4DF869D62BC4}}
 AppName=Desktop Cat
-AppVersion={#AppVersion}
-AppPublisher=Nairolf
 DefaultDirName={localappdata}\Programs\Mochi
+OutputBaseFilename=DesktopCat-Setup-{#AppVersion}
+#endif
+AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
+AppPublisher=Nairolf
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 OutputDir=..\dist
-OutputBaseFilename=DesktopCat-Setup-{#AppVersion}
 SetupIconFile=..\assets\mochi.ico
 UninstallDisplayIcon={app}\DesktopCat.exe
-AppMutex=MochiDesktopPetMutex,MochiSeasonsOnlyMutex
-CloseApplications=yes
+AppMutex={#PetMutex},{#SeasonsMutex}
+CloseApplications=no
+; Earlier updaters explicitly pass /CLOSEAPPLICATIONS. Do not register any files.
+CloseApplicationsFilterExcludes=*
+RestartApplications=no
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -26,6 +48,7 @@ ShowLanguageDialog=no
 [Languages]
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 
+#ifndef QaId
 [Tasks]
 Name: "desktopicon"; Description: "Desktop-Verknüpfung erstellen"
 Name: "autostart";   Description: "Desktop Cat mit Windows starten"
@@ -36,12 +59,20 @@ Type: filesandordirs; Name: "{app}\_internal"
 Type: files; Name: "{app}\Mochi.exe"
 Type: files; Name: "{userprograms}\Mochi.lnk"
 Type: files; Name: "{userdesktop}\Mochi.lnk"
+#endif
 
 [Files]
+#ifdef ReleaseBinaries
+Source: "..\target\release\DesktopCat.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\DesktopCat-SeasonsOnly.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\assets\*"; DestDir: "{app}\assets"; Flags: recursesubdirs ignoreversion
+#else
 Source: "..\dist\DesktopCat\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+#endif
 Source: "..\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
+#ifndef QaId
 [Icons]
 Name: "{userprograms}\Desktop Cat"; Filename: "{app}\DesktopCat.exe"
 Name: "{userprograms}\Desktop Cat – Saison-Welt"; Filename: "{app}\DesktopCat-SeasonsOnly.exe"
@@ -56,34 +87,62 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{app}\DesktopCat.exe"; Description: "Desktop Cat jetzt starten"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\DesktopCat.exe"; Flags: nowait; Check: WizardSilent
+#endif
 
 [UninstallRun]
-Filename: "taskkill"; Parameters: "/IM DesktopCat.exe /F"; Flags: runhidden; RunOnceId: "KillDesktopCat"
-Filename: "taskkill"; Parameters: "/IM DesktopCat-SeasonsOnly.exe /F"; Flags: runhidden; RunOnceId: "KillDesktopCatSeasons"
-Filename: "taskkill"; Parameters: "/IM Mochi.exe /F"; Flags: runhidden; RunOnceId: "KillMochi"
+; Inno appends to existing uninstall logs. Retire the three old commands by
+; reusing their RunOnceIds with a directory, which can never be an executable file.
+Filename: "{app}\"; Flags: skipifdoesntexist; RunOnceId: "KillDesktopCat"
+Filename: "{app}\"; Flags: skipifdoesntexist; RunOnceId: "KillDesktopCatSeasons"
+Filename: "{app}\"; Flags: skipifdoesntexist; RunOnceId: "KillMochi"
+#ifndef QaId
 Filename: "{app}\DesktopCat.exe"; Parameters: "--restore-theme"; Flags: runhidden waituntilterminated; RunOnceId: "RestoreTheme"
+#endif
 
 [Code]
-function InitializeSetup(): Boolean;
+function WaitForDesktopCat(): Boolean;
 var
-  I, ResultCode: Integer;
+  I: Integer;
 begin
   I := 0;
-  while (CheckForMutexes('MochiDesktopPetMutex') or CheckForMutexes('MochiSeasonsOnlyMutex')) and (I < 20) do
+  while CheckForMutexes('{#PetMutex},{#SeasonsMutex}') and (I < 20) do
   begin
     Sleep(500);
     I := I + 1;
   end;
-  if (CheckForMutexes('MochiDesktopPetMutex') or CheckForMutexes('MochiSeasonsOnlyMutex')) and WizardSilent then
+  Result := not CheckForMutexes('{#PetMutex},{#SeasonsMutex}');
+  if not Result then
   begin
-    Exec('taskkill.exe', '/IM DesktopCat.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Exec('taskkill.exe', '/IM DesktopCat-SeasonsOnly.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Exec('taskkill.exe', '/IM Mochi.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Sleep(1000);
+    Log('Desktop Cat mutex still held after 10 seconds. Aborting.');
+    SuppressibleMsgBox('Bitte Desktop Cat und die Saison-Welt beenden und erneut versuchen.', mbError, MB_OK, IDOK);
   end;
-  Result := True;
 end;
 
+function InitializeSetup(): Boolean;
+begin
+  Result := WaitForDesktopCat();
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+#ifdef QaId
+  if CompareText(ExpandConstant('{app}'), ExpandConstant('{#QaDir}')) <> 0 then
+  begin
+    Result := False;
+    Exit;
+  end;
+#endif
+  Result := WaitForDesktopCat();
+end;
+
+#ifdef QaId
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if CompareText(ExpandConstant('{app}'), ExpandConstant('{#QaDir}')) <> 0 then
+    Result := 'QA installation requires its dedicated temporary directory.';
+end;
+#else
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   AppDataDir: String;
@@ -102,3 +161,4 @@ begin
     end;
   end;
 end;
+#endif

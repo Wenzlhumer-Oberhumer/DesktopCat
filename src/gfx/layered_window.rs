@@ -51,6 +51,23 @@ thread_local! {
     static EVENT_QUEUE: RefCell<VecDeque<WinEvent>> = RefCell::new(VecDeque::new());
     static CURSOR_MAP: RefCell<HashMap<isize, CursorShape>> = RefCell::new(HashMap::new());
     static TRACKED_HWNDS: RefCell<HashMap<isize, bool>> = RefCell::new(HashMap::new());
+    static HIGH_SURROGATES: RefCell<HashMap<isize, u16>> = RefCell::new(HashMap::new());
+}
+
+// A Unicode window receives one UTF-16 code unit per WM_CHAR.
+fn decode_wm_char(hwnd: isize, unit: u16) -> Option<char> {
+    HIGH_SURROGATES.with(|pending| {
+        let mut pending = pending.borrow_mut();
+        let high = pending.remove(&hwnd);
+        match unit {
+            0xd800..=0xdbff => {
+                pending.insert(hwnd, unit);
+                None
+            }
+            0xdc00..=0xdfff => char::decode_utf16([high?, unit]).next()?.ok(),
+            _ => char::from_u32(unit as u32),
+        }
+    })
 }
 
 pub fn push_event(hwnd: isize, kind: WinEventKind) {
@@ -325,12 +342,13 @@ mod imp {
                 LRESULT(0)
             }
             WM_CHAR => {
-                if let Some(ch) = char::from_u32(wparam.0 as u32) {
+                if let Some(ch) = decode_wm_char(id, wparam.0 as u16) {
                     push_event(id, WinEventKind::Char { ch });
                 }
                 LRESULT(0)
             }
             WM_KILLFOCUS => {
+                HIGH_SURROGATES.with(|m| m.borrow_mut().remove(&id));
                 push_event(id, WinEventKind::KillFocus);
                 LRESULT(0)
             }
@@ -339,6 +357,7 @@ mod imp {
                 LRESULT(0)
             }
             WM_DESTROY => {
+                HIGH_SURROGATES.with(|m| m.borrow_mut().remove(&id));
                 CURSOR_MAP.with(|m| m.borrow_mut().remove(&id));
                 TRACKED_HWNDS.with(|m| m.borrow_mut().remove(&id));
                 LRESULT(0)
@@ -1196,6 +1215,16 @@ pub fn enable_dpi_awareness() {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wm_char_pairs_surrogates_only_within_one_window() {
+        assert_eq!(decode_wm_char(1, 0xd83d), None);
+        assert_eq!(decode_wm_char(2, 0xdc31), None);
+        assert_eq!(decode_wm_char(1, 0xdc31), Some('🐱'));
+        assert_eq!(decode_wm_char(1, 0xd83d), None);
+        assert_eq!(decode_wm_char(1, 0x2744), Some('❄'));
+        assert_eq!(decode_wm_char(1, 0xdc31), None);
+    }
 
     #[test]
     fn monitor_dpi_scale_matches_1080p_1440p_and_4k() {

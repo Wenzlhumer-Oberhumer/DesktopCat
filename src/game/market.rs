@@ -45,12 +45,12 @@ fn open(store: &MemoryStore) -> usize {
     (5 + active_days(store) / 5 + super::discoveries(store)).min(TICKERS.len())
 }
 
-/// Listed tickers. Sandbox mode lists all of them (mirrored by goals::tick).
+/// Listed tickers. The sandbox opens everything immediately.
 pub fn unlocked(store: &MemoryStore) -> &'static [Ticker] {
-    if store.get_stat("game_sandbox").as_deref() == Some("1") {
+    if store.game_profile() == "sandbox" {
         return TICKERS;
     }
-    // Anything still held (e.g. bought in sandbox) stays listed so it can be sold.
+    // Keep holdings from older shared saves listed so they can be sold.
     let held: Vec<String> = store
         .with_db(|db| {
             let mut st = db.prepare("SELECT symbol FROM holdings WHERE qty > 0")?;
@@ -135,7 +135,7 @@ fn check(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, consent: Cons
     if !consent.by_player() {
         return Err(MoneyError::NoConsent);
     }
-    if !super::enabled(cfg, "market") || !p.stage(Speed::from_cfg(cfg)).0.is_adult() {
+    if !p.current(store) || !super::enabled(cfg, "market") || !p.stage(Speed::from_cfg(cfg)).0.is_adult() {
         return Err(MoneyError::Invalid);
     }
     unlocked(store).iter().find(|t| t.symbol == symbol).ok_or(MoneyError::Invalid)
@@ -148,7 +148,7 @@ pub const ACCOUNT: &str = "bank";
 pub fn buy(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, spend: i64, consent: Consent) -> Result<f64, MoneyError> {
     let t = check(cfg, store, p, symbol, consent)?;
     // Held-but-locked tickers (left over from sandbox) are listed for selling only.
-    let sandbox = store.get_stat("game_sandbox").as_deref() == Some("1");
+    let sandbox = store.game_profile() == "sandbox";
     if !sandbox && !TICKERS[..open(store)].iter().any(|x| x.symbol == symbol) {
         return Err(MoneyError::Invalid);
     }
@@ -158,6 +158,9 @@ pub fn buy(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, spend: i64,
     let q = spend as f64 / price(t);
     store
         .with_db(|db| {
+            if !p.current(store) {
+                return Ok(Err(MoneyError::Invalid));
+            }
             let tx = db.transaction()?;
             if let Err(e) = money::book(&tx, ACCOUNT, -spend, &format!("Kauf {} ({})", t.name, p.name), Some(t.symbol)) {
                 return Ok(Err(e));
@@ -180,6 +183,9 @@ pub fn sell_all(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, consen
     let px = price(t);
     store
         .with_db(|db| {
+            if !p.current(store) {
+                return Ok(Err(MoneyError::Invalid));
+            }
             let tx = db.transaction()?;
             let q: f64 = tx
                 .query_row("SELECT qty FROM holdings WHERE pet_id=?1 AND symbol=?2", params![p.id, t.symbol], |r| r.get(0))
@@ -202,7 +208,7 @@ pub fn sell_all(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, consen
 
 /// Daily dividends on held stocks.
 pub fn new_day(store: &MemoryStore, cfg: &Config, p: &Pet) -> Vec<String> {
-    if !super::enabled(cfg, "market") {
+    if !p.current(store) || !super::enabled(cfg, "market") {
         return Vec::new();
     }
     let mut total = 0.0;
@@ -269,6 +275,76 @@ mod tests {
     }
 
     #[test]
+    fn sandbox_trades_survive_restart_without_changing_main() {
+        use crate::game::{career, discoveries, goals::set_mode, save_pet, shop};
+        let store = crate::game::test_store("separate_trades");
+        let path = store.path.clone();
+        let cfg = Config::load(path.with_file_name("config.json"));
+        ensure_kylie(&cfg, &store);
+        let mut main = pet(&store, 1).unwrap();
+        buy(&cfg, &store, &main, "MIAU", 8, Consent::confirmed()).unwrap();
+        let main_ledger = money::ledger(&store, None, 100);
+        let main_holding = holding(&store, 1, "MIAU");
+        store.set_friendship_points(17);
+        store.set_stat("diary:today", "hello");
+        assert!(set_mode(&cfg, &store, "sandbox"));
+        let mut sand = pet(&store, 1).unwrap();
+        assert_eq!(store.get_friendship_points(), 0);
+        assert_eq!(store.get_stat("diary:today").as_deref(), Some("hello"));
+        assert_eq!(holding(&store, 1, "MIAU"), (0.0, 0));
+        assert_eq!(buy(&cfg, &store, &main, "KUSH", 7, Consent::confirmed()), Err(MoneyError::Invalid));
+        main.name = "stale".into();
+        save_pet(&store, &main);
+        assert_eq!(pet(&store, 1).unwrap().name, sand.name);
+        assert_eq!(unlocked(&store).len(), TICKERS.len());
+        buy(&cfg, &store, &sand, "KUSH", 11, Consent::confirmed()).unwrap();
+        let sand_holding = holding(&store, 1, "KUSH");
+        assert_eq!(sand_holding.1, 11);
+        assert_eq!(money::balance(&store, "bank"), 39);
+        career::take_loan(&store, &sand, 10, Consent::confirmed()).unwrap();
+        money::transfer(&store, Some("cash:1"), Some("bank"), 2, "transfer", Consent::confirmed()).unwrap();
+        assert!(shop::feed(&store, &mut sand, "food:kibble").is_some());
+        crate::story::Story::new(&store, "sandbox").set("found:G01", "1");
+        store.set_stat("life_grew_up", "1");
+        assert_eq!(discoveries(&store), 1);
+        let sand_ledger = money::ledger(&store, None, 100);
+        assert!(set_mode(&cfg, &store, "story"));
+        assert_eq!(sell_all(&cfg, &store, &sand, "MIAU", Consent::confirmed()), Err(MoneyError::Invalid));
+        drop(store);
+
+        for mode in ["story", "sandbox", "desktop"] {
+            let cfg = Config::load(path.with_file_name("config.json"));
+            let store = MemoryStore::open(&path).unwrap();
+            store.select_game_profile(&cfg).unwrap();
+            assert_eq!(crate::game::goals::mode(&cfg), mode);
+            let accounts = ["bank", "cash:1"].map(|a| money::balance(&store, a));
+            if mode == "sandbox" {
+                assert_eq!(accounts, [51, 23]);
+                assert_eq!(holding(&store, 1, "KUSH"), sand_holding);
+                assert_eq!(career::debt(&store, 1), 10);
+                assert_eq!(money::ledger(&store, None, 100), sand_ledger);
+                assert_eq!(money::qty(&store, "shared", "food:kibble"), 5);
+                assert_eq!(discoveries(&store), 1);
+                assert!(set_mode(&cfg, &store, "desktop"));
+            } else {
+                assert_eq!(accounts, [42, 25]);
+                assert_eq!(holding(&store, 1, "MIAU"), main_holding);
+                assert_eq!(holding(&store, 1, "KUSH"), (0.0, 0));
+                assert_eq!(career::debt(&store, 1), 0);
+                assert_eq!(money::ledger(&store, None, 100), main_ledger);
+                assert_eq!(money::qty(&store, "shared", "food:kibble"), 6);
+                assert_eq!(store.get_stat("life_grew_up"), None);
+                assert_eq!(store.get_friendship_points(), 17);
+                assert_eq!(discoveries(&store), 0);
+                assert_eq!(unlocked(&store).len(), 5);
+                if mode == "story" {
+                    assert!(set_mode(&cfg, &store, "sandbox"));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn adopted_adult_starts_small_discoveries_open_more_and_sandbox_keeps_holdings() {
         let store = crate::game::test_store("market_start");
         let cfg = Config::load(store.path.with_file_name("config.json"));
@@ -290,10 +366,10 @@ mod tests {
             (accts, holding(&store, id, "MEOW"))
         };
         let before = snap();
-        crate::game::goals::set_mode(&cfg, "sandbox");
+        assert!(crate::game::goals::set_mode(&cfg, &store, "sandbox"));
         crate::game::goals::tick(&store, &cfg, now + 60.0);
         assert_eq!(unlocked(&store).len(), TICKERS.len());
-        crate::game::goals::set_mode(&cfg, "story");
+        assert!(crate::game::goals::set_mode(&cfg, &store, "story"));
         crate::game::goals::tick(&store, &cfg, now + 120.0);
         assert_eq!(snap(), before);
         assert_eq!(unlocked(&store).len(), 6);

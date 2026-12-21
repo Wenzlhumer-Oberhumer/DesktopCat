@@ -5,7 +5,15 @@ static LANG: OnceLock<RwLock<String>> = OnceLock::new();
 static STRINGS: OnceLock<HashMap<&'static str, (&'static str, &'static str)>> = OnceLock::new();
 
 fn lang_lock() -> &'static RwLock<String> {
-    LANG.get_or_init(|| RwLock::new("de".to_string()))
+    LANG.get_or_init(|| {
+        // Run the same UI tests in a separate English process, without switching
+        // language underneath any parallel readers or touching player preferences.
+        #[cfg(test)]
+        if std::env::var("DESKTOPCAT_TEST_LANG").as_deref() == Ok("en") {
+            return RwLock::new("en".to_string());
+        }
+        RwLock::new("de".to_string())
+    })
 }
 
 pub fn set_language(language: &str) {

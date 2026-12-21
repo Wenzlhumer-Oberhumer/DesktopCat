@@ -8,6 +8,7 @@ use crate::season_world::{stories, ActiveTheme};
 
 #[derive(Default)]
 pub(super) struct GoalsUi {
+    pub(super) requested_mode: Option<String>,
     focus_pet: i64,
     pair: (i64, i64),
     visit_pet: i64,
@@ -85,6 +86,9 @@ impl GoalsUi {
             self.stats_at = Some(Instant::now());
         }
         self.modes(ui, cfg, store, &mut jump, pets);
+        if self.requested_mode.is_some() {
+            return None;
+        }
         section_card(ui, |ui| {
             title(ui, "🎯 Heute", "🎯 Today");
             quest_rows(ui, cfg, store, false);
@@ -115,10 +119,7 @@ impl GoalsUi {
             ui.horizontal_wrapped(|ui| {
                 for (id, de, en, _, _) in goals::MODES {
                     if tab_pill(ui, cur == id, bi(de, en)) && cur != id {
-                        goals::set_mode(cfg, id);
-                        // Apply the market unlock now instead of at the next 60 s tick.
-                        store.set_stat("game_sandbox", if id == "sandbox" { "1" } else { "0" });
-                        self.changed = true;
+                        self.requested_mode = Some(id.into());
                     }
                 }
             });
@@ -126,6 +127,9 @@ impl GoalsUi {
                 ui.label(RichText::new(bi(de, en)).color(COL_MUTED()).size(12.5));
             }
         });
+        if self.requested_mode.is_some() {
+            return;
+        }
         // The story itself starts in the post (H01, the egg); this card only points there, so
         // there is one beginning. The tips below are getting-started help, not a second story.
         let st = crate::story::Story::new(store, crate::story::profile(cfg));

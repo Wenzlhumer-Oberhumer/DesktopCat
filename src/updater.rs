@@ -422,7 +422,8 @@ pub fn launch_installer(setup_exe: &Path) -> std::io::Result<()> {
             "/SILENT",
             "/SUPPRESSMSGBOXES",
             "/NORESTART",
-            "/CLOSEAPPLICATIONS",
+            "/NOCLOSEAPPLICATIONS",
+            "/NORESTARTAPPLICATIONS",
         ])
         .spawn()?;
     Ok(())

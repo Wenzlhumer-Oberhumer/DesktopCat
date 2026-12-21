@@ -106,7 +106,7 @@ impl App {
             let want = if seasons_only || !season_world.mode.shows_cat() || bed_fullscreen_hidden {
                 String::from("-")
             } else {
-                format!("{}|{}", cfg.get_i64("game.house_rev", 0), cfg.get_str("room.items", ""))
+                format!("{}|{}|{}", crate::story::profile(&cfg), cfg.get_i64("game.house_rev", 0), cfg.get_str("room.items", ""))
             };
             if want != *room_raw {
                 *room_raw = want.clone();
@@ -115,8 +115,8 @@ impl App {
                     let top = cfg.get_bool("furniture.always_on_top", false);
                     for (i, p) in crate::windows::house::desktop_room(&cfg, &store).into_iter().enumerate() {
                         let (x, y) = p.pos.unwrap_or_else(|| crate::windows::furniture::Furniture::default_pos(i));
-                        let mut f = crate::windows::furniture::Furniture::new(&p.kind, x, y, top);
-                        f.on = p.kind == "porto" && crate::windows::house::porto_barks(&cfg, &store);
+                        let mut f = crate::windows::furniture::Furniture::new(&p.kind, x, y, top, crate::story::profile(&cfg));
+                        f.on = crate::windows::house::piece_on(&cfg, &store, &p.kind);
                         f.letter = p.kind == "porto" && crate::windows::house::porto_keeps_letter(&cfg, &store);
                         room.push(f);
                     }
@@ -129,7 +129,6 @@ impl App {
 
         // Indoors (WP7): cozy room backdrop; the season world's weather pauses while we're inside.
         let inside = !seasons_only && season_world.mode.shows_cat() && crate::windows::house::indoors(&cfg);
-        season_world.set_indoors(inside);
         let weather = current_weather.as_ref().map(|w| w.desc.as_str());
         crate::windows::house::tick_scene(&cfg, &store, inside && !bed_fullscreen_hidden, season_world.active_theme, weather);
 

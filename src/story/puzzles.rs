@@ -171,10 +171,14 @@ pub fn balance_heavy(story: &super::Story, id: &str, n: usize) -> usize {
     if let Some(v) = story.get(&key).and_then(|v| v.parse::<usize>().ok()) {
         return v.min(n.saturating_sub(1));
     }
-    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(7);
-    let h = heavy_from(seed, n);
+    let h = new_heavy(n);
     story.set(&key, &h.to_string());
     h
+}
+
+pub(crate) fn new_heavy(n: usize) -> usize {
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(7);
+    heavy_from(seed, n)
 }
 
 /// Windows clocks tick in 100 ns, so raw nanos mod 8 only ever gave 0 or 4: mix the bits first

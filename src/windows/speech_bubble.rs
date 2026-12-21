@@ -1,11 +1,12 @@
 use std::time::{Duration, Instant};
 
 use tiny_skia::{Color, Pixmap};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::gfx::layered_window::{
     monitor_for_point, CursorShape, LayeredWindow, WinEvent, WinEventKind,
 };
-use crate::gfx::text::{wrap_text, FontStyle};
+use crate::gfx::text::{wrap_ranges, FontStyle};
 use crate::gfx::{Brush, Canvas, Pen, RectF};
 use crate::windows::floating_card::{
     accent_pink, draw_card_chrome, draw_input_field, place_floating_card, text_white,
@@ -37,6 +38,10 @@ pub fn bubble_alpha_curve(elapsed_secs: f32, remaining_secs: f32) -> f32 {
 }
 
 const TYPE_CPS: f32 = 38.0;
+
+fn visible_end(text: &str, budget: usize) -> usize {
+    text.grapheme_indices(true).nth(budget).map_or(text.len(), |(i, _)| i)
+}
 
 pub struct SpeechBubble {
     pub win: LayeredWindow,
@@ -96,9 +101,9 @@ impl SpeechBubble {
             self.hide();
             return;
         }
-        let secs = duration_secs.unwrap_or_else(|| {
-            (5.5 + self.text.chars().count() as f32 * 0.055).clamp(6.0, 15.0)
-        }) + self.text.chars().count() as f32 / TYPE_CPS;
+        let count = self.text.graphemes(true).count() as f32;
+        let secs = duration_secs.unwrap_or_else(|| (5.5 + count * 0.055).clamp(6.0, 15.0))
+            + count / TYPE_CPS;
         let now = Instant::now();
         self.anchor = (anchor_x, anchor_y);
         self.shown_at = Some(now);
@@ -120,7 +125,7 @@ impl SpeechBubble {
 
     /// Keep the bubble until typing is done plus `read_secs`.
     pub fn finish_in_secs(&mut self, read_secs: f32) {
-        let left = self.text.chars().count().saturating_sub(self.revealed_chars()) as f32 / TYPE_CPS;
+        let left = self.text.graphemes(true).count().saturating_sub(self.revealed_chars()) as f32 / TYPE_CPS;
         self.visible_until = Some(Instant::now() + Duration::from_secs_f32(left + read_secs));
     }
 
@@ -133,14 +138,14 @@ impl SpeechBubble {
         }
     }
 
-    /// Typewriter reveal: chars shown so far (~38 chars/s).
+    /// Typewriter reveal in whole grapheme clusters, including joined emoji.
     fn revealed_chars(&self) -> usize {
         let t = self.shown_at.map(|s| s.elapsed().as_secs_f32()).unwrap_or(99.0);
         (t * TYPE_CPS) as usize
     }
 
     pub fn is_typing(&self) -> bool {
-        self.is_visible() && self.revealed_chars() < self.text.chars().count()
+        self.is_visible() && self.revealed_chars() < self.text.graphemes(true).count()
     }
 
     pub fn hide(&mut self) {
@@ -184,8 +189,10 @@ impl SpeechBubble {
 
         let inner_w = BUBBLE_W as f32 - CARD_M * 2.0 - 28.0;
         // Layout uses the full text so the bubble doesn't grow while typing.
-        let lines = wrap_text(FontStyle::Regular, 14.0, &self.text, inner_w);
-        let mut budget = self.revealed_chars();
+        let lines = wrap_ranges(FontStyle::Regular, 14.0, &self.text, inner_w);
+        let end = visible_end(&self.text, self.revealed_chars());
+        // Request one last frame when typing finishes, even at constant alpha.
+        self.dirty = end < self.text.len();
         let line_h = 20.0;
         let text_h = (lines.len().max(1) as f32 * line_h).max(24.0);
         self.win_w = BUBBLE_W;
@@ -220,16 +227,14 @@ impl SpeechBubble {
 
         let mut y = body.y + 26.0;
         for line in &lines {
-            if budget == 0 {
+            if line.start >= end {
                 break;
             }
-            let n = line.chars().count();
-            let shown: String = line.chars().take(budget).collect();
-            budget = budget.saturating_sub(n + 1);
+            let shown = self.text[line.start..line.end.min(end)].trim_end();
             c.draw_text_baseline(
                 FontStyle::Regular,
                 14.0,
-                &shown,
+                shown,
                 body.x + 20.0,
                 y,
                 text_white(),
@@ -406,5 +411,13 @@ mod tests {
         let mid_out = bubble_alpha_curve(4.0, 0.125);
         assert!(mid_out > 0.3 && mid_out < 0.7);
         assert!((bubble_alpha_curve(4.0, 0.0) - 0.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn typewriter_reveals_whole_emoji() {
+        let text = "❄️🐈‍⬛👍🏽!";
+        for (budget, expected) in ["", "❄️", "❄️🐈‍⬛", "❄️🐈‍⬛👍🏽", text].into_iter().enumerate() {
+            assert_eq!(&text[..visible_end(text, budget)], expected);
+        }
     }
 }

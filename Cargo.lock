@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "desktop_cat"
-version = "6.8.0"
+version = "7.0.0"
 dependencies = [
  "base64",
  "chrono",
@@ -509,6 +509,8 @@ dependencies = [
  "sha1",
  "sha2",
  "tiny-skia",
+ "ttf-parser",
+ "unicode-segmentation",
  "ureq",
  "windows",
  "winit",

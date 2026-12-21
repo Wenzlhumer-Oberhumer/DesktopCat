@@ -118,6 +118,9 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Report {
 /// traits, rename) or growth granted by `goals::grow` while this tick was running.
 fn save_sim(store: &MemoryStore, p: &Pet) {
     let _ = store.with_db(|db| {
+        if !p.current(store) {
+            return Ok(0);
+        }
         db.execute(
             "UPDATE pets SET hunger=?2, happiness=?3, energy=?4, care_ts=?5, last_active_day=?6 WHERE id=?1",
             params![p.id, p.hunger, p.happiness, p.energy, p.care_ts, p.last_active_day],

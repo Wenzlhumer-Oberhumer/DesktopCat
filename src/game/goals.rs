@@ -60,6 +60,7 @@ pub fn grow(store: &MemoryStore, cfg: &Config, pet_id: i64, day: NaiveDate) -> O
         })
         .unwrap_or(false);
     let p = pet(store, pet_id).filter(|_| granted)?;
+    cfg.set_i64("game.pet_rev", cfg.get_i64("game.pet_rev", 0) + 1);
     let after = p.stage(speed).0;
     if after == before {
         return None;
@@ -128,7 +129,7 @@ fn mix(a: u64, b: u64) -> u64 {
 
 pub const MODES: [(&str, &str, &str, &str, &str); 3] = [
     ("story", "📖 Geschichte", "📖 Story", "Eine sanfte Einführung in fünf kleinen Schritten.", "A gentle intro in five little steps."),
-    ("sandbox", "🧸 Sandkasten", "🧸 Sandbox", "Gemütlich: niemand wird unter 50 % hungrig, alle Börsenwerte offen.", "Cozy: nobody drops below 50 % fullness, every market ticker open."),
+    ("sandbox", "🧸 Sandkasten", "🧸 Sandbox", "Eigener Spielstand mit separaten Tieren und Konten. Alle Börsenwerte sind offen. Die Tiere bleiben mindestens halb satt.", "Separate pets, accounts and progress. All tickers are open and fullness stays at or above 50%."),
     ("desktop", "🖥 Desktop", "🖥 Desktop", "Nur das klassische Haustier – Arbeit und Börse werden ausgeblendet.", "Just the classic desktop pet – work and market are hidden."),
 ];
 
@@ -136,16 +137,33 @@ pub fn mode(cfg: &Config) -> String {
     cfg.get_str("game.mode", "story")
 }
 
-/// Stores the mode and the cfg flags it implies. Store-side effects follow in the next `tick`.
-pub fn set_mode(cfg: &Config, mode: &str) {
+/// Run on the main thread between simulation ticks. The Life dialog waits
+/// for the revision to change before using any new snapshot, even on failure.
+pub fn set_mode(cfg: &Config, store: &MemoryStore, mode: &str) -> bool {
+    let old = self::mode(cfg);
+    if !MODES.iter().any(|m| m.0 == mode) || store.select_sandbox(mode == "sandbox").is_err() {
+        store.finish_mode_switch();
+        return false;
+    }
     cfg.set_str("game.mode", mode);
+    if (old == "sandbox") != (mode == "sandbox") {
+        super::ensure_kylie(cfg, store);
+        if pet(store, 1).is_none() {
+            cfg.set_str("game.mode", &old);
+            let _ = store.select_sandbox(old == "sandbox");
+            store.finish_mode_switch();
+            return false;
+        }
+        super::sync_kylie(cfg, store);
+        cfg.set_i64("game.house_rev", cfg.get_i64("game.house_rev", 0) + 1);
+        cfg.set_i64("game.pet_rev", cfg.get_i64("game.pet_rev", 0) + 1);
+    }
     let desktop = mode == "desktop";
     cfg.set_bool("game.tab_work", !desktop);
     cfg.set_bool("game.tab_market", !desktop);
-    if mode == "sandbox" {
-        cfg.set_str("game.difficulty", "cozy");
-    }
     cfg.save();
+    store.finish_mode_switch();
+    true
 }
 
 /// Sandbox keeps everyone at least half full; used inside the sim's hourly loop.
@@ -430,8 +448,6 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
     let mut lines = Vec::new();
     update_streak(store, local_day(now));
     crate::season_world::stories::backfill(store, None);
-    // Mirrored for `market::unlocked`, which only sees the store.
-    set_if_changed(store, "game_sandbox", if mode(cfg) == "sandbox" { "1" } else { "0" });
     let all = pets(store);
     for p in &all {
         lines.extend(settle_expedition(store, cfg, p, now));
@@ -642,9 +658,9 @@ mod tests {
         let store = crate::game::test_store("modes");
         let cfg = Config::load(store.path.with_file_name("config.json"));
         assert_eq!(mode(&cfg), "story");
-        set_mode(&cfg, "desktop");
+        assert!(set_mode(&cfg, &store, "desktop"));
         assert!(!cfg.get_bool("game.tab_market", true) && !cfg.get_bool("game.tab_work", true));
-        set_mode(&cfg, "sandbox");
+        assert!(set_mode(&cfg, &store, "sandbox"));
         assert!(cfg.get_bool("game.tab_market", false));
         assert_eq!(cfg.get_str("game.difficulty", ""), "cozy");
         assert_eq!(hunger_floor(&cfg), 50.0);

@@ -32,6 +32,7 @@ pub struct CharacterTreeState {
     pub worn: Vec<String>,
     pub bed_visible: bool,
     pub wardrobe_tab: WardrobeTab,
+    show_companions: bool,
 }
 
 impl CharacterTreeState {
@@ -53,6 +54,7 @@ impl CharacterTreeState {
             worn,
             bed_visible,
             wardrobe_tab: WardrobeTab::All,
+            show_companions: false,
         }
     }
 }
@@ -109,12 +111,12 @@ fn accessory_label(acc: &str) -> String {
         _ => None,
     };
     if let Some(lbl) = localized {
-        return lbl.to_string();
+        return super::dialog_text(lbl);
     }
     let key = format!("acc.{acc}");
     let tr = i18n::tr(&key);
     if tr != key {
-        tr
+        super::dialog_text(&tr)
     } else {
         acc.replace('_', " ")
     }
@@ -181,22 +183,27 @@ pub fn ui(
     preview: &mut PreviewTexture,
     actions: &mut Vec<DialogAction>,
 ) {
-    ui.heading(
-        RichText::new(bi(
+    let compact = ui.available_width() < 660.0;
+    if compact {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut state.show_companions, false, bi("Garderobe", "Wardrobe"));
+            ui.selectable_value(&mut state.show_companions, true, bi("Gefährten & Erfolge", "Pets & achievements"));
+        });
+    } else {
+        ui.heading(RichText::new(bi(
             "🌳 Charakterbaum, Garderobe & Erfolge",
             "🌳 Character Tree, Wardrobe & Achievements",
-        ))
-        .color(COL_ACCENT())
-        .size(20.0),
-    );
-    ui.add_space(8.0);
+        )).color(COL_ACCENT()).size(20.0));
+        ui.add_space(8.0);
+    }
 
-    ui.columns(2, |cols| {
+    ui.columns(if compact { 1 } else { 2 }, |cols| {
         // Left: Live preview + toys + wardrobe
-        cols[0].vertical(|ui| {
-            egui::ScrollArea::vertical()
+        if !compact || !state.show_companions {
+            egui::ScrollArea::both()
                 .id_salt("char_tree_left")
-                .show(ui, |ui| {
+                .min_scrolled_height(40.0)
+                .show(&mut cols[0], |ui| {
                     section_card(ui, |ui| {
                         ui.vertical_centered(|ui| {
                             preview.show(ui, ctx, &state.selected_char, &state.worn, 136.0);
@@ -205,7 +212,7 @@ pub fn ui(
                                 .find(|c| c.id == state.selected_char)
                                 .unwrap_or(&CHARACTERS[0]);
                             ui.label(
-                                RichText::new(format!("{} {}", info.emoji, info.name))
+                                RichText::new(format!("{} {}", super::pet_icon(info.emoji), info.name))
                                     .strong()
                                     .size(16.0)
                                     .color(COL_TEXT()),
@@ -400,13 +407,14 @@ pub fn ui(
                         });
                     });
                 });
-        });
+        }
 
         // Right: All 17 characters + Achievements
-        cols[1].vertical(|ui| {
-            egui::ScrollArea::vertical()
+        if !compact || state.show_companions {
+            egui::ScrollArea::both()
                 .id_salt("char_tree_right")
-                .show(ui, |ui| {
+                .min_scrolled_height(40.0)
+                .show(&mut cols[usize::from(!compact)], |ui| {
                     section_card(ui, |ui| {
                         ui.label(
                             RichText::new(bi(
@@ -421,10 +429,11 @@ pub fn ui(
                             let (unlocked, _, _) = is_character_unlocked(ch.id, Some(store));
                             let (req_lvl, req_pts) = get_character_unlock_req(ch.id);
                             let is_cur = state.selected_char == ch.id;
+                            let icon = super::pet_icon(ch.emoji);
                             ui.horizontal_wrapped(|ui| {
                                 if unlocked {
                                     let label =
-                                        format!("{} {} — {}", ch.emoji, ch.name, ch.species());
+                                        format!("{icon} {} — {}", ch.name, ch.species());
                                     if ui.selectable_label(is_cur, label).clicked() {
                                         state.selected_char = ch.id.to_string();
                                         cfg.set_str("pet.character", ch.id);
@@ -437,12 +446,12 @@ pub fn ui(
                                     let locked_lbl = if is_en() {
                                         format!(
                                             "🔒 {} {} (Level {req_lvl} / {req_pts} FP)",
-                                            ch.emoji, ch.name
+                                            icon, ch.name
                                         )
                                     } else {
                                         format!(
                                             "🔒 {} {} (Ab Level {req_lvl} / {req_pts} FP)",
-                                            ch.emoji, ch.name
+                                            icon, ch.name
                                         )
                                     };
                                     ui.label(RichText::new(locked_lbl).color(COL_MUTED()));
@@ -480,7 +489,7 @@ pub fn ui(
                         }
                     });
                 });
-        });
+        }
     });
 }
 
@@ -530,10 +539,11 @@ fn editor_ui(ui: &mut egui::Ui, cfg: &Config, state: &mut CharacterTreeState, ac
                 ui.ctx().copy_text(cc.to_code());
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let id = egui::Id::new("custom_import");
             let mut code: String = ui.data_mut(|d| d.get_temp(id).unwrap_or_default());
-            ui.add(egui::TextEdit::singleline(&mut code).hint_text(bi("Code einfügen (DCAT1:…)", "Paste code (DCAT1:…)")).desired_width(260.0));
+            let width = (ui.available_width() - 136.0).clamp(112.0, 260.0);
+            ui.add(egui::TextEdit::singleline(&mut code).hint_text(bi("Code einfügen (DCAT1:…)", "Paste code (DCAT1:…)")).desired_width(width));
             if ui.button(bi("Importieren", "Import")).clicked() {
                 if let Some(c) = CustomChar::from_code(&code) {
                     custom::set_current(c.clone());

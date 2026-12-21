@@ -1,0 +1,103 @@
+//! Real eframe / OpenGL captures of the application's own framebuffer.
+//! Never read the rest of the desktop. Run this test in its own process.
+use super::*;
+use DialogPage::*;
+
+const CASES: &[(&str, DialogPage, [f32;2])] = &[
+    ("welcome", Onboarding, [560., 500.]),
+    ("home", Life, [940., 640.]),
+    ("post", Life, [720., 510.]),
+    ("compact", Life, [396., 254.]),
+    ("station", Life, [384., 440.]),
+    ("snooze", Snooze, [400., 330.]),
+    ("chat", Chat, [400., 460.]),
+    ("chat_long", Chat, [384., 300.]),
+    ("seasons", SeasonHub, [720., 510.]),
+    ("settings", Settings, [720., 510.]),
+    ("tree", CharacterTree, [720., 510.]),
+    ("friends", Friendship, [720., 510.]),
+];
+
+struct Capture {
+    host: DialogHostApp,
+    index: usize,
+    frames: u32,
+    started: Instant,
+    out: std::path::PathBuf,
+    count: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl eframe::App for Capture {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if self.index >= CASES.len() || self.started.elapsed() > Duration::from_secs(40) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        let (name,page,size) = CASES[self.index];
+        if self.frames == 0 {
+            self.host.switch_page(ctx,page);
+            self.host.fit_on_open = false;
+            if matches!(name, "post" | "compact") {
+                self.host.life.go_post();
+            }
+            if name == "station" {
+                assert!(crate::story::Story::new(&self.host.store, "main").skip_intro());
+                self.host.life.show_station_for_capture();
+            }
+            if name == "chat_long" {
+                self.host.chat_state.push_user("Kylie, wo ist die erste Post?".into());
+                self.host.chat_state.push_reply("🐾 Schau mal unter mein Kissen. Ich habe da etwas rascheln gehört. Vielleicht willst du die Ecke anheben? Ich halte so lange die andere fest. ❄️".into());
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.into()));
+        }
+        self.host.update(ctx, frame);
+        self.frames += 1;
+        if self.frames == 12 {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+        }
+        let captured = ctx.input(|i| i.events.iter().find_map(|e| match e {
+            egui::Event::Screenshot { image, .. } => Some(image.clone()),
+            _ => None,
+        }));
+        if let Some(img) = captured {
+            let [w,h] = img.size;
+            assert!(img.pixels.iter().any(|c| *c != img.pixels[0]), "blank {name}");
+            let pixels: Vec<u8> = img.pixels.iter().flat_map(|p| p.to_srgba_unmultiplied()).collect();
+            image::save_buffer(self.out.join(format!("{name}.png")), &pixels, w as _, h as _, image::ColorType::Rgba8).unwrap();
+            eprintln!("{name} {w}x{h} @ {:.2}",ctx.pixels_per_point());
+            self.count.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
+            self.index += 1;
+            self.frames = 0;
+        }
+        ctx.request_repaint();
+    }
+}
+
+#[test]
+#[ignore = "opens a native Windows dialog briefly and saves only its own frames"]
+fn windows_dialog_screens() {
+    use winit::platform::windows::EventLoopBuilderExtWindows;
+    let store = Arc::new(crate::game::test_store("qa_native_dialog"));
+    let cfg = Config::load(store.path.with_file_name("config.json"));
+    cfg.set_bool("ai.enabled",false);
+    cfg.set_bool("ui.reduced_motion",true);
+    cfg.set_bool("game.start_as_egg",true);
+    crate::game::ensure_kylie(&cfg,&store);
+    crate::theme::sync(&cfg);
+    let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/qa-native");
+    std::fs::create_dir_all(&out).unwrap();
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let written = count.clone();
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size(CASES[0].2).with_active(false).with_transparent(true),
+        event_loop_builder: Some(Box::new(|builder| { builder.with_any_thread(true); })),
+        ..Default::default()
+    };
+    eframe::run_native("DesktopCat QA",options,Box::new(move |cc| {
+        install_base_style(&cc.egui_ctx);
+        let mut host = DialogHostApp::new(cfg,store,false,Onboarding,mpsc::channel().1,mpsc::channel().0);
+        host.apply_theme(&cc.egui_ctx);
+        Ok(Box::new(Capture {host,index:0,frames:0,started:Instant::now(),out,count:written}))
+    })).unwrap();
+    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst),CASES.len());
+}

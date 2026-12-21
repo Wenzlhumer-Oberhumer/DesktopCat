@@ -6,6 +6,9 @@ use super::puzzles::{check, lights_state, Answer};
 use super::*;
 use serde_json::Value;
 
+#[path = "everyday_tests.rs"]
+mod everyday;
+
 const M00: &str = include_str!("../../docs/story-7.0.0/00-lesen.md");
 const M01: &str = include_str!("../../docs/story-7.0.0/01-hauptgeschichte.md");
 const M02: &str = include_str!("../../docs/story-7.0.0/02-fensterplatz.md");
@@ -487,6 +490,7 @@ fn play(st: &Story, id: &str, picks: &[(&str, &str)], stop_at: Option<&str>) -> 
             }
             StepKind::Puzzle { id } => assert!(st.mark_solved(id, "easy")),
             StepKind::Action { id, .. } if Some(id.as_str()) == stop_at => return false,
+            StepKind::Action { id, .. } if id == "h02_platz" => st.event("furniture_placed"),
             _ => {}
         }
         match st.confirm(s, i) {
@@ -572,6 +576,114 @@ fn fast_path_one_pet_no_ai_reaches_h13_and_locker_in_both_orders() {
         assert!(st.get("item:presse").is_some() && st.get("item:porto").is_some());
         assert!(!st.reward("presse", "furniture"), "no second press");
     }
+}
+
+#[test]
+fn f08_erasing_private_chat_preserves_both_endings_and_static_letters() {
+    use crate::game::{ensure_kylie, goals::set_mode};
+    let s = store("f08");
+    let cfg = Config::load(s.path.with_file_name("config.json"));
+    ensure_kylie(&cfg, &s);
+    cfg.set_bool("learning.chat", true);
+    for (mode, variant) in [("story", "A"), ("sandbox", "B")] {
+        assert!(set_mode(&cfg, &s, mode));
+        let st = Story::new(&s, profile(&cfg));
+        for i in 1..=12 {
+            assert!(play(&st, &format!("H{i:02}"), &[("h10_fest", variant)], None));
+        }
+        for scene in ["T06.1", "T06.2", "T06.3"] {
+            assert!(play(&st, scene, &[], None));
+        }
+        assert_eq!(st.open_post(), ["B06"]);
+        let synthetic = format!("Testgeheimnis {mode}");
+        s.add_message("user", &synthetic, "cat_mochi");
+        s.add_fact(&synthetic, None, "fact");
+        s.set_stat(&format!("diary:{mode}"), &synthetic);
+    }
+    let before = snapshot(&s);
+    assert_eq!(s.enabled_facts(&cfg).len(), 2);
+    assert_eq!(s.recent_message_log(10).len(), 2);
+    cfg.set_bool("learning.chat", false);
+    cfg.save();
+    assert!(s.enabled_facts(&cfg).is_empty());
+    s.erase_learning(Some("learning.chat")).unwrap();
+    let cfg = Config::load(s.path.with_file_name("config.json"));
+    let s = MemoryStore::open(&s.path).unwrap();
+    s.select_game_profile(&cfg).unwrap();
+    for mode in ["sandbox", "story"] {
+        assert!(set_mode(&cfg, &s, mode));
+        assert!(s.facts().is_empty() && s.recent_message_log(10).is_empty());
+        assert!(!s.all_stats().keys().any(|k| k.starts_with("diary:")));
+        assert!(!s.export_summary_json().contains("Testgeheimnis"));
+        let st = Story::new(&s, profile(&cfg));
+        assert!(st.done("H12") && st.done("T06.3") && st.has_stamp("T06"));
+        assert_eq!(st.get("letter:B06").as_deref(), Some("1"));
+        assert!(st.open_post().is_empty());
+        assert_eq!(snapshot(&s), before);
+    }
+}
+
+#[test]
+fn f09_week_away_preserves_sealed_letters_puzzle_and_invitation() {
+    use crate::game::{self, goals, money, sim, Speed, Stage};
+    let now = chrono::Local::now().timestamp() as f64;
+    let prepare = |tag: &str, days: f64| {
+        let s = store(tag);
+        let cfg = Config::load(s.path.with_file_name("config.json"));
+        game::ensure_kylie(&cfg, &s);
+        let luna = game::adopt(&s, "Luna", "cat_luna", Stage::Adult, Speed::Normal, serde_json::json!({})).unwrap();
+        s.with_db(|db| {
+            db.execute("UPDATE inventory SET qty=0", [])?;
+            db.execute("UPDATE pets SET care_ts=?1 WHERE id=?2", rusqlite::params![now - days * 86400.0, luna])
+        }).unwrap();
+        (s, cfg)
+    };
+    let (s, cfg) = prepare("f09_week", 7.0);
+    let st = Story::new(&s, "main");
+    queue_b06(&st);
+    for id in ["H03", "H04", "H05", "H06", "H07"] {
+        assert!(play(&st, id, &[], None));
+    }
+    // At P02 both private blue letters are sealed. B06 is separately queued in the mailbox.
+    let h08 = b().scene("H08").unwrap();
+    let mut puzzle = st.begin(h08).unwrap();
+    while !matches!(&h08.steps[puzzle].kind, StepKind::Puzzle { id } if id == "P02") {
+        let next = st.confirm(h08, puzzle).unwrap();
+        assert!(next > puzzle, "H08 stalled before the sealed letters");
+        puzzle = next;
+    }
+    st.event("visit_invite");
+    let d07 = b().scene("D07").unwrap();
+    let invitation = st.confirm(d07, st.begin(d07).unwrap()).unwrap();
+    assert!(matches!(&d07.steps[invitation].kind, StepKind::Choice { key, .. } if key == "d07_antwort"));
+    let check_open = |s: &MemoryStore| {
+        let st = Story::new(s, "main");
+        assert_eq!((st.pos("H08"), st.pos("D07")), (puzzle, invitation));
+        assert!(!st.solved("P02") && !st.done("H08") && !st.started("H09"));
+        assert!(st.get("h08_weg").is_none() && st.get("h09_vorlesen").is_none());
+        assert!(st.get("d07_antwort").is_none() && st.get("visit_no").is_none());
+        assert!(goals::visitor(s, now).is_none() && s.get_stat("visit:pet").is_none());
+        assert_eq!(st.pending_letters(), ["T06"]);
+        assert_eq!(st.count("letters"), 0);
+    };
+    check_open(&s);
+    let (day, day_cfg) = prepare("f09_day", 1.0);
+    let costs = |s: &MemoryStore, cfg: &Config| {
+        let meals = sim::tick(s, cfg, now).meals;
+        goals::tick(s, cfg, now);
+        meals.into_iter().map(|m| (m.pet, m.food, m.price, m.paid)).collect::<Vec<_>>()
+    };
+    let week = costs(&s, &cfg);
+    assert!(week.iter().any(|m| m.2 > 0));
+    assert_eq!(week, costs(&day, &day_cfg), "only 24 hours of meals are charged");
+    assert!(st.event_seen("return_after_absence"));
+    check_open(&s);
+    let ledger = money::ledger(&s, None, 100);
+    let restarted = MemoryStore::open(&s.path).unwrap();
+    let cfg = Config::load(s.path.with_file_name("config.json"));
+    assert!(costs(&restarted, &cfg).is_empty());
+    assert_eq!(money::ledger(&restarted, None, 100), ledger);
+    check_open(&restarted);
 }
 
 #[test]
@@ -751,23 +863,30 @@ fn play_real(st: &Story, id: &str, picks: &[(&str, &str)]) {
     let s = b().scene(id).unwrap_or_else(|| panic!("{id}"));
     let Some(mut i) = st.begin(s) else { return };
     loop {
-        match &s.steps[i].kind {
+        let next = match &s.steps[i].kind {
             StepKind::Choice { key, opts, .. } => {
                 let v = picks.iter().find(|(k, _)| k == key).map(|(_, v)| v.to_string()).unwrap_or_else(|| opts[0].v.clone());
-                assert!(st.choose(key, &v), "{id}: choice {key} saved");
+                st.confirm_choice(s, i, key, &v).unwrap_or_else(|| panic!("{id}: could not save choice {key}"))
             }
             StepKind::Puzzle { id: pid } => {
                 let p = b().puzzle(pid).unwrap();
                 let a = right(st, p);
                 assert!(check(p, &a, false), "{id}: {pid} solved by its real answer");
                 assert!(st.mark_solved(pid, "hard"));
+                st.confirm(s, i)
             }
             StepKind::Action { secret: Some(sec), .. } => {
-                assert!(st.find_secret(sec), "{id}: {sec}");
+                assert_eq!(st.find_secret(sec), Discovery::New, "{id}: {sec}");
+                st.confirm(s, i)
             }
-            _ => {}
-        }
-        match st.confirm(s, i) {
+            StepKind::Action { id, .. } if id == "h02_platz" => {
+                assert_eq!(st.confirm(s, i), Some(i), "no delivery before placing the towel");
+                st.event("furniture_placed");
+                st.confirm(s, i)
+            }
+            _ => st.confirm(s, i),
+        };
+        match next {
             Some(n) => {
                 assert!(n > i, "{id}: step {i} must advance");
                 i = n;
@@ -880,10 +999,10 @@ fn crash_between_claim_and_item_leaves_one_complete_reward() {
     // A secret's reveal reward: found + furniture land together.
     again.set("scene:H03", "done");
     fail_after("item:g05_vase");
-    assert!(!again.find_secret("G05"));
+    assert_eq!(again.find_secret("G05"), Discovery::SaveFailed);
     assert!(!again.found("G05") && rows(&s, "claim:reward:g05_vase") == 0);
-    assert!(Story::new(&s, "main").find_secret("G05"));
-    assert!(!again.find_secret("G05"));
+    assert_eq!(Story::new(&s, "main").find_secret("G05"), Discovery::New);
+    assert_eq!(again.find_secret("G05"), Discovery::Known);
     assert_eq!(rows(&s, "item:g05_vase"), 1);
 }
 
@@ -957,7 +1076,7 @@ fn stale_dialog_after_profile_switch_writes_only_its_own_profile() {
     let cfg = Config::load(s.path.with_file_name("config.json"));
     let stale = Story::new(&s, profile(&cfg));
     assert_eq!(stale.profile, "main");
-    cfg.set_str("game.mode", "sandbox");
+    assert!(crate::game::goals::set_mode(&cfg, &s, "sandbox"));
     let sandbox = Story::new(&s, profile(&cfg));
     assert_eq!(sandbox.profile, "sandbox");
     // The old dialog keeps clicking.
@@ -994,12 +1113,12 @@ fn replay_h12(s: &MemoryStore, env: &[(&str, &str)]) -> Vec<String> {
             StepKind::Choice { key, .. } => assert!(!st.choose(key, "x"), "replay saves no choice"),
             StepKind::Puzzle { id } => assert!(!st.mark_solved(id, "hard")),
             StepKind::Reward { id, kind, .. } => assert!(!st.reward(id, kind), "replay pays nothing"),
-            StepKind::Action { secret: Some(sec), .. } if st.find_secret(sec) => found.push(sec.clone()),
+            StepKind::Action { secret: Some(sec), .. } if st.find_secret(sec) == Discovery::New => found.push(sec.clone()),
             _ => {}
         }
         at = st.confirm(sc, i);
     }
-    assert!(!st.find_secret("G10") && !st.skip_intro() && st.open_post().is_empty(), "nothing else in a replay");
+    assert!(st.find_secret("G10") == Discovery::Unavailable && !st.skip_intro() && st.open_post().is_empty(), "nothing else in a replay");
     found
 }
 
@@ -1072,6 +1191,10 @@ fn prompts_never_carry_spoilers() {
             let role = if b().role(who).is_some() { who.as_str() } else { "kylie" };
             for en in [false, true] {
                 let p = prompt(role, "erwachsen", text.get(en), "", en);
+                // Some role examples are verbatim lines from H02. They may occur
+                // in the actual excerpt but must never be added as extra dialogue.
+                let context = p.strip_suffix(text.get(en)).expect("visible excerpt is last");
+                assert!(!context.contains(b().role(role).unwrap().example.get(en)), "{id}: role example leaked");
                 assert!(p.contains(text.get(en)) && p.contains(b().role(role).unwrap().voice.get(en)), "{id}: prompt built from the real scene");
                 for bad in later {
                     assert!(!p.contains(bad), "{id} ({role}): prompt leaks {bad}");

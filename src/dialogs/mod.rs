@@ -7,6 +7,10 @@ pub mod season_hub;
 pub mod settings;
 pub mod snooze;
 pub mod story_ui;
+#[cfg(test)]
+mod screen_tests;
+#[cfg(all(test, target_os = "windows"))]
+mod native_qa;
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -33,6 +37,8 @@ pub enum DialogPage {
 
 #[derive(Debug, Clone)]
 pub enum DialogAction {
+    /// Applied between simulation frames by the desktop thread.
+    SwitchMode(String),
     ConfigChanged,
     CharacterSelected(String),
     ToggleBed(bool),
@@ -47,11 +53,12 @@ pub enum DialogAction {
     WipeAllMemory,
     FeedPet,
     PlayWithPet,
-    OnboardingFinished,
+    OnboardingFinished { benchmark: bool },
     SendChat(String),
 }
 
 enum DialogCmd {
+    ProfileChanged,
     Open(DialogPage),
     /// After `Open(Life)`: jump to the "✉ Post" tab.
     PostTab,
@@ -130,6 +137,10 @@ impl DialogHost {
         self.send(DialogCmd::ChatReply(text.to_string()));
     }
 
+    pub fn profile_changed(&self) {
+        self.send(DialogCmd::ProfileChanged);
+    }
+
     pub fn push_chat_partial(&self, text: &str) {
         self.send(DialogCmd::ChatPartial(text.to_string()));
     }
@@ -186,7 +197,11 @@ fn page_spec(page: DialogPage) -> (&'static str, [f32; 2]) {
     match page {
         DialogPage::Life => (bi("Kylies Welt", "Kylie’s world"), HUB_SIZE),
         DialogPage::Settings => (
-            if en { "Desktop Cat — Settings" } else { "Desktop Cat — Einstellungen" },
+            if en {
+                concat!("Desktop Cat v", env!("CARGO_PKG_VERSION"), " — Settings")
+            } else {
+                concat!("Desktop Cat v", env!("CARGO_PKG_VERSION"), " — Einstellungen")
+            },
             HUB_SIZE,
         ),
         DialogPage::Onboarding => (
@@ -213,6 +228,29 @@ fn page_spec(page: DialogPage) -> (&'static str, [f32; 2]) {
     }
 }
 
+// Keep the decorated window on its current monitor, including after a
+// switch from a small chat near the taskbar to the much larger hub.
+fn fit_window(work: egui::Rect, outer: egui::Rect, frame: Vec2, wanted: Vec2) -> (egui::Pos2, Vec2) {
+    let size = wanted.min((work.size() - frame).max(Vec2::splat(1.0))).floor();
+    let pos = outer.min.min(work.max - frame - size).max(work.min);
+    (pos, size)
+}
+
+#[cfg(target_os = "windows")]
+fn work_area(hwnd: isize, pixels_per_point: f32) -> Option<egui::Rect> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let monitor = MonitorFromWindow(HWND(hwnd as *mut _), MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(monitor, &mut mi).as_bool() {
+            return None;
+        }
+    }
+    let r = mi.rcWork;
+    Some(egui::Rect::from_min_max(egui::pos2(r.left as f32, r.top as f32), egui::pos2(r.right as f32, r.bottom as f32)) / pixels_per_point)
+}
+
 fn run_eframe_host(
     cfg: Config,
     store: Arc<MemoryStore>,
@@ -226,7 +264,7 @@ fn run_eframe_host(
     let (title, sz) = page_spec(initial_page);
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(sz)
-        .with_min_inner_size([360.0, 280.0])
+        .with_min_inner_size([340.0, 200.0])
         .with_transparent(true) // lets the Mica backdrop show through (#12)
         .with_title(title);
 
@@ -521,8 +559,10 @@ pub fn apply_cozy_theme(ctx: &egui::Context) {
     visuals.widgets.active.bg_stroke = Stroke::new(1.5, accent);
     visuals.widgets.open.bg_fill = c32(p.hover);
     visuals.widgets.open.weak_bg_fill = c32(p.hover);
-    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(p.accent.0, p.accent.1, p.accent.2, if p.dark { 100 } else { 120 });
-    visuals.selection.stroke = Stroke::new(1.5, if p.dark { accent } else { c32(p.text) });
+    // Selection.stroke also supplies the text colour in selectable rows.
+    let selected = crate::theme::mix(p.panel, p.accent, 0.26);
+    visuals.selection.bg_fill = c32(selected);
+    visuals.selection.stroke = Stroke::new(1.5, c32(crate::theme::ensure_contrast(p.text, selected, 4.5)));
     visuals.window_corner_radius = CornerRadius::same(crate::theme::RADIUS as u8);
     visuals.menu_corner_radius = CornerRadius::same(10);
     visuals.window_stroke = Stroke::new(1.0, c32(p.border));
@@ -582,12 +622,23 @@ pub fn animated_number(ui: &egui::Ui, id: impl std::hash::Hash, value: f64) -> f
     a.from + (a.to - a.from) * ease_out_cubic(t)
 }
 
-/// egui's bundled fonts lack arrows/symbols (→ ← ↩ …), which rendered as □.
-/// Append Windows' Segoe UI + Segoe UI Symbol as fallbacks so any such glyph resolves.
+// egui lays out variation selectors as separate, full-width glyphs. Remove them
+// for display only, keeping the original chat, clipboard and saved text intact.
+fn dialog_text(text: &str) -> String {
+    text.replace(['\u{fe0e}', '\u{fe0f}'], "")
+}
+
+// egui paints joined emoji as separate glyphs. In character lists use
+// the single cat silhouette, without the black square of the colour suffix.
+fn pet_icon(emoji: &str) -> &str {
+    if emoji == "🐈‍⬛" { "🐈" } else { emoji }
+}
+
+/// Keep egui's regular typography, filling in missing arrows, symbols and pet icons.
 fn install_fallback_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let dir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
-    for (name, file) in [("segoe_ui", "segoeui.ttf"), ("segoe_symbol", "seguisym.ttf")] {
+    for (name, file) in [("segoe_ui", "segoeui.ttf"), ("segoe_symbol", "seguisym.ttf"), ("segoe_emoji", "seguiemj.ttf")] {
         let Ok(bytes) = std::fs::read(std::path::Path::new(&dir).join("Fonts").join(file)) else {
             continue;
         };
@@ -718,6 +769,7 @@ struct DialogHostApp {
     hwnd: isize,
     theme_gen: u32,
     zoom: f32,
+    fit_on_open: bool,
     /// Focus ring only after keyboard use (like CSS :focus-visible).
     keyboard_nav: bool,
     /// When the current page appeared (egui time); None = set on the next frame.
@@ -757,6 +809,7 @@ impl DialogHostApp {
             hwnd: 0,
             theme_gen: u32::MAX,
             zoom: 0.0,
+            fit_on_open: true,
             keyboard_nav: false,
             page_since: None,
             keys_busy: false,
@@ -799,6 +852,33 @@ impl DialogHostApp {
         self.story.reopened();
         self.life.reopened();
     }
+
+    fn fit_on_open(&mut self, ctx: &egui::Context) {
+        if !self.fit_on_open {
+            return;
+        }
+        let viewport = ctx.input(|i| i.viewport().clone());
+        if viewport.maximized == Some(true) {
+            self.fit_on_open = false;
+            return;
+        }
+        let (Some(inner), Some(outer)) = (viewport.inner_rect, viewport.outer_rect) else { return };
+        let requested = Vec2::from(page_spec(self.page).1);
+        let mut size = requested;
+        #[cfg(target_os = "windows")]
+        if let Some(work) = work_area(self.hwnd, ctx.pixels_per_point()) {
+            let frame = (outer.size() - inner.size()).max(Vec2::ZERO);
+            let (pos, fitted) = fit_window(work, outer, frame, requested);
+            size = fitted;
+            if pos != outer.min {
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos));
+            }
+        }
+        if inner.size() != size {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        }
+        self.fit_on_open = false;
+    }
 }
 
 impl eframe::App for DialogHostApp {
@@ -816,13 +896,18 @@ impl eframe::App for DialogHostApp {
 
         while let Ok(cmd) = self.cmd_rx.try_recv() {
             match cmd {
+                DialogCmd::ProfileChanged => {
+                    self.story = story_ui::StoryUi::new();
+                    self.chat_state = chat::ChatState::new();
+                    self.reload_page_state();
+                }
                 DialogCmd::Open(p) => {
                     self.page = p;
                     self.reload_page_state();
                     self.visible = true;
-                    let (title, sz) = page_spec(p);
+                    let (title, _) = page_spec(p);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.to_string()));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(sz[0], sz[1])));
+                    self.fit_on_open = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
@@ -861,6 +946,13 @@ impl eframe::App for DialogHostApp {
             self.zoom = zoom;
             ctx.set_zoom_factor(zoom);
         }
+        self.fit_on_open(ctx);
+        self.draw(ctx);
+    }
+}
+
+impl DialogHostApp {
+    fn draw(&mut self, ctx: &egui::Context) {
         ctx.input(|i| {
             if i.pointer.any_pressed() {
                 self.keyboard_nav = false;
@@ -874,7 +966,9 @@ impl eframe::App for DialogHostApp {
         let mut close_now = false;
 
         let is_hub = HUB_PAGES.iter().any(|(p, _, _)| *p == self.page);
-        if is_hub {
+        let size = ctx.screen_rect().size();
+        let compact = size.x < 760.0 || size.y < 380.0;
+        if is_hub && !compact {
             let pages = self.hub_pages();
             let mut switch_to = None;
             egui::SidePanel::left("hub_nav")
@@ -921,11 +1015,30 @@ impl eframe::App for DialogHostApp {
         }
         let slide = (1.0 - ease_out_back(t)) * 14.0;
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(bg_fill(COL_BG())).inner_margin(Margin::same(16)))
+            .frame(egui::Frame::new().fill(bg_fill(COL_BG())).inner_margin(Margin::same(if compact { 8 } else { 16 })))
             .show(ctx, |ui| {
                 ui.set_opacity((t * 1.6).min(1.0));
                 if slide > 0.0 {
                     ui.add_space(slide);
+                }
+                if compact {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
+                    ui.spacing_mut().button_padding = Vec2::new(8.0, 5.0);
+                    ui.spacing_mut().slider_width = (ui.available_width() * 0.42).min(160.0);
+                    if is_hub {
+                        let pages = self.hub_pages();
+                        let mut page = self.page;
+                        let title = pages.iter().find(|(p, _, _)| *p == page).map(|(_, de, en)| bi(de, en)).unwrap_or_default();
+                        egui::ComboBox::from_id_salt("hub_nav_compact").selected_text(title).width(180.0)
+                            .height((ui.available_height() - 48.0).max(64.0)).show_ui(ui, |ui| {
+                                for (p, de, en) in pages {
+                                    ui.selectable_value(&mut page, p, bi(de, en));
+                                }
+                            });
+                        if page != self.page {
+                            self.switch_page(ctx, page);
+                        }
+                    }
                 }
                 match self.page {
                     DialogPage::Life => self.life.show(ui, &self.cfg, &self.store, &self.act_tx),
@@ -970,7 +1083,7 @@ impl eframe::App for DialogHostApp {
                         season_hub::ui(ui, &self.cfg, self.seasons_only, &mut actions, &self.store, Some(&mut self.story));
                     }
                     DialogPage::Snooze => {
-                        snooze::ui(ui, &mut actions, &mut close_now);
+                        egui::ScrollArea::vertical().id_salt("snooze").show(ui, |ui| snooze::ui(ui, &mut actions, &mut close_now));
                     }
                     DialogPage::Chat => {
                         let name = self.cfg.get_str("pet.name", "Kylie");
@@ -1015,6 +1128,16 @@ impl eframe::App for DialogHostApp {
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialog_emoji_keep_one_snowflake_and_no_selector_gap() {
+        assert_eq!(dialog_text("❄️ Ball erst 24% ☃︎ 🐈‍⬛"), "❄ Ball erst 24% ☃ 🐈‍⬛");
+        let ctx = egui::Context::default();
+        install_fallback_fonts(&ctx);
+        let _ = ctx.run(Default::default(), |_| {});
+        let font = egui::FontId::proportional(15.0);
+        assert!(ctx.fonts(|f| f.has_glyphs(&font, "❄☃🐱🐶🐾🍪")));
+    }
 
     #[test]
     fn arrows_render_with_fallback_fonts() {

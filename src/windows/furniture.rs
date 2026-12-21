@@ -20,6 +20,7 @@ pub const CATALOG: &[(&str, &str, &str, i64)] = &[
 
 pub struct Furniture {
     pub kind: String,
+    pub profile: String,
     pub win: LayeredWindow,
     pub x: i32,
     pub y: i32,
@@ -36,11 +37,11 @@ pub struct Furniture {
 }
 
 impl Furniture {
-    pub fn new(kind: &str, x: i32, y: i32, topmost: bool) -> Self {
+    pub fn new(kind: &str, x: i32, y: i32, topmost: bool, profile: String) -> Self {
         let mut win = LayeredWindow::new("DesktopCatFurniture", topmost, false, true);
         win.set_cursor(CursorShape::Hand);
         win.show();
-        Self { kind: kind.to_string(), win, x, y, drag: None, press: None, dirty: true, clicked: false, on: false, letter: false }
+        Self { kind: kind.to_string(), profile, win, x, y, drag: None, press: None, dirty: true, clicked: false, on: false, letter: false }
     }
 
     pub fn set_on(&mut self, on: bool) {
@@ -51,7 +52,10 @@ impl Furniture {
     /// Default spot: on the taskbar floor of the primary monitor, spread out by index.
     pub fn default_pos(index: usize) -> (i32, i32) {
         let mon = crate::gfx::layered_window::primary_monitor();
-        (mon.work.0 + 220 + index as i32 * 110, mon.work.1 + mon.work.3 - H)
+        let slots = ((mon.work.2 - 220) / 110).max(1);
+        let x = 220 + (index as i32 % slots) * 110;
+        let y = H * (1 + index as i32 / slots);
+        (mon.work.0 + x.min((mon.work.2 - W).max(0)), mon.work.1 + (mon.work.3 - y).max(0))
     }
 
     /// Returns true when a drag ended (caller persists positions).
@@ -103,9 +107,156 @@ impl Furniture {
         if !std::mem::take(&mut self.dirty) {
             return;
         }
-        let Some(mut pm) = Pixmap::new(W as u32, H as u32) else { return };
-        draw_kind(&mut Canvas::new(&mut pm), &self.kind, self.on, self.letter);
+        let pm = render(&self.kind, self.on, self.letter);
         self.win.present(&pm, self.x, self.y, 1.0);
+    }
+}
+
+pub fn render(kind: &str, on: bool, letter: bool) -> Pixmap {
+    let mut pm = Pixmap::new(W as u32, H as u32).unwrap();
+    draw_kind(&mut Canvas::new(&mut pm), kind, on, letter);
+    pm
+}
+
+/// Readable silhouettes and a distinct resting/used pose even with motion and sound disabled.
+fn story_drawing(c: &mut Canvas, kind: &str, on: bool) {
+    let ink = Color::from_rgba8(68, 41, 47, 235);
+    let edge = Pen::round(ink, 1.4);
+    let cream = 0xffefcb;
+    let gold = 0xffc15b;
+    let red = 0xd64b53;
+    let wood = 0x9b593d;
+    let color = |n: u32| Color::from_rgba8((n >> 16) as u8, (n >> 8) as u8, n as u8, 255);
+    let rect = |c: &mut Canvas, x, y, w, h, r, col| {
+        c.draw_rounded_rect(RectF::new(x, y, w, h), r, r, Some(&Brush::Solid(color(col))), Some(edge));
+    };
+    let oval = |c: &mut Canvas, x, y, w, h, col| {
+        c.draw_ellipse_center(x, y, w, h, Some(&Brush::Solid(color(col))), Some(edge));
+    };
+    let line = |c: &mut Canvas, x, y, x1, y1, width, col| c.draw_line(x, y, x1, y1, Pen::round(color(col), width));
+    let star = |c: &mut Canvas, x: f32, y: f32| {
+        c.draw_polygon(&[(x,y-9.), (x+2.,y-2.), (x+9.,y), (x+2.,y+2.), (x,y+9.), (x-2.,y+2.), (x-9.,y), (x-2.,y-2.)],
+            Some(&Brush::Solid(color(0xffed94))), Some(Pen::round(color(0xfaa534), 1.0)));
+    };
+    match kind {
+        "fruehstueckstisch" => {
+            for x in [18., 68.] {
+                rect(c, x, 79., 10., 35., 3., wood);
+                line(c, x+3., 90., x+3., 109., 2., 0xd78d53);
+            }
+            rect(c, 5., 69., 86., 17., 5., 0xd98752);
+            rect(c, 30., 67., 36., 27., 4., cream);
+            for x in [35., 43., 51., 59.] { line(c, x, 69., x, 91., 3., 0xeb8170); }
+            for y in [76., 84.] { line(c, 32., y, 64., y, 2., red); }
+            for (x, col) in [(23., 0x89c6bd), (72., 0xf49b8f)] {
+                oval(c, x, 68., 14., 3., cream);
+                if on || x < 30. {
+                    oval(c, x+8., 59., 6., 5., cream);
+                    rect(c, x-9., 53., 17., 14., 5., col);
+                    oval(c, x-0.5, 54., 8., 2., wood);
+                    if on { line(c, x, 47., x+2., 40., 2., cream); }
+                }
+            }
+            oval(c, 47., 62., 10., 6., gold);
+            for x in [42., 47., 52.] { line(c, x, 58., x+2., 61., 1.5, cream); }
+        }
+        "lieferkorb" => {
+            c.draw_ellipse_center(48., 77., 24., 30., None, Some(Pen::round(ink, 9.)));
+            c.draw_ellipse_center(48., 77., 24., 30., None, Some(Pen::round(color(0xd99050), 6.)));
+            rect(c, 17., 78., 62., 35., 11., 0xc48143);
+            for y in [91., 99., 107.] {
+                for x in [23., 37., 51., 65.] { line(c, x, y, x+8., y, 4., 0xedae61); }
+            }
+            if on {
+                rect(c, 22., 63., 39., 21., 3., 0x9cdad2);
+                rect(c, 35., 57., 37., 26., 2., cream);
+                line(c, 36., 59., 54., 71., 1.3, wood);
+                line(c, 54., 71., 71., 59., 1.3, wood);
+                oval(c, 54., 71., 4., 4., red);
+            } else {
+                rect(c, 17., 71., 62., 12., 6., 0xe7a25b);
+            }
+            rect(c, 12., 78., 72., 8., 4., 0xf2bb6a);
+            rect(c, 43., 79., 10., 14., 3., wood);
+            oval(c, 48., 87., 2., 2., gold);
+        }
+        "leuchtende_fensterbank" => {
+            rect(c, 17., 34., 62., 76., 7., wood);
+            rect(c, 23., 40., 50., 63., 3., if on { 0x655994 } else { 0x354570 });
+            for (x, y) in [(29., 48.), (36., 60.), (57., 53.), (63., 88.), (32., 83.)] {
+                c.draw_ellipse_center(x, y, 1.3, 1.3, Some(&Brush::Solid(color(cream))), None);
+            }
+            rect(c, 45., 39., 6., 65., 2., 0xd89357);
+            rect(c, 22., 68., 52., 6., 2., 0xd89357);
+            if on {
+                c.draw_ellipse_center(49., 84., 36., 33., Some(&Brush::Solid(Color::from_rgba8(255,196,86,75))), None);
+                star(c, 62., 53.);
+                oval(c, 39., 84., 3., 6., gold);
+            }
+            rect(c, 33., 89., 12., 16., 3., if on { gold } else { cream });
+            rect(c, 8., 104., 80., 10., 4., 0xeeb370);
+        }
+        "t02_taktgeber" | "t02_blumentopf" => {
+            if kind == "t02_taktgeber" {
+                c.draw_polygon(&[(21., 87.),(27., 43.),(40., 43.),(50., 89.)], Some(&Brush::Solid(color(wood))), Some(edge));
+                rect(c, 30., 48., 7., 33., 2., cream);
+                let dx = if on { 23. } else { 0. };
+                line(c, 33., 80., 33.+dx, 37., 3., 0x553749);
+                oval(c, 33.+dx, 37., 5., 5., gold);
+                if on { star(c, 70., 54.); }
+            } else {
+                line(c, 32., 84., 37., 45., 4., 0x417850);
+                oval(c, 26., 66., 9., 4., 0x72ad65);
+                oval(c, 44., 60., 10., 5., 0x97c86b);
+                if on {
+                    for i in 0..8 {
+                        let a = i as f32 * std::f32::consts::FRAC_PI_4;
+                        oval(c, 37.+a.cos()*10., 42.+a.sin()*10., 5., 5., 0xfff9eb);
+                    }
+                    oval(c, 37., 42., 6., 6., gold);
+                } else { oval(c, 37., 42., 7., 10., cream); }
+            }
+            // Luna's old concert shoe, ribbon and detached heel stitched back in place.
+            rect(c, 18., 93., 11., 19., 2., wood);
+            rect(c, 15., 78., 34., 21., 7., 0x714673);
+            rect(c, 39., 90., 44., 22., 10., 0x914f80);
+            line(c, 21., 83., 42., 83., 3., 0xc47baa);
+            line(c, 47., 108., 77., 108., 2., gold);
+            oval(c, 49., 90., 8., 5., red);
+            oval(c, 64., 90., 8., 5., red);
+            oval(c, 56., 91., 4., 4., gold);
+        }
+        "t09_nachrichtenschal" | "t09_neunte_naht" => {
+            for x in [16., 71.] { rect(c, x, 87., 9., 27., 2., wood); }
+            rect(c, 8., 59., 80., 22., 5., 0xd69356);
+            rect(c, 5., 82., 86., 12., 4., 0xac693f);
+            rect(c, 11., 71., 74., 17., 7., 0x992d46);
+            rect(c, 25., 77., 46., 28., 4., red);
+            for x in (29..70).step_by(5) { line(c, x as f32, 102., x as f32-1., 109., 2., red); }
+            if kind == "t09_nachrichtenschal" {
+                for i in 0..8 {
+                    let x = 14. + i as f32 * 9.;
+                    let y = if on { 60. + (i % 2) as f32 * 6. } else { 74. };
+                    rect(c, x, y, 6., 10., 1., if i % 2 == 0 { cream } else { 0x97d1ce });
+                    line(c, x+2., y+5., x+4., y+5., 1., wood);
+                }
+                if on { rect(c, 34., 85., 28., 12., 2., cream); }
+            } else {
+                for i in 0..8 {
+                    let x = 17.+i as f32*8.;
+                    line(c, x, 75., x+4., 81., 2., cream);
+                }
+                for x in (29..65).step_by(6) { line(c, x as f32, 93., x as f32+3., 89., 2., if on { gold } else { 0xa82a44 }); }
+                if on { star(c, 65., 91.); }
+            }
+        }
+        "g20_matte" => {
+            let y = if on { 90. } else { 98. };
+            rect(c, 8., y, 80., 16., 6., 0x965336);
+            rect(c, 13., y+3., 70., 10., 4., gold);
+            for x in [36.,48.,60.] { line(c, x-2., y+9., x+2., y+6., 2., wood); }
+        }
+        _ => unreachable!(),
     }
 }
 
@@ -117,6 +268,8 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
     // floor shadow
     c.draw_ellipse_center(48.0, 114.0, 34.0, 5.0, Some(&Brush::Solid(Color::from_rgba8(10, 12, 18, 80))), None);
     match kind {
+        "fruehstueckstisch" | "lieferkorb" | "leuchtende_fensterbank" | "t02_taktgeber" |
+        "t02_blumentopf" | "t09_nachrichtenschal" | "t09_neunte_naht" | "g20_matte" => story_drawing(c, kind, on),
         "scratch_post" | "home:tree" => {
             c.draw_rounded_rect(RectF::new(16.0, 104.0, 64.0, 12.0), 4.0, 4.0, Some(&solid(196, 160, 120)), Some(outline.clone()));
             c.draw_rounded_rect(RectF::new(40.0, 30.0, 16.0, 76.0), 3.0, 3.0, Some(&solid(222, 196, 150)), Some(outline.clone()));

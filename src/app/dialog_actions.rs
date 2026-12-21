@@ -6,14 +6,24 @@ impl App {
         let seasons_only = self.seasons_only;
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
         let bed_fullscreen_hidden = self.bed_fullscreen_hidden;
-        let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, tray_host, dialogs, current_weather, last_theme_check, win_actions, sw_events, .. } = self;
         // Dialog actions from background egui thread
-        for d_act in dialogs.drain_actions() {
+        for d_act in self.dialogs.drain_actions() {
+            let d_act = if let DialogAction::SwitchMode(mode) = d_act {
+                if !self.switch_game_mode(&mode) { continue; }
+                DialogAction::ConfigChanged
+            } else {
+                d_act
+            };
+            if let DialogAction::OnboardingFinished { benchmark } = &d_act {
+                self.start_first_benchmark(*benchmark);
+            }
+            let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, tray_host, dialogs, current_weather, last_theme_check, win_actions, sw_events, .. } = self;
             match d_act {
+                DialogAction::SwitchMode(_) => unreachable!("handled before refreshing the desktop"),
                 DialogAction::SendChat(msg) => win_actions.push(WindowAction::SendChat(msg)),
-                act @ (DialogAction::ConfigChanged | DialogAction::OnboardingFinished) => {
+                act @ (DialogAction::ConfigChanged | DialogAction::OnboardingFinished { .. }) => {
                     // A fresh profile meets the egg in the post right after the welcome (H01).
-                    if matches!(act, DialogAction::OnboardingFinished) && !seasons_only && super::post_news(store, cfg) {
+                    if matches!(act, DialogAction::OnboardingFinished { .. }) && !seasons_only && super::post_news(store, cfg) {
                         dialogs.open_post();
                     }
                     let cid = cfg.get_str("pet.character", "cat_mochi");
@@ -147,5 +157,48 @@ impl App {
                 }
             }
         }
+    }
+
+    fn switch_game_mode(&mut self, mode: &str) -> bool {
+        let before = self.store.game_profile();
+        if !crate::game::goals::set_mode(&self.cfg, &self.store, mode) {
+            let (x, y) = self.pet.physics.head_anchor();
+            self.bubble.show(crate::dialogs::bi(
+                "Spielstand konnte nicht geöffnet werden. Dein bisheriger Modus bleibt aktiv.",
+                "Could not open this save. Your previous mode is still active.",
+            ), x, y, Some(6.0));
+            return false;
+        }
+        crate::game::sync_kylie(&self.cfg, &self.store);
+        if before == self.store.game_profile() {
+            return true;
+        }
+        // A pending click, old visitor or open confirmation belongs to the old room.
+        self.win_actions.clear();
+        self.room.clear();
+        self.room_raw.clear();
+        self.companions.clear();
+        self.companions_raw.clear();
+        self.pet.adopted.clear();
+        self.pet.game_refresh = None;
+        self.pet.physics.working_until = None;
+        self.streaming_reply = false;
+        self.game_notice = None;
+        self.icard.hide();
+        self.input_bar.hide();
+        self.bubble.hide();
+        self.post_signal.set(None);
+        self.post_signal.news = false;
+        self.last_story_t = crate::ago(Duration::from_secs(6));
+        if let Some(tray) = &mut self.tray_host {
+            tray.menu = None;
+        }
+        self.dialogs.profile_changed();
+        begin_session(&self.cfg, None);
+        let care = get_care_stats(&self.cfg);
+        self.bed.set_hunger(care.hunger as f32);
+        self.pet.physics.care_avg = (care.hunger + care.happiness) as f32 * 0.5;
+        self.last_care_t = crate::ago(Duration::from_secs(61));
+        true
     }
 }

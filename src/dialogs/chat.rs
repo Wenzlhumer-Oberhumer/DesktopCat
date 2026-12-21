@@ -1,11 +1,18 @@
 use std::time::{Duration, Instant};
+use unicode_segmentation::UnicodeSegmentation;
 
 use eframe::egui::{self, Align, Color32, CornerRadius, Key, Layout, Margin, RichText, Stroke};
 
 use crate::dialogs::{accent_button, bi, DialogAction, COL_ACCENT, COL_ACCENT_TEXT, COL_MUTED, COL_PANEL, COL_TEXT};
 use crate::memory_store::MemoryStore;
 
+mod python_tools;
+
 const TYPE_CPS: f32 = 38.0; // same speed as the speech bubble
+
+fn visible_reply(text: &str, budget: usize) -> &str {
+    text.grapheme_indices(true).nth(budget).map_or(text, |(end, _)| &text[..end])
+}
 
 pub struct ChatState {
     /// (is_user, text, shown_at) — shown_at drives the typewriter for pet replies.
@@ -15,8 +22,9 @@ pub struct ChatState {
     input: String,
     waiting: bool,
     loaded: bool,
-    /// Push-to-talk result from the background listener (#4).
     show_diary: bool,
+    show_tools: bool,
+    tools: python_tools::Assistant,
 }
 
 impl ChatState {
@@ -28,6 +36,8 @@ impl ChatState {
             waiting: false,
             loaded: false,
             show_diary: false,
+            show_tools: false,
+            tools: Default::default(),
         }
     }
 
@@ -76,6 +86,10 @@ pub fn ui(
     st: &mut ChatState,
     actions: &mut Vec<DialogAction>,
 ) {
+    if st.show_tools {
+        st.show_tools = st.tools.show(ui, cfg);
+        return;
+    }
     if !st.loaded {
         st.loaded = true;
         let old = crate::ago(Duration::from_secs(3600));
@@ -87,15 +101,35 @@ pub fn ui(
         }
     }
 
+    let ai = cfg.get_bool("ai.enabled", true);
     ui.horizontal(|ui| {
-        ui.heading(RichText::new(format!("💬 {pet_name}")).color(COL_ACCENT_TEXT()).size(20.0));
+        let model = if ai {
+            format!("{} · {}", crate::local_llm::selected_model(cfg).label(), bi("lokal", "local"))
+        } else {
+            bi("KI aus", "AI off").to_owned()
+        };
+        let w = ui.available_width();
+        let title = RichText::new(format!("💬 {pet_name}")).color(COL_ACCENT_TEXT()).size(20.0).strong();
+        let short = w < 420.0;
+        let room = w - if short { 198.0 } else { 290.0 };
+        let model_width = ui.painter().layout_no_wrap(model.clone(), egui::FontId::proportional(12.0), COL_MUTED()).size().x;
+        let show_model = !ai || room > model_width + 105.0;
+        let name_w = if show_model { room - model_width - ui.spacing().item_spacing.x } else { room };
+        ui.add_sized([name_w.max(36.0), 30.0], egui::Label::new(title).truncate().halign(Align::Min))
+            .on_hover_text(format!("{pet_name}\n{model}"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let tab = if st.show_diary { bi("💬 Chat", "💬 Chat") } else { bi("📔 Tagebuch", "📔 Diary") };
             if ui.button(tab).clicked() {
                 st.show_diary = !st.show_diary;
             }
-            let model = crate::local_llm::selected_model(cfg).label();
-            ui.label(RichText::new(format!("{model} · lokal")).color(COL_MUTED()).size(12.0));
+            let helper = bi("Python-Helfer", "Python helper");
+            if ui.button(if short { "Python" } else { helper }).on_hover_text(helper).clicked() {
+                st.show_diary = false;
+                st.show_tools = true;
+            }
+            if show_model {
+                ui.label(RichText::new(model).color(COL_MUTED()).size(12.0));
+            }
         });
     });
     ui.add_space(6.0);
@@ -140,20 +174,32 @@ pub fn ui(
     let mut animating = st.waiting;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
-        .stick_to_bottom(true)
+        .stick_to_bottom(!st.log.is_empty())
         .show(ui, |ui| {
+            if st.log.is_empty() && !ai {
+                super::section_card(ui, |ui| {
+                    ui.strong(bi("Lokale Befehle", "Local commands"));
+                    ui.label(bi("Wähle einen Befehl für das Eingabefeld.", "Choose a command to put it in the message field."));
+                    ui.horizontal_wrapped(|ui| {
+                        for cmd in [bi("Geh rein", "Go inside"), bi("Geh raus", "Go outside"), bi("Mehr Schnee", "More snow")] {
+                            if ui.button(cmd).clicked() {
+                                st.input = cmd.into();
+                            }
+                        }
+                    });
+                });
+            }
             let max_w = ui.available_width() * 0.78;
             for (is_user, text, at) in &st.log {
-                let shown: String = if *is_user {
-                    text.clone()
+                let shown = if *is_user || cfg.get_bool("ui.reduced_motion", false) {
+                    text.as_str()
                 } else {
                     let n = (at.elapsed().as_secs_f32() * TYPE_CPS) as usize;
-                    if n < text.chars().count() {
-                        animating = true;
-                    }
-                    text.chars().take(n).collect()
+                    let part = visible_reply(text, n);
+                    animating |= part.len() < text.len();
+                    part
                 };
-                bubble(ui, *is_user, &shown, max_w);
+                bubble(ui, *is_user, shown, max_w);
             }
             if st.waiting && !st.streaming {
                 let dots = ".".repeat(1 + (ctx.input(|i| i.time) * 3.0) as usize % 3);
@@ -177,13 +223,13 @@ fn diary_ui(ui: &mut egui::Ui, store: &MemoryStore, pet_name: &str) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         if entries.is_empty() {
             ui.label(RichText::new(bi(
-                &format!("{pet_name} schreibt nach eurem ersten Chat des Tages einen Eintrag ✍️"),
-                &format!("{pet_name} writes an entry after your first chat of the day ✍️"),
+                &format!("{pet_name} schreibt nach eurem ersten Chat des Tages einen Eintrag ✍"),
+                &format!("{pet_name} writes an entry after your first chat of the day ✍"),
             )).color(COL_MUTED()));
         }
         for (date, text) in entries {
             ui.label(RichText::new(format!("📅 {date}")).color(COL_ACCENT_TEXT()).strong());
-            ui.label(RichText::new(text).color(COL_TEXT()));
+            ui.label(RichText::new(super::dialog_text(&text)).color(COL_TEXT()));
             ui.add_space(10.0);
         }
     });
@@ -203,7 +249,7 @@ fn bubble(ui: &mut egui::Ui, is_user: bool, text: &str, max_w: f32) {
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.set_max_width(max_w);
-                ui.label(RichText::new(text).color(fg).size(14.5));
+                ui.add(egui::Label::new(RichText::new(super::dialog_text(text)).color(fg).size(14.5)).wrap());
             });
     });
     ui.add_space(6.0);
@@ -212,6 +258,55 @@ fn bubble(ui: &mut egui::Ui, is_user: bool, text: &str, max_w: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_and_wardrobe_with_emoji_at_three_scales() {
+        use crate::dialogs::{character_tree, install_base_style, PreviewTexture};
+        let store = crate::game::test_store("emoji_chat_dpi");
+        let cfg = crate::config::Config::load(store.path.with_file_name("config.json"));
+        cfg.set_bool("ai.enabled", false);
+        cfg.set_bool("ui.reduced_motion", true);
+        cfg.set_str("fun.worn", "earmuffs");
+        let msg = "❄️🐈‍⬛👍🏽 Kylie";
+        assert_eq!(visible_reply(msg, 2), "❄️🐈‍⬛");
+        for dpi in [1.0, 1.5, 2.0] {
+            let ctx = egui::Context::default();
+            install_base_style(&ctx);
+            let mut st = ChatState::new();
+            let mut actions = Vec::new();
+            let mut wardrobe = character_tree::CharacterTreeState::from_cfg(&cfg);
+            let mut preview = PreviewTexture::new();
+            for frame in 0..5 {
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(850.0, 740.0))),
+                    ..Default::default()
+                };
+                input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point = Some(dpi);
+                match frame {
+                    1 => input.events.push(egui::Event::Text(msg.into())),
+                    2 => input.events.push(egui::Event::Key {
+                        key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default(),
+                    }),
+                    3 => st.push_reply(msg.to_string()),
+                    _ => {}
+                }
+                let out = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |panel| {
+                        if frame == 4 {
+                            character_tree::ui(panel, ctx, &cfg, &store, &mut wardrobe, &mut preview, &mut actions);
+                        } else {
+                            ui(panel, ctx, &cfg, &store, "Kylie", &mut st, &mut actions);
+                        }
+                    });
+                });
+                assert_eq!(out.pixels_per_point, dpi);
+                assert!(!ctx.tessellate(out.shapes, out.pixels_per_point).is_empty());
+            }
+            assert!(matches!(actions.as_slice(), [DialogAction::SendChat(text)] if text == msg));
+            assert_eq!(st.log[0].1, msg);
+            assert_eq!(st.log[1].1, msg);
+        }
+    }
 
     #[test]
     fn streaming_reply_updates_one_entry_and_echo_is_deduped() {

@@ -1,5 +1,5 @@
 //! 7.0 life simulation: pets with life stages, money, shops, careers and a play-money market.
-//! All state lives in mochi.db (schema v1, see memory_store MIGRATIONS). Every system can be
+//! Each profile has its own game tables (see memory_store). Every system can be
 //! switched off in config `game.*`; nothing here ever uses real money or the network.
 
 pub mod career;
@@ -165,6 +165,10 @@ pub const TRAITS: [(&str, &str, &str); 6] = [
 
 #[derive(Debug, Clone)]
 pub struct Pet {
+    /// Row IDs repeat across profiles. An old UI or simulation snapshot must
+    /// never write to the new profile, even after switching away and back.
+    revision: u64,
+    profile: &'static str,
     pub id: i64,
     pub name: String,
     pub species: String,
@@ -184,6 +188,10 @@ pub struct Pet {
 }
 
 impl Pet {
+    fn current(&self, store: &MemoryStore) -> bool {
+        self.profile == store.game_profile() && self.revision == store.mode_revision()
+    }
+
     pub fn stage(&self, speed: Speed) -> (Stage, f64) {
         speed.stage_at(self.days)
     }
@@ -197,9 +205,11 @@ impl Pet {
     }
 }
 
-fn pet_from_row(r: &rusqlite::Row) -> rusqlite::Result<Pet> {
+fn pet_from_row(r: &rusqlite::Row, store: &MemoryStore) -> rusqlite::Result<Pet> {
     let json = |s: String| serde_json::from_str(&s).unwrap_or(Value::Object(Default::default()));
     Ok(Pet {
+        revision: store.mode_revision(),
+        profile: store.game_profile(),
         id: r.get(0)?,
         name: r.get(1)?,
         species: r.get(2)?,
@@ -224,7 +234,7 @@ pub fn pets(store: &MemoryStore) -> Vec<Pet> {
     store
         .with_db(|db| {
             let mut st = db.prepare(&format!("SELECT {PET_COLS} FROM pets ORDER BY id"))?;
-            let rows = st.query_map([], pet_from_row)?.collect::<rusqlite::Result<Vec<_>>>();
+            let rows = st.query_map([], |r| pet_from_row(r, store))?.collect::<rusqlite::Result<Vec<_>>>();
             rows
         })
         .unwrap_or_default()
@@ -232,18 +242,22 @@ pub fn pets(store: &MemoryStore) -> Vec<Pet> {
 
 pub fn pet(store: &MemoryStore, id: i64) -> Option<Pet> {
     store
-        .with_db(|db| db.query_row(&format!("SELECT {PET_COLS} FROM pets WHERE id=?1"), [id], pet_from_row).optional())
+        .with_db(|db| db.query_row(&format!("SELECT {PET_COLS} FROM pets WHERE id=?1"), [id], |r| pet_from_row(r, store)).optional())
         .ok()
         .flatten()
 }
 
 pub fn save_pet(store: &MemoryStore, p: &Pet) {
     let _ = store.with_db(|db| {
+        if !p.current(store) {
+            return Ok(0);
+        }
+        // Only house::update owns the room. A cached pet may predate a placement.
         db.execute(
             "UPDATE pets SET name=?2, species=?3, progress=?4, last_active_day=?5, traits=?6, habits=?7, prefs=?8,
-             house=?9, hunger=?10, happiness=?11, energy=?12, care_ts=?13, job=?14, active=?15 WHERE id=?1",
+             hunger=?9, happiness=?10, energy=?11, care_ts=?12, job=?13, active=?14 WHERE id=?1",
             params![p.id, p.name, p.species, p.days, p.last_active_day, p.traits.to_string(), p.habits.to_string(),
-                p.prefs.to_string(), p.house.to_string(), p.hunger, p.happiness, p.energy, p.care_ts, p.job, p.active as i64],
+                p.prefs.to_string(), p.hunger, p.happiness, p.energy, p.care_ts, p.job, p.active as i64],
         )
     });
 }
@@ -273,7 +287,7 @@ pub fn adopt(store: &MemoryStore, name: &str, species: &str, stage: Stage, speed
     Some(id)
 }
 
-/// Pet 1 is Kylie (the 6.x cat). Creates her once, as an adult, from the 6.x config.
+/// Pet 1 is Kylie (the 6.x cat). Only a fresh story onboarding starts her as an egg.
 /// Existing players can then pick her stage once (`game.stage_chosen`).
 pub fn ensure_kylie(cfg: &Config, store: &MemoryStore) {
     let exists = store
@@ -285,12 +299,18 @@ pub fn ensure_kylie(cfg: &Config, store: &MemoryStore) {
     let speed = Speed::from_cfg(cfg);
     let name = cfg.get_str("pet.name", "Kylie");
     let species = cfg.get_str("pet.character", "cat_mochi");
-    let _ = store.with_db(|db| {
+    let egg = goals::mode(cfg) == "story" && cfg.get_bool("game.start_as_egg", false);
+    let stage = if egg { Stage::Egg } else { Stage::Adult };
+    let saved = store.with_db(|db| {
         let tx = db.transaction()?;
         tx.execute(
             "INSERT INTO pets(id, name, species, progress, born, care_ts) VALUES (1, ?1, ?2, ?3, strftime('%s','now'), strftime('%s','now'))",
-            params![name, species, speed.days_for(Stage::Adult, 0.0)],
+            params![name, species, speed.days_for(stage, 0.0)],
         )?;
+        if store.game_profile() == "sandbox" {
+            tx.execute("UPDATE pets SET house=COALESCE((SELECT value FROM story WHERE profile='sandbox' AND key='migration:room'), house) WHERE id=1", [])?;
+            tx.execute("DELETE FROM story WHERE profile='sandbox' AND key='migration:room'", [])?;
+        }
         // After a full wipe the accounts, ledger and pantry are gone too (the v1 migration that
         // seeded them does not run again): re-seed them so balances match the ledger.
         for (acc, start) in [("cash:1", 25), ("bank", 50)] {
@@ -304,6 +324,11 @@ pub fn ensure_kylie(cfg: &Config, store: &MemoryStore) {
         tx.execute("INSERT OR IGNORE INTO inventory VALUES('shared', 'food:kibble', 6)", [])?;
         tx.commit()
     });
+    if egg && saved.is_ok() {
+        cfg.set_bool("game.stage_chosen", true);
+        cfg.set_bool("game.start_as_egg", false);
+        cfg.save();
+    }
 }
 
 /// Keep pet 1's name/species in step with the classic settings fields.
@@ -377,10 +402,10 @@ pub fn enabled(cfg: &Config, system: &str) -> bool {
     cfg.get_bool(&format!("game.{system}"), true)
 }
 
-/// Story secrets found in the regular profile; they unlock shop goods and market tickers.
+/// Secrets in this profile unlock shop goods and market tickers.
 pub fn discoveries(store: &MemoryStore) -> usize {
     store
-        .with_db(|db| db.query_row("SELECT COUNT(*) FROM story WHERE profile='main' AND key LIKE 'found:%'", [], |r| r.get::<_, i64>(0)))
+        .with_db(|db| db.query_row("SELECT COUNT(*) FROM story WHERE profile=?1 AND key LIKE 'found:%'", [store.game_profile()], |r| r.get::<_, i64>(0)))
         .unwrap_or(0)
         .max(0) as usize
 }

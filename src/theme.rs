@@ -199,8 +199,29 @@ pub fn windows_accent() -> Option<Rgb> {
     sys::accent_color()
 }
 
+#[cfg(test)]
+thread_local! {
+    static REDUCED_FOR_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Keep headless accessibility tests isolated from concurrent animation tests.
+#[cfg(test)]
+pub(crate) fn force_reduced_motion() -> impl Drop {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            REDUCED_FOR_TEST.set(self.0);
+        }
+    }
+    Restore(REDUCED_FOR_TEST.replace(true))
+}
+
 /// cfg `ui.reduced_motion` OR Windows "Show animations" (SPI_GETCLIENTAREAANIMATION) off.
 pub fn reduced_motion() -> bool {
+    #[cfg(test)]
+    if REDUCED_FOR_TEST.get() {
+        return true;
+    }
     REDUCED.load(Ordering::Relaxed)
 }
 

@@ -53,16 +53,16 @@ impl App {
                 let mut moved = false;
                 for f in &mut *room {
                     moved |= f.handle_event(ev);
-                    if std::mem::take(&mut f.clicked) {
+                    if std::mem::take(&mut f.clicked) && f.profile == crate::story::profile(&cfg) {
                         if let Some(line) = crate::windows::house::use_piece(&cfg, &store, &f.kind) {
-                            f.set_on(crate::windows::house::porto_barks(&cfg, &store));
+                            f.set_on(crate::windows::house::piece_on(&cfg, &store, &f.kind));
                             bubble.show(&line, f.x + crate::windows::furniture::W / 2, f.y + 20, Some(4.0));
                         }
                     }
                 }
-                if moved {
-                    crate::windows::house::save_positions(&cfg, &store, &room);
-                    crate::story::fire(&store, &cfg, "furniture_placed");
+                if moved && !crate::windows::house::save_positions(&cfg, &store, &room) {
+                    // Rebuild from the last successful save instead of leaving a false position.
+                    cfg.set_i64("game.house_rev", cfg.get_i64("game.house_rev", 0) + 1);
                 }
                 if post_signal.handle_event(ev) {
                     dialogs.open_post();

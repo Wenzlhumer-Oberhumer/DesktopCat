@@ -217,7 +217,7 @@ pub fn favorite_food(p: &Pet) -> Option<&'static Item> {
 /// Feeds `food` from the pet's own or the shared stock. Returns the reaction text.
 pub fn feed(store: &MemoryStore, p: &mut Pet, food: &str) -> Option<String> {
     let it = item(food).filter(|i| i.kind == Kind::Food)?;
-    if !money::take_item(store, &p.id.to_string(), food) {
+    if !p.current(store) || !money::take_item(store, &p.id.to_string(), food) {
         return None;
     }
     let like = liking(p, food);

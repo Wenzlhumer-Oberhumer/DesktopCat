@@ -28,55 +28,56 @@ pub fn ui(
     store: &crate::memory_store::MemoryStore,
     story: Option<&mut crate::dialogs::story_ui::StoryUi>,
 ) {
-    ui.heading(
-        RichText::new(bi("❄ Saison-Welt Zentrale", "❄ Season World Hub"))
-            .color(COL_ACCENT())
-            .size(20.0),
-    );
-    ui.label(
-        RichText::new(bi(
-            "Gestalte deinen Desktop je nach Jahreszeit & Event — mit Schneepflug, Lichterketten, Fenstersims-Effekten & interaktiven Props.",
-            "Customize your desktop by season & event — with snowplows, string lights, window-ledge accumulation & interactive props.",
-        ))
-        .color(COL_MUTED()),
-    );
-    ui.add_space(8.0);
-
-    let mut theme = cfg.get_str("season_world.theme", "auto");
-    let resolved = SeasonTheme::from_str(&theme).resolve_now();
-
-    ui.horizontal_wrapped(|ui| {
-        let active_badge = if theme == "auto" {
-            format!(
-                "{}: {} ({})",
-                bi("Aktiv", "Active"),
-                active_theme_label(resolved),
-                bi("Auto", "Auto")
-            )
-        } else {
-            format!("{}: {}", bi("Aktiv", "Active"), active_theme_label(resolved))
-        };
-        status_badge(
-            ui,
-            &active_badge,
-            COL_ACCENT(),
-            Color32::from_rgb(62, 42, 54),
-        );
-        status_badge(
-            ui,
-            bi(
-                "🛡 Vollbild-Schutz: Aktiv (kein Schnee über Vollbild-Apps)",
-                "🛡 Fullscreen Guard: Active (no snow over fullscreen apps)",
-            ),
-            COL_OK(),
-            Color32::from_rgb(30, 54, 42),
-        );
-    });
-    ui.add_space(10.0);
-
-    egui::ScrollArea::vertical()
+    egui::ScrollArea::both()
         .id_salt("season_hub_scroll")
+        .min_scrolled_height(32.0)
         .show(ui, |ui| {
+            ui.heading(
+                RichText::new(bi("❄ Saison-Welt Zentrale", "❄ Season World Hub"))
+                    .color(COL_ACCENT())
+                    .size(20.0),
+            );
+            ui.label(
+                RichText::new(bi(
+                    "Gestalte deinen Desktop je nach Jahreszeit & Event — mit Schneepflug, Lichterketten, Fenstersims-Effekten & interaktiven Props.",
+                    "Customize your desktop by season & event — with snowplows, string lights, window-ledge accumulation & interactive props.",
+                ))
+                .color(COL_MUTED()),
+            );
+            ui.add_space(8.0);
+
+            let mut theme = cfg.get_str("season_world.theme", "auto");
+            let resolved = SeasonTheme::from_str(&theme).resolve_now();
+
+            ui.horizontal_wrapped(|ui| {
+                let active_badge = if theme == "auto" {
+                    format!(
+                        "{}: {} ({})",
+                        bi("Aktiv", "Active"),
+                        active_theme_label(resolved),
+                        bi("Auto", "Auto")
+                    )
+                } else {
+                    format!("{}: {}", bi("Aktiv", "Active"), active_theme_label(resolved))
+                };
+                status_badge(
+                    ui,
+                    &active_badge,
+                    COL_ACCENT(),
+                    Color32::from_rgb(62, 42, 54),
+                );
+                status_badge(
+                    ui,
+                    bi(
+                        "🛡 Vollbild-Schutz: Aktiv (kein Schnee über Vollbild-Apps)",
+                        "🛡 Fullscreen Guard: Active (no snow over fullscreen apps)",
+                    ),
+                    COL_OK(),
+                    Color32::from_rgb(30, 54, 42),
+                );
+            });
+            ui.add_space(10.0);
+
             // The seasons-only edition gets the seven season stories here (no pets, no economy).
             if let Some(story) = story.filter(|_| seasons_only) {
                 story.show_seasons(ui, cfg, store);
@@ -116,8 +117,10 @@ pub fn ui(
                         .color(COL_TEXT()),
                 );
                 ui.add_space(6.0);
-                egui::Grid::new("season_themes_grid")
-                    .num_columns(2)
+                let columns = if ui.available_width() < 645.0 { 1 } else { 2 };
+                egui::Grid::new(("season_themes_grid", columns))
+                    .num_columns(columns)
+                    .max_col_width((ui.available_width() - 10.0) / columns as f32)
                     .spacing([10.0, 8.0])
                     .show(ui, |ui| {
                         let themes = [
@@ -165,7 +168,7 @@ pub fn ui(
                                 cfg.save();
                                 actions.push(DialogAction::SeasonChanged);
                             }
-                            if idx % 2 == 1 {
+                            if (idx + 1) % columns == 0 {
                                 ui.end_row();
                             }
                         }
@@ -379,9 +382,13 @@ fn particle_card(ui: &mut egui::Ui, cfg: &Config, theme: ActiveTheme, actions: &
         preview(ui, cfg, &p, theme);
         ui.add_space(8.0);
         let mut wind = p.wind / 200.0;
-        egui::Grid::new("particle_sliders").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+        let narrow = ui.available_width() < 425.0;
+        egui::Grid::new(("particle_sliders", narrow)).num_columns(if narrow { 1 } else { 2 }).spacing([12.0, 6.0]).show(ui, |ui| {
             let mut row = |ui: &mut egui::Ui, label: &str, slider: egui::Slider| {
                 ui.label(RichText::new(label).color(COL_TEXT()));
+                if narrow {
+                    ui.end_row();
+                }
                 let r = ui.add(slider);
                 // Clicks and keys commit at once, drags on release (no disk write per frame).
                 commit |= r.drag_stopped() || (r.changed() && !r.dragged());

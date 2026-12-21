@@ -81,10 +81,10 @@ mod tray;
 use helpers::*;
 
 enum BgResult {
-    ChatReply { reply: String, save_epoch: Option<u64> },
+    ChatReply { revision: u64, reply: String, save_epoch: Option<u64> },
     /// Streaming text-so-far of the reply currently being generated.
-    ChatPartial(String),
-    Diary { epoch: u64, key: String, text: String },
+    ChatPartial(u64, String),
+    Diary { revision: u64, epoch: u64, key: String, text: String },
     Weather(Option<WeatherInfo>),
     UpdateCheck(UpdateCheckResult),
     UpdateProgress(f32),
@@ -151,6 +151,7 @@ struct App {
     post_signal: crate::windows::post_signal::PostSignal,
     last_story_t: Instant,
     reminders: Vec<(Instant, String)>,
+    game_notice: Option<(Instant, String)>,
     last_cfg_flush: Instant,
     next_frame: Instant,
     bg_tx: Sender<BgResult>,
@@ -165,7 +166,7 @@ mod dialog_actions;
 mod input;
 mod menu;
 mod pets;
-mod story_hooks;
+pub(crate) mod story_hooks;
 mod timers;
 pub(crate) use story_hooks::post_news;
 mod window_actions;
@@ -186,6 +187,31 @@ fn apply_visibility(
     if !show_cat {
         yarn.hide();
         laser.stop();
+    }
+}
+
+impl App {
+    /// The one-shot request travels with the final onboarding click. Restarting
+    /// DesktopCat can never replay a cancelled or interrupted download.
+    fn start_first_benchmark(&self, requested: bool) {
+        if cfg!(test) || !crate::local_llm::needs_first_benchmark(&self.cfg, requested, self.smoke_test, self.seasons_only) {
+            return;
+        }
+        let (cfg, tx) = (self.cfg.clone(), self.bg_tx.clone());
+        std::thread::spawn(move || {
+            let en = cfg.get_str("language", "de") == "en";
+            let _ = tx.send(BgResult::Brain(crate::dialogs::bi(
+                "Ich teste lokale KI-Modelle. Unter Einstellungen → KI-Gehirn kannst du abbrechen.",
+                "Testing local AI models. You can cancel in Settings → AI Brain.",
+            ).into()));
+            let result = crate::local_llm::run_full_benchmark(&cfg, Default::default(), |_| {});
+            let _ = tx.send(BgResult::Brain(match result {
+                Ok(m) if en => format!("Ready! I’ll use {} on your PC 🐾", m.label()),
+                Ok(m) => format!("Fertig! Ich nutze jetzt {} auf deinem PC 🐾", m.label()),
+                Err(_) if en => "AI setup stopped. You can try again in Settings → AI Brain.".into(),
+                Err(_) => "KI-Einrichtung beendet. Du kannst sie unter Einstellungen → KI-Gehirn erneut starten.".into(),
+            }));
+        });
     }
 }
 
@@ -271,13 +297,26 @@ pub fn run_app(seasons_only: bool) {
     crate::theme::sync(&cfg); // popup menu + dialogs share the light/dark palette
 
     let store = Arc::new(MemoryStore::open_default().expect("open mochi.db"));
+    if let Err(e) = store.select_game_profile(&cfg) {
+        log_line(&format!("Cannot open the selected game profile: {e}"));
+        return;
+    }
     begin_session(&cfg, None);
     // 7.0 life sim: Kylie is pet 1; catch up the absence (≤ 24 h) and greet with a summary.
-    let mut welcome: Vec<String> = Vec::new();
+    let mut game_notice = None;
     if !seasons_only {
+        // A 6.x player already completed onboarding. Only the first new game
+        // starts as an egg. ensure_kylie never changes an existing pet's age.
+        if !cfg.get_bool("first_run_done", false) && crate::game::goals::mode(&cfg) == "story"
+            && crate::game::pet(&store, 1).is_none()
+        {
+            cfg.set_bool("game.start_as_egg", true);
+        }
         crate::game::ensure_kylie(&cfg, &store);
         crate::game::sync_kylie(&cfg, &store);
-        welcome = crate::game::sim::tick(&store, &cfg, chrono::Local::now().timestamp() as f64).lines;
+        if let Some(text) = timers::game_update(&store, &cfg, Local::now().timestamp() as f64, true) {
+            game_notice = Some((Instant::now() + Duration::from_secs(6), text));
+        }
     }
 
     crate::sprites::custom::load_from_cfg(&cfg);
@@ -361,17 +400,6 @@ pub fn run_app(seasons_only: bool) {
     }
 
     let (bg_tx, bg_rx): (Sender<BgResult>, Receiver<BgResult>) = mpsc::channel();
-    if !smoke_test && !seasons_only && crate::local_llm::needs_first_benchmark(&cfg) {
-        let (cfg, tx) = (cfg.clone(), bg_tx.clone());
-        std::thread::spawn(move || {
-            let _ = tx.send(BgResult::Brain("Ich richte mein KI-Gehirn ein und teste, welches Modell auf deinem PC am besten läuft 🧠 Das dauert eine Weile.".into()));
-            let res = crate::local_llm::run_full_benchmark(&cfg, Default::default(), |_| {});
-            let _ = tx.send(BgResult::Brain(match res {
-                Ok(m) => format!("Fertig! Ich denke ab jetzt mit {} – ganz lokal auf deinem PC 🐾", m.label()),
-                Err(e) => format!("KI-Einrichtung hat nicht geklappt ({e}). Einstellungen → KI-Gehirn hilft weiter."),
-            }));
-        });
-    }
     let pending_update: Option<(String, String, String, String, Vec<crate::updater::DeltaPatch>)> = None;
     let current_weather: Option<WeatherInfo> = None;
 
@@ -415,16 +443,12 @@ pub fn run_app(seasons_only: bool) {
     register_chat_hotkey(); // Ctrl+Alt+C opens the chat (#15)
     crate::season_world::surfaces::win_events::install();
     // ponytail: AI reminders live in memory only (lost on restart); persist if users rely on long timers.
-    let mut reminders: Vec<(Instant, String)> = Vec::new();
-    if !welcome.is_empty() {
-        welcome.truncate(5);
-        let head = crate::dialogs::bi("Während du weg warst:", "While you were away:");
-        reminders.push((Instant::now() + Duration::from_secs(6), format!("{head}\n{}", welcome.join("\n"))));
-    }
+    let reminders = Vec::new();
 
     let last_cfg_flush = Instant::now();
     let next_frame = Instant::now();
     let mut app = App {
+        game_notice,
         seasons_only, smoke_test, cfg, store, opacity, always_on_top, multi_monitor, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, photo_flash, season_world, tray_host, dialogs, pending_update, current_weather, last_care_t, last_friend_t, last_full_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, running, tick_count, frame, streaming_reply, cfg_dirty, last_zorder_fix, ctx_tracker, collectible, companions_raw, companions, companion_meet, room_raw, room, reminders, last_cfg_flush,
         post_signal: crate::windows::post_signal::PostSignal::new(app_bed_topmost),
         last_story_t: Instant::now(), next_frame, bg_tx, bg_rx,
@@ -433,12 +457,20 @@ pub fn run_app(seasons_only: bool) {
         sw_events: Vec::new(),
     };
     // One method per system (#21); order matters: input → actions → background → world → pets → timers.
+    let mut pet_rev = app.cfg.get_i64("game.pet_rev", 0);
     while app.running && !EXIT_REQUESTED.load(Ordering::SeqCst) {
         app.handle_input();
         app.handle_tray_menu();
         app.handle_dialog_actions();
         app.handle_window_actions();
         app.handle_background_results();
+        let revision = app.cfg.get_i64("game.pet_rev", 0);
+        if revision != pet_rev {
+            pet_rev = revision;
+            // Refresh the new life stage immediately, retaining the hatch animation.
+            app.pet.game_refresh = Some(crate::ago(Duration::from_secs(61)));
+        }
+        app.season_world.set_indoors(!app.seasons_only && app.season_world.mode.shows_cat() && crate::windows::house::indoors(&app.cfg));
         app.tick_world();
         app.tick_pets();
         app.tick_timers();

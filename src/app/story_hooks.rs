@@ -32,6 +32,52 @@ fn visit_declined_today(st: &Story) -> bool {
     st.get("visit_no").as_deref() == Some(Local::now().format("%Y-%m-%d").to_string().as_str())
 }
 
+pub(crate) fn evening_card(store: &MemoryStore, cfg: &Config, hour: u32) {
+    let st = Story::new(store, story::profile(cfg));
+    if hour >= 18 && cfg.get_bool("game.evening_card", false) && st.done("H12") && st.get("dayplayed:D12").is_none() {
+        fire_daily(store, cfg, "evening_after_h12");
+    }
+}
+
+pub(crate) fn snowstorm(store: &MemoryStore, cfg: &Config, theme: ActiveTheme, particles_visible: bool) {
+    if particles_visible && theme == ActiveTheme::Winter && !crate::windows::house::indoors(cfg) {
+        let snow = crate::season_world::snow::SnowProfile::from_cfg(cfg);
+        if snow.storm && snow.density > 0.0 {
+            fire_daily(store, cfg, "snowstorm_outdoors");
+        }
+    }
+}
+
+/// A resting ball under the furniture gets a small kick back into reach.
+pub(crate) fn free_yarn(store: &MemoryStore, cfg: &Config, center: i32, bottom: i32, objects: impl Iterator<Item = (i32, i32, i32)>) -> bool {
+    for (x, width, floor) in objects {
+        if (x..x + width).contains(&center) && (bottom - floor).abs() < 30 {
+            fire_daily(store, cfg, "toy_stuck");
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) fn visits(store: &MemoryStore, cfg: &Config, ts: f64) {
+    use crate::game::{goals, pets, Speed, Stage};
+    let pets = pets(store);
+    let mut home = pets.iter().filter(|p| p.active && !goals::is_away(p, ts));
+    if let Some((visitor, _)) = goals::visitor(store, ts) {
+        let speed = Speed::from_cfg(cfg);
+        let stage = |id| home.clone().find(|p| p.id == id).map(|p| p.stage(speed).0);
+        if let (Some(a), Some(b)) = (stage(1), stage(visitor)) {
+            if visitor != 1 && ((a.is_adult() && b == Stage::Baby) || (b.is_adult() && a == Stage::Baby)) {
+                fire_daily(store, cfg, "adult_meets_baby");
+            }
+        }
+    } else if home.any(|p| p.species == "cat_luna" && p.id != 1)
+        && !visit_declined_today(&Story::new(store, story::profile(cfg)))
+    {
+        fire_daily(store, cfg, "visit_invite");
+    }
+}
+
 impl App {
     pub(super) fn tick_story(&mut self) {
         if self.seasons_only || self.smoke_test {
@@ -71,46 +117,23 @@ impl App {
         }
 
         let now = Local::now();
-        // D12: the first evening after the finale, until it was played once.
-        // ponytail: no opt-in for recurring evening rituals; add the setting if they are wanted.
-        if now.hour() >= 18 && st.done("H12") && st.get("dayplayed:D12").is_none() {
-            fire_daily(store, cfg, "evening_after_h12");
+        evening_card(store, cfg, now.hour());
+        if !visible {
+            return;
         }
-        // D09: a blizzard while the pet is outdoors.
-        if visible && season_world.active_theme == ActiveTheme::Winter && !crate::windows::house::indoors(cfg) && crate::season_world::snow::SnowProfile::from_cfg(cfg).storm {
-            fire_daily(store, cfg, "snowstorm_outdoors");
-        }
-        // D11: after a confirmed visit, the visitor and the host are one adult and one baby.
-        let speed = crate::game::Speed::from_cfg(cfg);
-        let ts = now.timestamp() as f64;
-        let pets = crate::game::pets(store);
-        let stage = |id: i64| pets.iter().find(|p| p.id == id).map(|p| p.stage(speed).0);
-        if let Some((vid, _)) = crate::game::goals::visitor(store, ts) {
-            if let (Some(a), Some(b)) = (stage(1), stage(vid)) {
-                use crate::game::Stage::Baby;
-                if visible && vid != 1 && ((a.is_adult() && b == Baby) || (b.is_adult() && a == Baby)) {
-                    fire_daily(store, cfg, "adult_meets_baby");
-                }
-            }
-        }
+        snowstorm(store, cfg, season_world.active_theme, season_world.collectible_visible() && season_world.particles_enabled);
+        visits(store, cfg, now.timestamp() as f64);
         // D08: the yarn ball came to rest under a piece of furniture or the bed.
         // ponytail: horizontal overlap near the floor line, no real collision; enough for a toy.
-        if visible && yarn.visible_enabled && !yarn.is_held() && yarn.vx.abs() + yarn.vy.abs() < 1.0 {
+        if yarn.visible_enabled && !yarn.is_held() && yarn.vx.abs() + yarn.vy.abs() < 1.0 {
             use crate::windows::{furniture, toys::YARN_SIZE};
             let (yx, yb) = (yarn.x as i32 + YARN_SIZE / 2, yarn.y as i32 + YARN_SIZE);
-            let under = |x: i32, w: i32, bottom: i32| (x..x + w).contains(&yx) && (yb - bottom).abs() < 30;
-            let stuck = room.iter().any(|f| under(f.x, furniture::W, f.y + furniture::H)) || (bed.visible_enabled && under(bed.x, BED_W, bed.y + BED_H));
-            if stuck {
-                fire_daily(store, cfg, "toy_stuck");
+            let objects = room.iter().map(|f| (f.x, furniture::W, f.y + furniture::H))
+                .chain(bed.visible_enabled.then_some((bed.x, BED_W, bed.y + BED_H)));
+            if free_yarn(store, cfg, yx, yb, objects) {
+                yarn.vx = 320.0;
+                yarn.vy = -250.0;
             }
-        }
-        // D07: Luna (adopted, not the main pet, not visiting) asks to come by – once a day, never
-        // on a declined day. Accepting happens only by a click in the post.
-        // ponytail: only Luna asks (D07 is her scene); other companions' invitations need content.
-        let luna = pets.iter().find(|p| p.species == "cat_luna" && p.id != 1);
-        let visiting = crate::game::goals::visitor(store, ts).is_some();
-        if visible && luna.is_some() && !visiting && !visit_declined_today(&st) {
-            fire_daily(store, cfg, "visit_invite");
         }
     }
 }

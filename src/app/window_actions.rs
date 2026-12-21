@@ -104,6 +104,15 @@ impl App {
                         }
                         continue;
                     }
+                    let story = crate::story::Story::new(&store, crate::story::profile(cfg));
+                    if let Some(reply) = crate::story::dialogue::guarded_reply(&story, &user_msg, i18n::lang() == "en") {
+                        dialogs.push_chat_reply(reply);
+                        if !cat_fullscreen_hidden {
+                            let (ax, ay) = pet.physics.head_anchor();
+                            bubble.show(reply, ax, ay, Some(6.0));
+                        }
+                        continue;
+                    }
                     let _ = add_friendship_points(&store, "chat", None);
                     pet.physics.set_working(35.0);
                     if !cat_fullscreen_hidden {
@@ -125,6 +134,7 @@ impl App {
                     let cfg_bg = cfg.clone();
                     let char_bg = pet.character_id.clone();
                     let save_epoch = cfg.get_bool("learning.chat", false).then(|| store.memory_epoch());
+                    let revision = store.mode_revision();
                     let hist_bg = if save_epoch.is_some() { store.recent_messages(6) } else { Vec::new() };
                     let facts_bg = store.relevant_facts(cfg, &user_msg, 8);
                     let care_bg = Some(get_care_stats(&cfg));
@@ -147,7 +157,7 @@ impl App {
                         let user_name = cfg_bg.get_str("pet.user_name", "Boss");
                         let tx_part = tx.clone();
                         let mut on_partial = |t: &str| {
-                            let _ = tx_part.send(BgResult::ChatPartial(t.to_string()));
+                            let _ = tx_part.send(BgResult::ChatPartial(revision, t.to_string()));
                         };
                         let (reply, _) = ask_chat_reply(
                             &cfg_bg,
@@ -162,6 +172,7 @@ impl App {
                             &ctx_line,
                         );
                         let _ = tx.send(BgResult::ChatReply {
+                            revision,
                             reply,
                             save_epoch,
                         });
