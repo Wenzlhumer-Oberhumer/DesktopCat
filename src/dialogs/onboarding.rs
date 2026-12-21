@@ -134,7 +134,7 @@ pub fn ui(
                             let _ = ui.selectable_value(
                                 &mut st.char_id,
                                 cid.to_string(),
-                                format!("{} {} — {}", super::pet_icon(ch.emoji), ch.name, ch.species()),
+                                format!("{} {} — {}", super::dialog_text(ch.emoji), ch.name, ch.species()),
                             );
                             ui.add_space(4.0);
                         }

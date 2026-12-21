@@ -622,16 +622,38 @@ pub fn animated_number(ui: &egui::Ui, id: impl std::hash::Hash, value: f64) -> f
     a.from + (a.to - a.from) * ease_out_cubic(t)
 }
 
-// egui lays out variation selectors as separate, full-width glyphs. Remove them
-// for display only, keeping the original chat, clipboard and saved text intact.
+// egui has no shaping, so it would paint a joined emoji as its parts: 🐈‍⬛ as a
+// cat plus a black square, 👍🏽 plus a skin swatch. For display only, keep the
+// base emoji like the desktop renderer's fallback, and drop variation selectors.
+// The original chat, clipboard and saved text stay intact.
 fn dialog_text(text: &str) -> String {
-    text.replace(['\u{fe0e}', '\u{fe0f}'], "")
+    use crate::gfx::text::{is_modifier, is_selector};
+    use unicode_segmentation::UnicodeSegmentation;
+    text.graphemes(true)
+        .flat_map(|g| {
+            // Letters stay whole: Indic scripts use U+200D inside words.
+            let joined = g.chars().any(is_modifier) && !g.starts_with(char::is_alphabetic);
+            g.chars().filter(|&c| !is_selector(c)).take(if joined { 1 } else { usize::MAX })
+        })
+        .collect()
 }
 
-// egui paints joined emoji as separate glyphs. In character lists use
-// the single cat silhouette, without the black square of the colour suffix.
-fn pet_icon(emoji: &str) -> &str {
-    if emoji == "🐈‍⬛" { "🐈" } else { emoji }
+// Segoe UI Emoji gives U+FE0E/U+FE0F a 1.4 em advance. Zero it in our private
+// copy, so labels that skip dialog_text don't show a gap after the emoji.
+fn zero_selector_advance(bytes: &mut [u8]) {
+    let Ok(face) = ttf_parser::Face::parse(bytes, 0) else { return };
+    let metrics = face.tables().hhea.number_of_metrics;
+    let ids: Vec<u16> = ['\u{fe0e}', '\u{fe0f}'].into_iter().filter_map(|c| face.glyph_index(c)).map(|g| g.0).collect();
+    let tag = ttf_parser::Tag::from_bytes(b"hmtx");
+    let Some(hmtx) = ttf_parser::RawFace::parse(bytes, 0).ok().and_then(|f| f.table_records.into_iter().find(|r| r.tag == tag)) else {
+        return;
+    };
+    for id in ids.into_iter().filter(|&id| id < metrics) {
+        let at = hmtx.offset as usize + 4 * id as usize;
+        if let Some(advance) = bytes.get_mut(at..at + 2) {
+            advance.fill(0);
+        }
+    }
 }
 
 /// Keep egui's regular typography, filling in missing arrows, symbols and pet icons.
@@ -639,9 +661,10 @@ fn install_fallback_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let dir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
     for (name, file) in [("segoe_ui", "segoeui.ttf"), ("segoe_symbol", "seguisym.ttf"), ("segoe_emoji", "seguiemj.ttf")] {
-        let Ok(bytes) = std::fs::read(std::path::Path::new(&dir).join("Fonts").join(file)) else {
+        let Ok(mut bytes) = std::fs::read(std::path::Path::new(&dir).join("Fonts").join(file)) else {
             continue;
         };
+        zero_selector_advance(&mut bytes);
         fonts
             .font_data
             .insert(name.into(), Arc::new(egui::FontData::from_owned(bytes)));
@@ -1131,12 +1154,28 @@ mod tests {
 
     #[test]
     fn dialog_emoji_keep_one_snowflake_and_no_selector_gap() {
-        assert_eq!(dialog_text("❄️ Ball erst 24% ☃︎ 🐈‍⬛"), "❄ Ball erst 24% ☃ 🐈‍⬛");
+        assert_eq!(dialog_text("❄️ Ball erst 24% ☃︎ 🐈‍⬛"), "❄ Ball erst 24% ☃ 🐈");
+        assert_eq!(dialog_text("👍🏽 👩‍💻 🧙‍♀️ 1️⃣ é क्\u{200d}ष"), "👍 👩 🧙 1 é क्\u{200d}ष");
         let ctx = egui::Context::default();
         install_fallback_fonts(&ctx);
         let _ = ctx.run(Default::default(), |_| {});
         let font = egui::FontId::proportional(15.0);
         assert!(ctx.fonts(|f| f.has_glyphs(&font, "❄☃🐱🐶🐾🍪")));
+    }
+
+    #[test]
+    fn every_source_emoji_has_a_dialog_glyph_and_selectors_take_no_space() {
+        let ctx = egui::Context::default();
+        install_fallback_fonts(&ctx);
+        let _ = ctx.run(Default::default(), |_| {});
+        let font = egui::FontId::proportional(15.0);
+        let missing: Vec<_> = crate::gfx::text::source_emoji()
+            .into_iter()
+            .filter(|c| !ctx.fonts(|f| f.has_glyphs(&font, &dialog_text(c))))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
+        let width = |s: &str| ctx.fonts(|f| f.layout_no_wrap(s.into(), font.clone(), Color32::WHITE).size().x);
+        assert_eq!(width("⚙️ System"), width("⚙ System"));
     }
 
     #[test]
