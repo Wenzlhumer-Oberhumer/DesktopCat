@@ -333,15 +333,14 @@ mod tests {
 
     #[test]
     fn i18n_contains_core_keys_and_formats() {
-        set_language("de");
-        assert!(tr("menu.settings").contains("Einstellungen"));
-        assert_eq!(tr_fmt("say.saved", &[]), "Gespeichert! 🐾");
-        assert_eq!(
-            tr_fmt("say.nice_to_meet", &[("u", "Florian"), ("cname", "Kylie")]),
-            "Schön dich kennenzulernen, Florian! Ich bin Kylie 🐾"
-        );
-        set_language("en");
-        assert!(tr("menu.settings").contains("Settings"));
-        set_language("de");
+        // Other tests read the language at the same time, so it is never switched here.
+        let (de, en) = strings()["menu.settings"];
+        assert!(de.contains("Einstellungen") && en.contains("Settings"));
+        assert_eq!(strings()["say.saved"].0, "Gespeichert! 🐾");
+        assert_eq!(tr("menu.settings"), if lang() == "en" { en } else { de });
+        let (de, en) = strings()["say.nice_to_meet"];
+        let want = if lang() == "en" { en } else { de }.replace("{u}", "Florian").replace("{cname}", "Kylie");
+        assert_eq!(tr_fmt("say.nice_to_meet", &[("u", "Florian"), ("cname", "Kylie")]), want);
+        assert!(want.contains("Florian") && want.contains("Kylie") && !want.contains('{'));
     }
 }

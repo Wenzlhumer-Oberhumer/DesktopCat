@@ -229,6 +229,16 @@ impl StoryUi {
         self.section = 2;
     }
 
+    /// A replayed scene a few lines in, so several speech bubbles are on screen.
+    #[cfg(all(test, target_os = "windows"))]
+    pub(super) fn show_scene_for_capture(&mut self, st: &Story) {
+        let scene = story::book().scene("H12").unwrap();
+        self.start(st, scene, true, Vec::new(), None);
+        let says = |s: &Step| matches!(s.kind, StepKind::Say { .. });
+        let at = (3..scene.steps.len()).find(|&i| scene.steps[i - 1..=i].iter().all(says)).unwrap();
+        self.play.as_mut().unwrap().idx = at;
+    }
+
     pub fn new() -> Self {
         Self {
             profile: String::new(),

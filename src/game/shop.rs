@@ -285,7 +285,7 @@ pub fn feed(store: &MemoryStore, p: &mut Pet, food: &str) -> Option<String> {
     let n = p.prefs[food].as_f64().unwrap_or(0.0) + 1.0;
     p.prefs[food] = serde_json::json!(n);
     super::save_pet(store, p);
-    log_event(store, Some(p.id), "eat", &format!("{} hat {} gegessen", p.name, it.de));
+    log_event(store, Some(p.id), "eat", &if crate::dialogs::is_en() { format!("{} ate {}", p.name, it.en) } else { format!("{} hat {} gegessen", p.name, it.de) });
     Some(if favorite == Some(food) {
         let memory = food_memory(food).map_or("", |(de, en)| crate::dialogs::bi(de, en));
         format!("{} {memory}", crate::dialogs::bi("Mmmh, mein Lieblingsessen! 😻", "Yum, my favourite! 😻"))

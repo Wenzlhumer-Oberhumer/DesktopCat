@@ -281,7 +281,8 @@ fn date_at(w: &[&str], i: usize, today: NaiveDate) -> Option<(NaiveDate, usize)>
             return match n.get(2).filter(|y| !y.is_empty()) {
                 Some(y) => {
                     let y: i32 = y.parse().ok()?;
-                    NaiveDate::from_ymd_opt(if y < 100 { 2000 + y } else { y }, m, d)
+                    let y = if (0..100).contains(&y) { 2000 + y } else { y };
+                    NaiveDate::from_ymd_opt(y, m, d).filter(|_| (1900..2200).contains(&y))
                 }
                 None => upcoming(today, m, d),
             }.map(|d| (d, 1));
@@ -521,6 +522,7 @@ mod tests {
             ("Oma am 24.12 anrufen", "Oma anrufen", "2026-12-24"),
             ("3 Eier kaufen", "3 Eier kaufen", ""),
             ("Version 2.5 testen", "Version 2.5 testen", ""),
+            ("Fest 31.12.262142", "Fest 31.12.262142", ""),
             ("Kapitel 99:99 lesen", "Kapitel 99:99 lesen", ""),
         ] {
             assert_eq!(read(text), (title.to_string(), when.to_string()), "{text}");

@@ -89,6 +89,8 @@ function Test-InstalledPrograms([string]$Phase) {
         $log = Get-Content -Raw -LiteralPath (Join-Path $data 'buddy.log')
         $seasons = if ($name -eq 'DesktopCat-SeasonsOnly') { 'true' } else { 'false' }
         $counts = 'story embedded: scenes=91 puzzles=35 letters=17 secrets=20 roles=19'
+        # An older version has fewer scenes: only its marker counts.
+        if ($Phase -eq 'install' -and $PreviousDir) { $counts = 'story embedded: scenes=' }
         if (!$log.Contains("seasons_only=$seasons, smoke_test=true") -or
             !$log.Contains('SMOKE_TEST_OK') -or !$log.Contains($counts)) {
             throw "$Phase $name smoke markers missing or embedded story counts changed"

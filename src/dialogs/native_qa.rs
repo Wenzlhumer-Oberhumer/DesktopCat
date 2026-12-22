@@ -9,6 +9,8 @@ const CASES: &[(&str, DialogPage, [f32;2])] = &[
     ("post", Life, [720., 510.]),
     ("compact", Life, [396., 254.]),
     ("station", Life, [384., 440.]),
+    ("scene", Life, [720., 510.]),
+    ("scene_narrow", Life, [384., 440.]),
     ("snooze", Snooze, [400., 330.]),
     ("chat", Chat, [400., 460.]),
     ("chat_long", Chat, [384., 300.]),
@@ -51,6 +53,9 @@ impl eframe::App for Capture {
             }
             if name.starts_with("day") {
                 self.host.day.show_for_capture(&self.host.store, name);
+            }
+            if name.starts_with("scene") {
+                self.host.life.show_scene_for_capture(&crate::story::Story::new(&self.host.store, "main"));
             }
             if name == "chat_long" {
                 self.host.chat_state.push_user("Kylie, wo ist die erste Post?".into());

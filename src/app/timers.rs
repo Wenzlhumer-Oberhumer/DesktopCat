@@ -43,10 +43,21 @@ fn absence_recap(store: &MemoryStore, now: f64, (since, row): (f64, i64), mut li
             // Pets only visit on invitation, so this is the visit that was going on at the start.
             let visits: i64 = tx.query_row(
                 "SELECT COUNT(*) FROM stats WHERE key='visit:until' AND CAST(value AS REAL)>?1 AND CAST(value AS REAL)<=?1+?2",
-                [since, crate::game::goals::VISIT_SECS],
+                [since, crate::game::goals::VISIT_SECS + 60.0], // the mark is the last tick, up to 60 s before leaving
                 |r| r.get(0),
             )?;
             let balance: i64 = tx.query_row("SELECT COALESCE(SUM(balance), 0) FROM accounts", [], |r| r.get(0))?;
+            if buys > 0 && !lines.iter().any(|l| l.starts_with('🍽')) {
+                // The catch-up crashed after paying: its meal lines are gone, the ledger is not.
+                let mut st = tx.prepare(
+                    "SELECT ref, COUNT(*), -SUM(delta) FROM ledger
+                     WHERE id>?1 AND delta<0 AND (memo LIKE '%(Abwesenheit)' OR memo LIKE '%(Reserve)') GROUP BY ref",
+                )?;
+                for r in st.query_map([row], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))? {
+                    let (id, n, sum) = r?;
+                    lines.push(crate::game::shop::item(&id).map_or(format!("{n}× {id} ({sum}🍪)"), |i| format!("{n}× {} {} ({sum}🍪)", i.icon, i.name())));
+                }
+            }
             if lines.is_empty() && buys == 0 {
                 lines.push(bi("Hier war alles ruhig. Schön, dass du wieder da bist!", "All quiet here. Glad you're back!").to_string());
             }
@@ -54,7 +65,7 @@ fn absence_recap(store: &MemoryStore, now: f64, (since, row): (f64, i64), mut li
                 "🛒 {}: {buys} ({spent}🍪) · 🏡 {}: {visits} · 💰 {}: {balance}🍪",
                 bi("Einkäufe", "Purchases"), bi("Besuche", "Visits"), bi("Guthaben", "Balance")
             );
-            let short = format!("{}\n{summary}", bi("🐾 Während du weg warst", "🐾 While you were away"));
+            let short = format!("{}\n{summary}", recap_heading());
             tx.execute(
                 "INSERT INTO events(ts, pet_id, kind, text) VALUES (strftime('%s','now'), NULL, 'recap', ?1)",
                 [format!("{short}\n{}", lines.join("\n"))],
@@ -64,6 +75,30 @@ fn absence_recap(store: &MemoryStore, now: f64, (since, row): (f64, i64), mut li
         })
         .ok()
         .flatten()
+}
+
+fn recap_heading() -> &'static str {
+    crate::dialogs::bi("🐾 Während du weg warst", "🐾 While you were away")
+}
+
+fn queue_notice(store: &MemoryStore, slot: &mut Option<(Instant, String)>, text: String) {
+    // An absence summary that still waits to be shown (cat hidden) stays; it pushes other news aside.
+    let summary = |t: &str| t.starts_with(recap_heading());
+    let late = match slot.take_if(|(_, old)| !summary(old) && summary(&text)) {
+        Some((_, old)) => {
+            *slot = Some((Instant::now(), text));
+            old
+        }
+        None if slot.is_none() => {
+            *slot = Some((Instant::now(), text));
+            return;
+        }
+        None => text,
+    };
+    // Reports with 📖 are in the journal already; a visit hint is stale by now.
+    if late.starts_with('🐾') && !late.contains('📖') {
+        crate::game::log_event(store, None, "recap", &late);
+    }
 }
 
 /// One settlement and a single, profile-local report, including completed trips.
@@ -132,7 +167,7 @@ fn an_absence_is_summed_up_once_even_after_a_crash_in_the_catch_up() {
     let id = game::adopt(&store, "Luna", "cat_luna", game::Stage::Kitten, game::Speed::Normal, serde_json::json!({})).unwrap();
     store.with_db(|db| db.execute("DELETE FROM inventory", [])).unwrap();
     let left = game::pet(&store, id).unwrap().care_ts;
-    goals::invite(&store, id, left - 60.0);
+    goals::invite(&store, id, left + 30.0); // in the last minute, after the last tick
     let back = left + 24.0 * 3600.0;
     let total = || store.with_db(|db| db.query_row("SELECT SUM(balance) FROM accounts", [], |r| r.get::<_, i64>(0))).unwrap();
     let recaps = |s: &MemoryStore| s.with_db(|db| db.query_row("SELECT COUNT(*) FROM events WHERE kind='recap'", [], |r| r.get::<_, i64>(0))).unwrap();
@@ -152,12 +187,37 @@ fn an_absence_is_summed_up_once_even_after_a_crash_in_the_catch_up() {
     assert!(line.ends_with(&format!(": {}🍪", total())), "{text}");
     assert!(game_update(&reopened, &cfg, back + 60.0, true).is_none());
     assert_eq!(recaps(&reopened), 1);
+    // The lines of the first run are gone, but the ledger still knows what was bought.
+    let entry = game::recent_events(&reopened, 1).pop().unwrap().1;
+    let details: Vec<_> = entry.lines().skip(2).collect();
+    assert!(!details.is_empty() && details.iter().all(|l| l.contains("× ") && l.contains('🍪')), "{entry}");
+    // Another save has neither the mark nor the summary.
+    assert!(mark_absence(&reopened, back + 3600.0).is_some());
+    assert!(goals::set_mode(&cfg, &reopened, "sandbox"));
+    assert!(reopened.get_stat("recap:since").is_none() && recaps(&reopened) == 0);
+    assert!(goals::set_mode(&cfg, &reopened, "story"));
+    reopened.with_db(|db| db.execute("DELETE FROM stats WHERE key='recap:since'", [])).unwrap();
     // The running app wakes up after a night asleep: again one summary. A short nap tells nothing.
     assert!(game_update(&reopened, &cfg, back + 10.0 * 3600.0, false).is_some());
     let n = recaps(&reopened);
     let _ = game_update(&reopened, &cfg, back + 10.0 * 3600.0 + 60.0, false);
     assert_eq!((n, recaps(&reopened)), (2, 2));
     assert!(money::balance(&reopened, "bank") >= 0);
+}
+
+#[cfg(test)]
+#[test]
+fn a_waiting_notice_never_hides_the_absence_summary() {
+    let store = crate::game::test_store("notice_queue");
+    let recap = format!("{}\nx\n📖 y", recap_heading());
+    let mut slot = None;
+    queue_notice(&store, &mut slot, "🐾 News\nshort".into());
+    queue_notice(&store, &mut slot, recap.clone());
+    assert_eq!(slot.as_ref().unwrap().1, recap);
+    queue_notice(&store, &mut slot, "🐾 News\nlater".into());
+    assert_eq!(slot.unwrap().1, recap, "it stays until it was shown");
+    let journal: Vec<_> = crate::game::recent_events(&store, 9).into_iter().map(|e| e.1).collect();
+    assert_eq!(journal, ["🐾 News\nlater", "🐾 News\nshort"], "displaced news is readable, once");
 }
 
 impl App {
@@ -174,12 +234,7 @@ impl App {
             if !seasons_only {
                 let now = chrono::Local::now().timestamp() as f64;
                 if let Some(text) = game_update(store, cfg, now, false) {
-                    // Never lose a summary that is still waiting to be shown (cat hidden).
-                    if self.game_notice.is_none() {
-                        self.game_notice = Some((Instant::now(), text));
-                    } else if !text.contains('📖') {
-                        crate::game::log_event(store, None, "recap", &text); // short news is not in the journal yet
-                    }
+                    queue_notice(store, &mut self.game_notice, text);
                 }
             }
             let stats = get_care_stats(&cfg);

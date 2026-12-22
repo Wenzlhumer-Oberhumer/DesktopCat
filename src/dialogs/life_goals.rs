@@ -359,12 +359,17 @@ impl GoalsUi {
         ui.ctx().request_repaint();
     }
 
+    #[cfg(test)]
+    pub(super) fn ask_visit(&mut self, pet: i64) {
+        self.visit_confirm = (pet > 0).then_some(pet);
+    }
+
     fn visit_modal(&mut self, ctx: &egui::Context, store: &MemoryStore, pets: &[Pet], now: f64) {
         let Some(id) = self.visit_confirm else { return };
         let name = |id: i64| pets.iter().find(|p| p.id == id).map_or_else(String::new, |p| p.name.clone());
         let (mut ok, mut cancel) = (false, false);
         let resp = egui::Modal::new(egui::Id::new("visit_confirm")).show(ctx, |ui| {
-            ui.set_width(340.0);
+            ui.set_width((ctx.screen_rect().width() - 48.0).clamp(200.0, 340.0));
             ui.heading(RichText::new(bi("Besuch einladen?", "Invite for a visit?")).color(COL_ACCENT_TEXT()));
             let text = if is_en() {
                 format!("{} visits {} on your desktop for 10 minutes.", name(id), name(1))
@@ -439,15 +444,18 @@ fn achievements(ui: &mut egui::Ui, stats: &HashMap<String, String>) {
         let done = ACHIEVEMENTS.iter().filter(|a| status(a).2).count();
         let head = if is_en() { format!("🏆 Achievements · {done}/{}", ACHIEVEMENTS.len()) } else { format!("🏆 Erfolge · {done}/{}", ACHIEVEMENTS.len()) };
         ui.label(RichText::new(head).strong().size(16.0).color(COL_ACCENT_TEXT()));
-        egui::Grid::new("goal_achievements").num_columns(2).spacing([10.0, 4.0]).striped(true).show(ui, |ui| {
-            for a in ACHIEVEMENTS {
-                let (cur, target, unlocked) = status(a);
-                let icon = if unlocked { a.icon } else { "🔒" };
-                ui.label(RichText::new(format!("{icon} {}", a.name())).strong().color(if unlocked { COL_ACCENT() } else { COL_MUTED() }));
-                let progress = if unlocked || target <= 1 { String::new() } else { format!("  ({cur}/{target})") };
-                ui.label(RichText::new(format!("{}{progress}", a.text())).color(if unlocked { COL_TEXT() } else { COL_MUTED() }).size(12.5));
-                ui.end_row();
-            }
+        // Scrolls on its own, or the wide table would stretch every card below it.
+        egui::ScrollArea::horizontal().id_salt("goal_achievements").show(ui, |ui| {
+            egui::Grid::new("goal_achievements").num_columns(2).spacing([10.0, 4.0]).striped(true).show(ui, |ui| {
+                for a in ACHIEVEMENTS {
+                    let (cur, target, unlocked) = status(a);
+                    let icon = if unlocked { a.icon } else { "🔒" };
+                    ui.label(RichText::new(format!("{icon} {}", a.name())).strong().color(if unlocked { COL_ACCENT() } else { COL_MUTED() }));
+                    let progress = if unlocked || target <= 1 { String::new() } else { format!("  ({cur}/{target})") };
+                    ui.label(RichText::new(format!("{}{progress}", a.text())).color(if unlocked { COL_TEXT() } else { COL_MUTED() }).size(12.5));
+                    ui.end_row();
+                }
+            });
         });
     });
 }

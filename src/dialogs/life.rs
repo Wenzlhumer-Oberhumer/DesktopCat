@@ -150,6 +150,12 @@ impl LifeUi {
         self.story.show_station_for_capture();
     }
 
+    #[cfg(all(test, target_os = "windows"))]
+    pub(super) fn show_scene_for_capture(&mut self, st: &crate::story::Story) {
+        self.go_post();
+        self.story.show_scene_for_capture(st);
+    }
+
     /// The dialog window was opened again.
     pub fn reopened(&mut self) {
         self.story.reopened();
@@ -949,6 +955,68 @@ mod tests {
         }).unwrap_or_else(|| panic!("{de} is not on screen"));
         let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         let _ = run(vec![egui::Event::PointerMoved(pos), button(true), button(false)]);
+    }
+
+    /// At 360 px no new text runs out of its card, and the 360x320 modals stay on screen.
+    #[test]
+    fn new_life_features_fit_a_small_window() {
+        let store = game::test_store("life_small");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        game::ensure_kylie(&cfg, &store);
+        let luna = game::adopt(&store, "Luna mit langem Namen", "cat_luna", Stage::Adult, Speed::Normal, serde_json::json!({})).unwrap();
+        let now = chrono::Local::now().timestamp() as f64;
+        let ctx = egui::Context::default();
+        crate::dialogs::install_base_style(&ctx);
+        ctx.style_mut(|s| s.animation_time = 0.0);
+        let mut life = LifeUi::new();
+        // `must` has to be drawn, completely inside the window.
+        let check = |life: &mut LifeUi, height: f32, must: (&str, &str)| {
+            let (tx, _rx) = mpsc::channel();
+            let view = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(360.0, height));
+            let mut out = None;
+            for _ in 0..3 {
+                out = Some(ctx.run(egui::RawInput { screen_rect: Some(view), ..Default::default() }, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| life.show(ui, &cfg, &store, &tx));
+                }));
+            }
+            let mut found = false;
+            for s in out.unwrap().shapes {
+                if let egui::Shape::Text(t) = &s.shape {
+                    let (r, text) = (t.visual_bounding_rect(), t.galley.text());
+                    // The older achievement table scrolls sideways.
+                    if !text.trim().is_empty() && !crate::achievements::ACHIEVEMENTS.iter().any(|a| text.starts_with(a.text())) {
+                        assert!(r.left() >= 0.0 && r.right() <= 360.0, "{must:?}: {text:?} {r:?}");
+                    }
+                    found |= text.contains(bi(must.0, must.1)) && view.contains_rect(r);
+                }
+            }
+            assert!(found, "{must:?} is not on screen");
+        };
+        life.tab = 0;
+        check(&mut life, 4000.0, ("Liebt", "Loves"));
+        life.tab = 5;
+        life.goals.ask_visit(luna);
+        check(&mut life, 320.0, ("✔ Einladen", "✔ Invite"));
+        life.goals.ask_visit(0);
+        game::goals::invite(&store, luna, now);
+        check(&mut life, 4000.0, (game::goals::ACTIVITIES[1].1, game::goals::ACTIVITIES[1].2));
+        assert!(game::goals::share_activity(&store, &cfg, "tea", now));
+        check(&mut life, 4000.0, ("pusten in ihre Tassen", "blow on their cups"));
+        life.tab = 6;
+        game::log_event(&store, None, "recap", "🐾 Während du weg warst\n🛒 Einkäufe: 12 (123🍪) · 🏡 Besuche: 1 · 💰 Guthaben: 12345🍪\n🍽 Luna: 3x");
+        life.dirty = true;
+        check(&mut life, 4000.0, ("Details", "Details"));
+        life.tab = 1;
+        let said = greeted("✔ Gekauft für 12🍪".into(), shop::greet_new(&store, &cfg, luna, "home:lamp"));
+        life.say(said, true);
+        check(&mut life, 4000.0, shop::new_item_line(Stage::Adult));
+        life.tab = 7;
+        check(&mut life, 4000.0, ("📷 Zimmer fotografieren", "📷 Take a room picture"));
+        life.album_probe(&cfg, &store, false);
+        check(&mut life, 4000.0, ("💾 Ins Album", "💾 Save to album"));
+        life.album_probe(&cfg, &store, true);
+        check(&mut life, 4000.0, ("🗑 Löschen", "🗑 Delete"));
+        check(&mut life, 320.0, ("Behalten", "Keep"));
     }
 
     /// The report's details stay folded until asked for; a visit offers its activity exactly once.

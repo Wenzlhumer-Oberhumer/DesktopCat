@@ -74,8 +74,12 @@ fn lines(bytes: &[u8]) -> Vec<Prop> {
 }
 
 /// `20261222`, `20261222T140000` or `20261222T130000Z` → (time, whole day, UTC).
+/// Years beyond four digits would overflow the date arithmetic later on.
 fn stamp(v: &str) -> Option<(NaiveDateTime, bool, bool)> {
-    let v = v.trim();
+    read_stamp(v.trim()).filter(|s| (1..=9999).contains(&s.0.year()))
+}
+
+fn read_stamp(v: &str) -> Option<(NaiveDateTime, bool, bool)> {
     if v.len() == 8 {
         return Some((NaiveDate::parse_from_str(v, "%Y%m%d").ok()?.and_time(NaiveTime::MIN), true, false));
     }
@@ -431,6 +435,9 @@ mod tests {
     fn hostile_files_end_quickly() {
         for bad in ["RRULE:FREQ=DAILY;INTERVAL=0", "RRULE:FREQ=WEEKLY;BYDAY=ÄÄ,9999999999MO", "RRULE:FREQ=YEARLY;BYMONTHDAY=-99", "DURATION:P99999999999999999999D"] {
             assert!(read(&ev(&format!("DTSTART:00010101T000000Z\r\n{bad}"))).len() <= MAX_EVENTS);
+        }
+        for start in ["+2621421231T235959", "-2621420101T000000", "00000101T000000", "99991231T235959"] {
+            read(&ev(&format!("DTSTART:{start}\r\nRRULE:FREQ=WEEKLY\r\nDURATION:P400D")));
         }
         assert!(read("BEGIN:VEVENT\r\nDTSTART:\r\nEND:VEVENT\r\nEND:VEVENT\r\n").is_empty());
     }

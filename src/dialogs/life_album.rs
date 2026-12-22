@@ -159,6 +159,19 @@ impl LifeUi {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn album_probe(&mut self, cfg: &Config, store: &MemoryStore, saved: bool) {
+        let view = house::view(cfg, store, 1).unwrap();
+        let pm = house::picture(&view, "cat_mochi", "", 1.0, None).unwrap();
+        if saved {
+            self.album.preview = None;
+            self.album.delete = save(&folder(store), &pm).unwrap();
+        } else {
+            let tex = egui::Context::default().load_texture("probe", pixmap_to_color_image(&pm), Default::default());
+            self.album.preview = Some((pm, tex, folder(store)));
+        }
+    }
+
     fn album_delete(&mut self, ctx: &egui::Context) {
         let Some(path) = self.album.delete.clone() else { return };
         let (mut ok, mut cancel) = (false, false);
