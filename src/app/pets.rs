@@ -3,6 +3,32 @@ use crate::windows::pet_window::{Companion, GUEST};
 
 impl App {
     /// Cat, companions, furniture, toys and floating cards.
+    /// Quiet music and the dream above a sleeping Kylie; both keep out of games, films and meetings.
+    pub(super) fn tick_cozy(&mut self) {
+        let shown = !self.seasons_only && self.season_world.mode.shows_cat() && !self.smoke_test;
+        let p = &self.pet.physics;
+        let hidden = self.cat_fullscreen_hidden || self.paused_fullscreen || !self.pet.visible_enabled;
+        let sleeps = shown && !hidden && !p.away && p.state == PetState::Sleep && !self.bubble.is_visible() && !self.explore.is_up() && !self.play.hiding();
+        let top = self.cfg.get_bool("pet.always_on_top", true);
+        self.dream.tick(&self.cfg, &self.store, sleeps, p.head_anchor(), top);
+        if self.music_at.elapsed() < Duration::from_millis(500) {
+            return;
+        }
+        self.music_at = Instant::now();
+        let busy = self.paused_fullscreen || !self.season_world.fullscreen_monitors().is_empty() || self.ctx_tracker.current.activity == "meeting";
+        let track = if !shown || busy || !self.cfg.get_bool("music.on", false) {
+            None
+        } else {
+            let now = Local::now();
+            let (from, to) = crate::agent::quiet_hours(&self.cfg);
+            let h = now.hour();
+            let quiet = p.state == PetState::Sleep || if from <= to { (from..to).contains(&h) } else { h >= from || h < to };
+            let happy = crate::game::pet(&self.store, 1).is_none_or(|k| k.happiness >= 60.0);
+            crate::music::pick(&self.cfg, happy, quiet, || crate::game::village::song(&self.store), chrono::Datelike::month(&now), chrono::Datelike::day(&now))
+        };
+        crate::music::want(&self.cfg, track);
+    }
+
     pub(super) fn tick_pets(&mut self) {
         let seasons_only = self.seasons_only;
         let opacity = self.opacity;

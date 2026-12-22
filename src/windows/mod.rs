@@ -1,5 +1,6 @@
 pub mod bed_window;
 pub mod collectible;
+pub mod dream;
 pub mod floating_card;
 pub mod furniture;
 pub mod furniture_art;
@@ -12,6 +13,7 @@ pub mod speech_bubble;
 pub mod toy_icon;
 pub mod toys;
 pub mod update_prompt;
+pub mod village_art;
 
 pub use bed_window::BedWindow;
 pub use interaction_card::{InteractionCard, InteractionCardData, InteractionKind};

@@ -1083,8 +1083,8 @@ fn draw_outside(c: &mut Canvas, w: f32, h: f32, theme: ActiveTheme, fall: Fall, 
     }
 }
 
-/// Sky with sun, moon and stars over a strip of land.
-pub(crate) fn draw_sky(c: &mut Canvas, w: f32, h: f32, theme: ActiveTheme, fall: Fall, sky: &Sky, t: f32) {
+/// Sky with sun, moon and stars.
+pub(crate) fn draw_heaven(c: &mut Canvas, w: f32, h: f32, theme: ActiveTheme, fall: Fall, sky: &Sky, t: f32) {
     let night = sky.night();
     let grey = matches!(fall, Fall::Rain | Fall::Snow);
     let (top, bottom) = sky.colors(grey);
@@ -1114,6 +1114,12 @@ pub(crate) fn draw_sky(c: &mut Canvas, w: f32, h: f32, theme: ActiveTheme, fall:
         let col = Color::from_rgba8(255, (170.0 + 50.0 * up) as u8, (80.0 + 40.0 * up) as u8, 255);
         c.draw_ellipse_center(w * (0.1 + 0.8 * day), h * (0.62 - 0.42 * up), 11.0, 11.0, Some(&Brush::Solid(col)), None);
     }
+}
+
+/// The same over a strip of land with a few trees.
+pub(crate) fn draw_sky(c: &mut Canvas, w: f32, h: f32, theme: ActiveTheme, fall: Fall, sky: &Sky, t: f32) {
+    draw_heaven(c, w, h, theme, fall, sky, t);
+    let night = sky.night();
     let ground = ground_rgb(theme);
     c.draw_ellipse_center(w * 0.5, h + 30.0, w * 0.9, 50.0, Some(&Brush::Solid(rgb(ground))), None);
     let crown = match theme {
@@ -1144,8 +1150,9 @@ pub(crate) fn draw_fall(c: &mut Canvas, w: f32, h: f32, fall: Fall, t: f32) {
     };
     for i in 0..(n as f32 * (w / 160.0).clamp(1.0, 6.0)) as i32 {
         let fi = i as f32;
-        let y = (fi * 29.0 + t * speed * (1.0 + (i % 3) as f32 * 0.3)) % (h + 10.0) - 5.0;
-        let x = (fi * 53.0) % w + (t * 1.3 + fi).sin() * 4.0;
+        // Golden-ratio steps spread evenly at every width, without rows or clumps.
+        let y = ((fi * 0.754_877_7).fract() * (h + 10.0) + t * speed * (1.0 + (i % 3) as f32 * 0.3)) % (h + 10.0) - 5.0;
+        let x = (fi * 0.569_840_3).fract() * w + (t * 1.3 + fi).sin() * 4.0;
         if fall == Fall::Rain {
             c.draw_line(x, y, x - 2.0, y + 6.0, Pen::round(col, 1.2));
         } else {

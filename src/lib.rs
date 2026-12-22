@@ -19,6 +19,7 @@ pub mod i18n;
 pub mod llm;
 pub mod local_llm;
 pub mod memory_store;
+pub mod music;
 pub mod migrate_legacy;
 pub mod paths;
 pub mod pet_care;

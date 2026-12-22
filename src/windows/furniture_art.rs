@@ -24,11 +24,13 @@ pub(crate) struct Art<'c, 'p> {
 
 impl<'c, 'p> Art<'c, 'p> {
     pub fn new(c: &'c mut Canvas<'p>) -> Self {
-        Self { c, edge: Some(Pen::round(alpha(INK, 235), 1.4)) }
+        let mut a = Self { c, edge: None };
+        a.outline();
+        a
     }
-    /// The same without outlines.
-    pub fn soft(c: &'c mut Canvas<'p>) -> Self {
-        Self { c, edge: None }
+    /// Outlines on again after `edge = None`.
+    pub fn outline(&mut self) {
+        self.edge = Some(Pen::round(alpha(INK, 235), 1.4));
     }
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, n: u32) {
         self.c.draw_rounded_rect(RectF::new(x, y, w, h), r, r, Some(&Brush::Solid(col(n))), self.edge);

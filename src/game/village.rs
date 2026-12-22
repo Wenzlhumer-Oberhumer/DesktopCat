@@ -5,6 +5,8 @@
 //! State lives in `stats` (`village:…`), goods in the shared pantry, keepsakes as story furniture
 //! (`item:<id>`). Everything that hands out or uses up something is one transaction.
 
+use std::collections::{HashMap, HashSet};
+
 use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 use rusqlite::{params, OptionalExtension};
 
@@ -142,12 +144,82 @@ fn dice(a: u64, b: u64) -> u64 {
     x ^ (x >> 27)
 }
 
-pub fn stock(store: &MemoryStore, item: &str) -> i64 {
-    money::qty(store, "shared", item)
+/// Everything the pages show, read in three queries.
+#[derive(Default)]
+pub struct Look {
+    stats: HashMap<String, String>,
+    goods: HashMap<String, i64>,
+    pieces: HashSet<String>,
 }
 
-fn stat(store: &MemoryStore, key: &str) -> i64 {
-    store.get_stat(key).and_then(|v| v.parse().ok()).unwrap_or(0)
+impl Look {
+    pub fn new(store: &MemoryStore) -> Self {
+        Look {
+            stats: store.all_stats(),
+            goods: money::items(store, "shared").into_iter().collect(),
+            pieces: Story::new(store, store.game_profile().to_string()).keys_with_prefix("item:").into_iter().map(|(k, _)| k[5..].to_string()).collect(),
+        }
+    }
+
+    fn num(&self, key: &str) -> i64 {
+        self.stats.get(key).and_then(|v| v.parse().ok()).unwrap_or(0)
+    }
+
+    pub fn stock(&self, item: &str) -> i64 {
+        self.goods.get(item).copied().unwrap_or(0)
+    }
+
+    pub fn has_piece(&self, id: &str) -> bool {
+        self.pieces.contains(id)
+    }
+
+    pub fn bed(&self, i: usize) -> Option<Bed> {
+        Bed::parse(self.stats.get(&bed_key(i))?)
+    }
+
+    pub fn caught(&self, id: &str) -> i64 {
+        self.num(&format!("village:fish:{id}"))
+    }
+
+    pub fn knows(&self, r: &Recipe) -> bool {
+        r.known || self.stats.contains_key(&format!("village:recipe:{}", r.dish))
+    }
+
+    /// The goods a recipe would use, or None while something is missing.
+    pub fn ingredients(&self, r: &Recipe) -> Option<Vec<&'static str>> {
+        r.needs
+            .iter()
+            .map(|n| match *n {
+                // Any fish: the one there is most of.
+                "fish:" => GOODS.iter().filter(|g| g.id.starts_with("fish:")).map(|g| (self.stock(g.id), g.id)).filter(|f| f.0 > 0).max_by_key(|f| f.0).map(|f| f.1),
+                n => (self.stock(n) > 0).then_some(n),
+            })
+            .collect()
+    }
+
+    pub fn hearts(&self, guest: usize) -> i64 {
+        REGULARS.get(guest).map_or(0, |r| self.num(&format!("village:heart:{}", r.id)))
+    }
+
+    pub fn rides(&self, stop: usize) -> i64 {
+        STOPS.get(stop).map_or(0, |s| self.num(&format!("village:rides:{}", s.id)))
+    }
+
+    pub fn train_waits(&self, now: f64) -> bool {
+        self.num("village:ride_day") != day(now)
+    }
+
+    pub fn tickets(&self) -> i64 {
+        self.num("village:tickets")
+    }
+
+    pub fn paid_rounds_left(&self, now: f64) -> i64 {
+        (PAID_ROUNDS - self.num(&format!("village:fair:{}", day(now)))).max(0)
+    }
+
+    pub fn dreamed(&self, id: &str) -> i64 {
+        self.num(&format!("village:dream:{id}"))
+    }
 }
 
 // ---------- garden ----------
@@ -188,10 +260,6 @@ impl Bed {
 
 fn bed_key(i: usize) -> String {
     format!("village:bed:{i}")
-}
-
-pub fn bed(store: &MemoryStore, i: usize) -> Option<Bed> {
-    Bed::parse(&store.get_stat(&bed_key(i))?)
 }
 
 pub fn plant(store: &MemoryStore, i: usize, crop: usize, now: f64) -> bool {
@@ -306,10 +374,6 @@ pub struct Catch {
     pub note: Option<Two>,
 }
 
-pub fn caught(store: &MemoryStore, id: &str) -> i64 {
-    stat(store, &format!("village:fish:{id}"))
-}
-
 pub fn land(store: &MemoryStore, id: &str, now: f64) -> Option<Catch> {
     tx(store, |t| {
         need(BITES.iter().any(|b| b.id == id))?;
@@ -355,25 +419,9 @@ pub const RECIPES: [Recipe; 12] = [
     Recipe { dish: "dish:honeycake", needs: &["ware:flour", "ware:egg", "ware:honey"], known: false, hint: ("Was Bienen zum Geburtstag backen.", "What bees bake for birthdays.") },
 ];
 
-pub fn knows(store: &MemoryStore, r: &Recipe) -> bool {
-    r.known || store.get_stat(&format!("village:recipe:{}", r.dish)).is_some()
-}
-
 fn learn(t: &Story, dish: &str) -> rusqlite::Result<bool> {
     let fresh = RECIPES.iter().any(|r| r.dish == dish && !r.known);
     Ok(fresh && claim(t, &format!("village:recipe:{dish}"))?)
-}
-
-/// The goods that would be used, or None while something is missing.
-pub fn ingredients(store: &MemoryStore, r: &Recipe) -> Option<Vec<&'static str>> {
-    r.needs
-        .iter()
-        .map(|n| match *n {
-            // Any fish: the one there is most of.
-            "fish:" => GOODS.iter().filter(|g| g.id.starts_with("fish:")).map(|g| (stock(store, g.id), g.id)).filter(|f| f.0 > 0).max_by_key(|f| f.0).map(|f| f.1),
-            n => (stock(store, n) > 0).then_some(n),
-        })
-        .collect()
 }
 
 fn cook_in(t: &Story, r: &Recipe, uses: &[&str], now: f64) -> rusqlite::Result<bool> {
@@ -392,8 +440,9 @@ fn cook_in(t: &Story, r: &Recipe, uses: &[&str], now: f64) -> rusqlite::Result<b
 
 /// Cooks a known recipe. `Some(true)` = for the first time.
 pub fn cook(store: &MemoryStore, dish: &str, now: f64) -> Option<bool> {
-    let r = RECIPES.iter().find(|r| r.dish == dish).filter(|r| knows(store, r))?;
-    let uses = ingredients(store, r)?;
+    let look = Look::new(store);
+    let r = RECIPES.iter().find(|r| r.dish == dish).filter(|r| look.knows(r))?;
+    let uses = look.ingredients(r)?;
     tx(store, |t| cook_in(t, r, &uses, now))
 }
 
@@ -489,10 +538,6 @@ pub struct Order {
     pub served: bool,
 }
 
-pub fn hearts(store: &MemoryStore, guest: usize) -> i64 {
-    REGULARS.get(guest).map_or(0, |r| stat(store, &format!("village:heart:{}", r.id)))
-}
-
 /// How many of the three tales that many hearts have opened.
 pub fn tales(hearts: i64) -> usize {
     [1, 3, 6].iter().filter(|n| hearts >= **n).count()
@@ -523,7 +568,8 @@ pub fn orders(store: &MemoryStore, now: f64) -> Vec<Order> {
     if let Some(o) = store.get_stat("village:cafe").and_then(|s| parse_orders(&s, today)) {
         return o;
     }
-    let known: Vec<&str> = RECIPES.iter().filter(|r| knows(store, r)).map(|r| r.dish).collect();
+    let look = Look::new(store);
+    let known: Vec<&str> = RECIPES.iter().filter(|r| look.knows(r)).map(|r| r.dish).collect();
     tx(store, |t| {
         if let Some(o) = get(t, "village:cafe")?.and_then(|s| parse_orders(&s, today)) {
             return Ok(o);
@@ -623,14 +669,6 @@ pub struct Ride {
     pub souvenir: bool,
 }
 
-pub fn rides(store: &MemoryStore, stop: usize) -> i64 {
-    STOPS.get(stop).map_or(0, |s| stat(store, &format!("village:rides:{}", s.id)))
-}
-
-pub fn train_waits(store: &MemoryStore, now: f64) -> bool {
-    stat(store, "village:ride_day") != day(now)
-}
-
 /// One ride a day. The souvenir is packed together with the ticket, so closing the window
 /// during the journey loses nothing.
 pub fn ride(store: &MemoryStore, stop: usize, now: f64) -> Option<Ride> {
@@ -653,14 +691,6 @@ pub const PRIZES: [(&str, i64); 4] = [("f_teddy", 5), ("f_ballons", 8), ("f_orge
 /// Rounds a day that pay tickets; playing on is always possible.
 pub const PAID_ROUNDS: i64 = 4;
 
-pub fn tickets(store: &MemoryStore) -> i64 {
-    stat(store, "village:tickets")
-}
-
-pub fn paid_rounds_left(store: &MemoryStore, now: f64) -> i64 {
-    (PAID_ROUNDS - stat(store, &format!("village:fair:{}", day(now)))).max(0)
-}
-
 /// Ends a round: everybody gets at least one ticket. Returns how many were paid.
 pub fn finish_round(store: &MemoryStore, points: i64, now: f64) -> i64 {
     tx(store, |t| {
@@ -673,10 +703,6 @@ pub fn finish_round(store: &MemoryStore, points: i64, now: f64) -> i64 {
         Ok(n)
     })
     .unwrap_or(0)
-}
-
-pub fn has_piece(store: &MemoryStore, id: &str) -> bool {
-    Story::new(store, store.game_profile().to_string()).get(&format!("item:{id}")).is_some()
 }
 
 pub fn trade(store: &MemoryStore, prize: &str, now: f64) -> bool {
@@ -741,15 +767,15 @@ pub enum FeastState {
     NotYet,
 }
 
-pub fn feast_state(store: &MemoryStore, f: &Feast, now: f64) -> FeastState {
-    let done = |y: i32| store.get_stat(&format!("village:feast:{}:{y}", f.event)).is_some();
+pub fn feast_state(look: &Look, f: &Feast, now: f64) -> FeastState {
+    let done = |y: i32| look.stats.contains_key(&format!("village:feast:{}:{y}", f.event));
     let on = |d: DateTime<Local>| crate::seasonal_events::get_current_event(Some(d)).id == f.event;
     let today = when(now);
     if on(today) {
         let y = feast_year(f.event, today);
         return if done(y) { FeastState::Done } else { FeastState::Today(y) };
     }
-    let since = store.get_stat("village:since").and_then(|v| v.parse::<f64>().ok()).unwrap_or(now);
+    let since = look.stats.get("village:since").and_then(|v| v.parse::<f64>().ok()).unwrap_or(now);
     let mut seen = false;
     for i in 1..366 {
         let ts = now - i as f64 * 86_400.0;
@@ -778,7 +804,7 @@ pub fn arrive(store: &MemoryStore, now: f64) {
 /// `Some(true)`: with a memento (the first time this festival is celebrated).
 pub fn celebrate(store: &MemoryStore, event: &str, now: f64) -> Option<bool> {
     let f = FEASTS.iter().find(|f| f.event == event)?;
-    let (FeastState::Today(y) | FeastState::Later(y)) = feast_state(store, f, now) else { return None };
+    let (FeastState::Today(y) | FeastState::Later(y)) = feast_state(&Look::new(store), f, now) else { return None };
     tx(store, |t| {
         need(claim(t, &format!("village:feast:{}:{y}", f.event))?)?;
         let memento = t.reward(f.memento, "furniture");
@@ -854,10 +880,6 @@ pub fn pick_dream(store: &MemoryStore, now: f64, roll: u32) -> &'static Dream {
     if roll % 2 == 0 && !recent.is_empty() { recent[n % recent.len()] } else { &DREAMS[n % DREAMS.len()] }
 }
 
-pub fn dreamed(store: &MemoryStore, id: &str) -> i64 {
-    stat(store, &format!("village:dream:{id}"))
-}
-
 pub fn note_dream(store: &MemoryStore, d: &Dream, now: f64) {
     tx(store, |t| {
         tally(t, now, "dream")?;
@@ -897,11 +919,11 @@ mod tests {
         assert!(harvest(&s, 0, now + 3600.0).is_none());
         assert!(water(&s, 0, now) && !water(&s, 0, now));
         assert!(harvest(&s, 0, now + 2.2 * 3600.0).is_none());
-        assert!(bed(&s, 0).unwrap().progress(now + 2.3 * 3600.0) >= 1.0, "watering saves a quarter");
+        assert!(Look::new(&s).bed(0).unwrap().progress(now + 2.3 * 3600.0) >= 1.0, "watering saves a quarter");
         // Months later it is still ripe, and it can be picked exactly once.
         let (it, n) = harvest(&s, 0, now + 9e6).unwrap();
-        assert_eq!((it.id, stock(&s, "ware:carrot")), ("ware:carrot", n));
-        assert!(harvest(&s, 0, now + 9e6).is_none() && bed(&s, 0).is_none() && plant(&s, 0, 2, now));
+        assert_eq!((it.id, Look::new(&s).stock("ware:carrot")), ("ware:carrot", n));
+        assert!(harvest(&s, 0, now + 9e6).is_none() && Look::new(&s).bed(0).is_none() && plant(&s, 0, 2, now));
         assert!(!plant(&s, BEDS, 0, now) && !plant(&s, 1, 99, now));
     }
 
@@ -917,7 +939,7 @@ mod tests {
             let c = land(&s, "fish:silver", now).unwrap();
             assert_eq!((c.first, c.kept), (i == 0, i < BASKET));
         }
-        assert_eq!((stock(&s, "fish:silver"), caught(&s, "fish:silver")), (BASKET, BASKET + 2));
+        assert_eq!((Look::new(&s).stock("fish:silver"), Look::new(&s).caught("fish:silver")), (BASKET, BASKET + 2));
         assert!(land(&s, "find:bottle", now).unwrap().note.is_some() && land(&s, "nope", now).is_none());
         assert!(land(&s, "fish:silver", now + 86_400.0).unwrap().kept);
     }
@@ -930,21 +952,21 @@ mod tests {
         give(&s, "ware:flour", 3);
         give(&s, "ware:egg", 2);
         assert_eq!(cook(&s, "dish:pancake", now), Some(true));
-        assert_eq!((stock(&s, "ware:flour"), stock(&s, "ware:egg"), stock(&s, "dish:pancake")), (2, 1, 1));
+        assert_eq!((Look::new(&s).stock("ware:flour"), Look::new(&s).stock("ware:egg"), Look::new(&s).stock("dish:pancake")), (2, 1, 1));
         // Unknown recipes can't be cooked, only discovered.
         give(&s, "ware:honey", 1);
         assert!(cook(&s, "dish:honeycake", now).is_none());
         assert!(try_out(&s, &["ware:honey", "ware:flour"], now).is_none());
-        assert_eq!((stock(&s, "ware:honey"), stock(&s, "ware:flour")), (1, 2));
+        assert_eq!((Look::new(&s).stock("ware:honey"), Look::new(&s).stock("ware:flour")), (1, 2));
         let (r, new) = try_out(&s, &["ware:honey", "ware:flour", "ware:egg"], now).unwrap();
-        assert!(new && r.dish == "dish:honeycake" && knows(&s, r));
+        assert!(new && r.dish == "dish:honeycake" && Look::new(&s).knows(r));
         // Something missing: the recipe is not learned by accident and nothing is used.
         assert!(try_out(&s, &["ware:catnip", "ware:honey"], now).is_none());
-        assert!(!knows(&s, &RECIPES[9]));
+        assert!(!Look::new(&s).knows(&RECIPES[9]));
         give(&s, "fish:perch", 1);
         give(&s, "ware:herbs", 1);
         assert_eq!(cook(&s, "dish:grill", now), Some(true));
-        assert_eq!(stock(&s, "fish:perch"), 0, "any fish will do");
+        assert_eq!(Look::new(&s).stock("fish:perch"), 0, "any fish will do");
         // No two recipes share their goods, so trying out is never ambiguous.
         let sets: std::collections::BTreeSet<Vec<&str>> = RECIPES.iter().map(|r| { let mut n = r.needs.to_vec(); n.sort(); n }).collect();
         assert_eq!(sets.len(), RECIPES.len());
@@ -979,7 +1001,7 @@ mod tests {
         let r = serve(&s, 0, now).unwrap();
         assert_eq!((r.hearts, r.recipe, money::balance(&s, "cash:1") - before), (1, Some(REGULARS[o[0].guest].teaches), r.coins));
         assert!(r.tale.is_some() && serve(&s, 0, now).is_none(), "one wish, one dish");
-        assert_eq!(stock(&s, o[0].dish), 1);
+        assert_eq!(Look::new(&s).stock(o[0].dish), 1);
         // Everybody comes by within three days, and a yesterday left unserved costs nothing.
         let start = (day(now).div_euclid(3) + 1) * 3 - day(now);
         let mut seen = std::collections::BTreeSet::new();
@@ -987,7 +1009,7 @@ mod tests {
             seen.extend(orders(&s, now + (start + d) as f64 * 86_400.0).iter().map(|o| o.guest));
         }
         assert_eq!(seen.len(), REGULARS.len());
-        assert_eq!(hearts(&s, o[1].guest), 0);
+        assert_eq!(Look::new(&s).hearts(o[1].guest), 0);
         for r in &REGULARS {
             assert!(crate::sprites::custom::known(r.look), "{}", r.id);
             assert!(RECIPES.iter().any(|x| x.dish == r.teaches && !x.known));
@@ -999,15 +1021,15 @@ mod tests {
     fn one_ride_a_day_and_each_souvenir_once() {
         let (cfg, s) = world("village_train");
         let now = at(2026, 5, 4, 10);
-        assert!(ride(&s, 0, now).unwrap().souvenir && !train_waits(&s, now) && ride(&s, 1, now).is_none());
-        assert!(has_piece(&s, "s_muschel"));
+        assert!(ride(&s, 0, now).unwrap().souvenir && !Look::new(&s).train_waits(now) && ride(&s, 1, now).is_none());
+        assert!(Look::new(&s).has_piece("s_muschel"));
         assert!(!ride(&s, 0, now + 86_400.0).unwrap().souvenir);
-        assert_eq!((rides(&s, 0), rides(&s, 1)), (2, 0));
+        assert_eq!((Look::new(&s).rides(0), Look::new(&s).rides(1)), (2, 0));
         // A failed souvenir takes the whole ride back.
         crate::story::FAIL_AFTER.with(|f| f.set(Some("item:s_pilz")));
         let _ = ride(&s, 2, now + 2.0 * 86_400.0);
         crate::story::FAIL_AFTER.with(|f| f.set(None));
-        assert!(has_piece(&s, "s_pilz") || train_waits(&s, now + 2.0 * 86_400.0));
+        assert!(Look::new(&s).has_piece("s_pilz") || Look::new(&s).train_waits(now + 2.0 * 86_400.0));
         // Owned means placeable.
         assert!(crate::windows::house::set_placed(&cfg, &s, 1, "s_muschel", true));
     }
@@ -1020,7 +1042,7 @@ mod tests {
         assert_eq!((0..6).map(|_| finish_round(&s, 3, now)).collect::<Vec<_>>(), [3, 3, 3, 3, 0, 0]);
         assert_eq!(finish_round(&s, 0, now + 86_400.0), 1, "there is always a consolation ticket");
         assert!(trade(&s, "f_teddy", now) && !trade(&s, "f_teddy", now));
-        assert_eq!(tickets(&s), 8, "a refused trade costs nothing");
+        assert_eq!(Look::new(&s).tickets(), 8, "a refused trade costs nothing");
         assert!(!trade(&s, "s_muschel", now));
         assert_eq!([0.0, 0.2, -0.4, 0.6, 1.0].map(cans_hit), [6, 4, 2, 1, 0]);
     }
@@ -1031,16 +1053,16 @@ mod tests {
         let start = at(2026, 5, 4, 10);
         arrive(&s, start);
         let f = |id: &str| FEASTS.iter().find(|f| f.event == id).unwrap();
-        assert_eq!(feast_state(&s, f("spring"), start), FeastState::Today(2026));
-        assert_eq!(feast_state(&s, f("autumn"), start), FeastState::NotYet, "before the first visit nothing was missed");
+        assert_eq!(feast_state(&Look::new(&s), f("spring"), start), FeastState::Today(2026));
+        assert_eq!(feast_state(&Look::new(&s), f("autumn"), start), FeastState::NotYet, "before the first visit nothing was missed");
         assert_eq!(celebrate(&s, "spring", start), Some(true));
-        assert_eq!((celebrate(&s, "spring", start), feast_state(&s, f("spring"), start)), (None, FeastState::Done));
+        assert_eq!((celebrate(&s, "spring", start), feast_state(&Look::new(&s), f("spring"), start)), (None, FeastState::Done));
         let winter = at(2027, 1, 20, 10);
-        assert_eq!(feast_state(&s, f("winter"), winter), FeastState::Today(2026), "one winter, one festival");
-        assert_eq!(feast_state(&s, f("new_year"), winter), FeastState::Later(2027));
+        assert_eq!(feast_state(&Look::new(&s), f("winter"), winter), FeastState::Today(2026), "one winter, one festival");
+        assert_eq!(feast_state(&Look::new(&s), f("new_year"), winter), FeastState::Later(2027));
         assert_eq!(celebrate(&s, "new_year", winter), Some(true));
         assert_eq!(celebrate(&s, "summer", winter), Some(true));
-        assert!(has_piece(&s, "m_summer") && knows(&s, &RECIPES[11]));
+        assert!(Look::new(&s).has_piece("m_summer") && Look::new(&s).knows(&RECIPES[11]));
         // Next spring is a new festival, but the memento came last year.
         assert_eq!(celebrate(&s, "spring", at(2027, 4, 1, 9)), Some(false));
         assert_eq!(feast_now(at(2026, 12, 31, 20)).event, "new_year");
@@ -1056,7 +1078,7 @@ mod tests {
         assert_ne!(pick_dream(&s, now + 9e5, 10).id, "fish", "a long time ago");
         note_dream(&s, &DREAMS[0], now);
         note_dream(&s, &DREAMS[0], now);
-        assert_eq!((dreamed(&s, "fish"), stat(&s, "year:2026:dream")), (2, 2));
+        assert_eq!((Look::new(&s).dreamed("fish"), Look::new(&s).num("year:2026:dream")), (2, 2));
         assert_eq!(song(&s), SONGS[0].2);
         set_song(&s, [1, 2, 0x80, 255]);
         assert_eq!(song(&s), [1, 2, 0x80, 255]);

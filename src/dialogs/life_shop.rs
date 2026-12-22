@@ -37,7 +37,7 @@ impl LifeUi {
         }
     }
 
-    fn account_combo(&mut self, ui: &mut egui::Ui, salt: &str, label: &str) {
+    pub(super) fn account_combo(&mut self, ui: &mut egui::Ui, salt: &str, label: &str) {
         let accs = self.accounts();
         if !accs.contains(&self.buyer) {
             self.buyer = "bank".into();

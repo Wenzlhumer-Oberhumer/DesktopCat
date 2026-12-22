@@ -31,7 +31,31 @@ const CASES: &[(&str, DialogPage, [f32;2])] = &[
     ("quarrel", Life, [940., 1500.]),
 ];
 
+/// The village (8.0) in its own run: one window may only stay open for 90 seconds.
+const VILLAGE: &[(&str, DialogPage, [f32;2])] = &[
+    ("v_map", Life, [940., 760.]),
+    ("v_map-narrow", Life, [384., 700.]),
+    ("v_market", Life, [940., 860.]),
+    ("v_garden", Life, [940., 860.]),
+    ("v_garden-narrow", Life, [384., 860.]),
+    ("v_beach", Life, [940., 1060.]),
+    ("v_kitchen", Life, [940., 1160.]),
+    ("v_kitchen-narrow", Life, [384., 1160.]),
+    ("v_cafe", Life, [940., 1060.]),
+    ("v_station", Life, [940., 860.]),
+    ("v_ride", Life, [940., 660.]),
+    ("v_fair", Life, [940., 860.]),
+    ("v_cans", Life, [940., 660.]),
+    ("v_cups", Life, [940., 660.]),
+    ("v_pairs", Life, [384., 660.]),
+    ("v_band", Life, [940., 860.]),
+    ("v_band-narrow", Life, [384., 760.]),
+    ("v_dreams", Life, [940., 760.]),
+    ("v_feasts", Life, [940., 860.]),
+];
+
 struct Capture {
+    cases: &'static [(&'static str, DialogPage, [f32;2])],
     host: DialogHostApp,
     index: usize,
     frames: u32,
@@ -42,11 +66,11 @@ struct Capture {
 
 impl eframe::App for Capture {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        if self.index >= CASES.len() || self.started.elapsed() > Duration::from_secs(90) {
+        if self.index >= self.cases.len() || self.started.elapsed() > Duration::from_secs(90) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        let (name,page,size) = CASES[self.index];
+        let (name,page,size) = self.cases[self.index];
         if self.frames == 0 {
             self.host.switch_page(ctx,page);
             self.host.fit_on_open = false;
@@ -62,6 +86,9 @@ impl eframe::App for Capture {
             }
             if name.starts_with("travel") || matches!(name, "editor" | "quarrel") {
                 self.host.life.show_travel_for_capture(&self.host.cfg, &self.host.store, name);
+            }
+            if name.starts_with("v_") {
+                self.host.life.show_village_for_capture(&self.host.store, name);
             }
             if name.starts_with("scene") {
                 self.host.life.show_scene_for_capture(&crate::story::Story::new(&self.host.store, "main"));
@@ -98,12 +125,22 @@ impl eframe::App for Capture {
 #[test]
 #[ignore = "opens a native Windows dialog briefly and saves only its own frames"]
 fn windows_dialog_screens() {
+    capture("qa_native_dialog", CASES, Onboarding, true);
+}
+
+#[test]
+#[ignore = "opens a native Windows dialog briefly and saves only its own frames"]
+fn windows_village_screens() {
+    capture("qa_native_village", VILLAGE, Life, false);
+}
+
+fn capture(profile: &str, cases: &'static [(&'static str, DialogPage, [f32;2])], first: DialogPage, egg: bool) {
     use winit::platform::windows::EventLoopBuilderExtWindows;
-    let store = Arc::new(crate::game::test_store("qa_native_dialog"));
+    let store = Arc::new(crate::game::test_store(profile));
     let cfg = Config::load(store.path.with_file_name("config.json"));
     cfg.set_bool("ai.enabled",false);
     cfg.set_bool("ui.reduced_motion",true);
-    cfg.set_bool("game.start_as_egg",true);
+    cfg.set_bool("game.start_as_egg",egg);
     crate::game::ensure_kylie(&cfg,&store);
     crate::theme::sync(&cfg);
     let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/qa-native");
@@ -111,17 +148,17 @@ fn windows_dialog_screens() {
     let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let written = count.clone();
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size(CASES[0].2).with_active(false).with_transparent(true),
+        viewport: egui::ViewportBuilder::default().with_inner_size(cases[0].2).with_active(false).with_transparent(true),
         event_loop_builder: Some(Box::new(|builder| { builder.with_any_thread(true); })),
         ..Default::default()
     };
     eframe::run_native("DesktopCat QA",options,Box::new(move |cc| {
         install_base_style(&cc.egui_ctx);
-        let mut host = DialogHostApp::new(cfg,store,false,Onboarding,mpsc::channel().1,mpsc::channel().0);
+        let mut host = DialogHostApp::new(cfg,store,false,first,mpsc::channel().1,mpsc::channel().0);
         host.apply_theme(&cc.egui_ctx);
-        Ok(Box::new(Capture {host,index:0,frames:0,started:Instant::now(),out,count:written}))
+        Ok(Box::new(Capture {cases,host,index:0,frames:0,started:Instant::now(),out,count:written}))
     })).unwrap();
-    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst),CASES.len());
+    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst),cases.len());
 }
 
 /// Regression (first start): after a dialog was hidden (onboarding's last button, the title-bar X),

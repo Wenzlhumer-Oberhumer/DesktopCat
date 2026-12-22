@@ -19,8 +19,10 @@ mod life_goals;
 mod life_album;
 #[path = "life_visit.rs"]
 mod life_visit;
+#[path = "life_village.rs"]
+mod life_village;
 
-const TABS: [(&str, &str); 11] = [
+const TABS: [(&str, &str); 12] = [
     ("🐾 Tiere", "🐾 Pets"),
     ("🛒 Laden", "🛒 Shop"),
     ("🏦 Bank", "🏦 Bank"),
@@ -32,10 +34,12 @@ const TABS: [(&str, &str); 11] = [
     ("⚙ Optionen", "⚙ Options"),
     ("✉ Post", "✉ Post"),
     ("🧳 Reisen", "🧳 Travel"),
+    ("🏡 Dorf", "🏡 Village"),
 ];
 const MAX_PETS: usize = 6;
 const SHOP_TAB: usize = 1;
 const POST_TAB: usize = 9;
+const VILLAGE_TAB: usize = 11;
 
 /// Desktop mode hides work (3) and market (4) via cfg flags (see `game::goals::set_mode`).
 fn tab_hidden(cfg: &Config, i: usize) -> bool {
@@ -90,6 +94,7 @@ pub struct LifeUi {
     own: crate::sprites::custom::CustomChar,
     looks: HashMap<i64, crate::sprites::custom::CustomChar>,
     visit: life_visit::VisitUi,
+    village: life_village::VillageUi,
     // shop
     qty: HashMap<&'static str, i64>,
     buyer: String,
@@ -132,6 +137,7 @@ impl LifeUi {
             own: crate::sprites::custom::CustomChar::preset("cat"),
             looks: HashMap::new(),
             visit: Default::default(),
+            village: Default::default(),
             qty: HashMap::new(),
             buyer: "bank".into(),
             gift_to: "shared".into(),
@@ -356,6 +362,7 @@ impl LifeUi {
                 7 => self.tab_house(ui, cfg, store),
                 8 => self.tab_options(ui, cfg, store, tx),
                 10 => self.tab_visit(ui, cfg, store),
+                VILLAGE_TAB => self.tab_village(ui, cfg, store),
                 _ => self.story.show_post(ui, cfg, store),
             }
         });
@@ -894,6 +901,10 @@ impl LifeUi {
                 }
             });
             ui.label(RichText::new(bi("Beeinflusst Preise und Löhne.", "Affects prices and wages.")).color(COL_MUTED()).size(12.5));
+        });
+        section_card(ui, |ui| {
+            ui.label(RichText::new(bi("🎶 Musik", "🎶 Music")).strong().size(16.0).color(COL_ACCENT_TEXT()));
+            life_village::music_controls(ui, cfg);
         });
         section_card(ui, |ui| {
             ui.label(RichText::new(bi("🧩 Spielsysteme", "🧩 Game systems")).strong().size(16.0).color(COL_ACCENT_TEXT()));

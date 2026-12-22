@@ -158,6 +158,8 @@ struct App {
     visit_prop: Option<crate::windows::furniture::Furniture>,
     explore: explore::Explore,
     mischief: mischief::Mischief,
+    dream: crate::windows::dream::DreamBubble,
+    music_at: Instant,
     play: play::Play,
     /// Good moment for pranks, refreshed twice a second.
     calm: (Instant, bool),
@@ -465,6 +467,8 @@ pub fn run_app(seasons_only: bool) {
         visit_prop: None,
         explore: explore::Explore::new(),
         mischief: mischief::Mischief::new(),
+        dream: Default::default(),
+        music_at: Instant::now(),
         play: play::Play::new(always_on_top),
         calm: (Instant::now(), false),
         giant,
@@ -495,6 +499,7 @@ pub fn run_app(seasons_only: bool) {
         app.tick_timers();
         app.tick_mind();
         app.tick_story();
+        app.tick_cozy();
 
         // Fixed 60 FPS pacing: sleep only the remainder of this frame.
         app.next_frame += app.frame;
