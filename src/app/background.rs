@@ -5,7 +5,7 @@ impl App {
     pub(super) fn handle_background_results(&mut self) {
         let seasons_only = self.seasons_only;
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
-        let App { cfg, store, pet, bubble, update_prompt, dialogs, pending_update, current_weather, running, streaming_reply, bg_rx, .. } = self;
+        let App { cfg, store, pet, bubble, update_prompt, dialogs, pending_update, current_weather, running, streaming_reply, bg_rx, mind, ctx_tracker, .. } = self;
         // Background task results (AI, Weather, Auto-updater)
         while let Ok(res) = bg_rx.try_recv() {
             match res {
@@ -105,7 +105,8 @@ impl App {
                 }
                 BgResult::Thought(n) => {
                     // She was asked something or hidden in the meantime: keep the thought to herself.
-                    if !cat_fullscreen_hidden && !bubble.is_visible() && pet.visible_enabled {
+                    if !cat_fullscreen_hidden && !bubble.is_visible() && pet.visible_enabled
+                        && !mind.focusing && ctx_tracker.current.activity != "meeting" {
                         super::mind::speak(&n, store, cfg, pet, bubble, Local::now().timestamp());
                     }
                 }

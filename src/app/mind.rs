@@ -19,6 +19,7 @@ const STRETCH: [(PetState, f32, &str, &str); 6] = [
 
 pub(super) struct Mind {
     looked: Instant,
+    decided: Instant,
     thought: Instant,
     synced: Option<Instant>,
     /// Timestamps: at the PC since, last seen.
@@ -41,7 +42,7 @@ fn active(since: &mut i64, seen: &mut i64, now: i64, idle: i64) -> i64 {
 impl Mind {
     pub(super) fn new() -> Self {
         let now = Local::now().timestamp();
-        Self { looked: Instant::now(), thought: crate::ago(Duration::from_secs(24 * 3600)), synced: None, active_since: now, seen: now, focusing: false, stretch: None }
+        Self { looked: Instant::now(), decided: Instant::now(), thought: crate::ago(Duration::from_secs(24 * 3600)), synced: None, active_since: now, seen: now, focusing: false, stretch: None }
     }
 
     pub(super) fn start_stretch(&mut self) {
@@ -120,13 +121,22 @@ impl App {
             std::thread::spawn(move || sync_link(&store, &cfg, &url));
         }
 
-        if hidden || bubble.is_visible() || icard.is_visible() || input_bar.visible || mind.stretch.is_some() || play.busy() || mischief.busy() {
+        // Reading the plan takes a moment: every ten seconds is early enough.
+        if mind.decided.elapsed() < Duration::from_secs(10) {
             return;
         }
+        // World-only mode keeps no cat to hide, but its bubble is covered by a fullscreen game too:
+        // an unseen reminder must not count as said.
+        let covered = !self.season_world.mode.shows_cat() && !self.season_world.collectible_visible();
+        if self.cat_fullscreen_hidden || covered || bubble.is_visible() || icard.is_visible() || input_bar.visible || mind.stretch.is_some() || play.busy() || mischief.busy() {
+            return;
+        }
+        mind.decided = Instant::now();
         let mut w = agent::look(store, cfg, now);
         w.active_min = active_min;
         w.present = idle < 120;
-        w.busy = mind.focusing || ctx_tracker.current.activity == "meeting" || Local::now().timestamp() < cfg.get_f64("daily.interaction_pause_until", 0.0) as i64;
+        // Without a cat on the desktop only what the player asked for is shown.
+        w.busy = hidden || mind.focusing || ctx_tracker.current.activity == "meeting" || Local::now().timestamp() < cfg.get_f64("daily.interaction_pause_until", 0.0) as i64;
         w.battery = ctx_tracker.current.battery.filter(|_| ctx_tracker.current.on_battery);
         w.ai = mind.thought.elapsed() > Duration::from_secs(4 * 3600) && cfg.get_bool("ai.enabled", true)
             && !crate::local_llm::BENCH_BUSY.load(std::sync::atomic::Ordering::Relaxed) && crate::llm::is_ready(cfg);

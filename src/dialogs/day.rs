@@ -45,6 +45,7 @@ const KINDS: [(Kind, &str, &str, &str, &str); 5] = [
 const REPEATS: [(&str, &str, &str); 5] = [("", "einmal", "once"), ("day", "täglich", "daily"), ("week", "wöchentlich", "weekly"), ("month", "monatlich", "monthly"), ("year", "jährlich", "yearly")];
 
 fn head(ui: &mut egui::Ui, de: &str, en: &str) {
+    ui.set_min_width(ui.available_width()); // all cards equally wide
     ui.label(RichText::new(bi(de, en)).strong().size(16.0).color(COL_ACCENT_TEXT()));
 }
 
@@ -60,6 +61,23 @@ impl DayUi {
     pub(super) fn reopened(&mut self) {
         self.snap = None;
         self.confirm_delete = None;
+    }
+
+    /// Example data for the screenshots.
+    #[cfg(test)]
+    pub(super) fn show_for_capture(&mut self, store: &MemoryStore, name: &str) {
+        let now = Local::now();
+        if planner::all(store).is_empty() {
+            for (k, t) in [(Kind::Event, "Zahnarzt morgen um 15 Uhr"), (Kind::Event, "Mittagessen mit Lina heute um 23:30"), (Kind::Birthday, "Oma 2.1."), (Kind::Task, "Müll rausbringen am Freitag"), (Kind::Task, "Fenster putzen"), (Kind::Capsule, "Für Silvester 31.12.")] {
+                planner::save(store, &planner::read_item(k, t, now.naive_local()));
+            }
+            planner::add_cards(store, "Hund = dog\nKatze = cat\nSchnee = snow");
+            for (n, m) in [(0, 25), (1, 70), (2, 45)] { planner::add_focus(store, now.date_naive() - chrono::Duration::days(n), m) }
+            agent::remember(store, &agent::Nudge { kind: agent::Kind::Break, item: None, why: "Du bist seit 75 Min. ohne richtige Pause am PC.".into(), text: "🧘 Wir sitzen schon lange. Streckst du dich kurz mit mir?".into() }, now.timestamp());
+        }
+        self.snap = None;
+        self.tab = match name { "day_calendar" => Tab::Calendar, "day_learn" => Tab::Learn, "day_why" => Tab::Why, _ => Tab::Today };
+        self.line = "Kino am Samstag um 20 Uhr".into();
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &Arc<MemoryStore>, actions: &mut Vec<DialogAction>) {
@@ -316,6 +334,7 @@ impl DayUi {
                 let start = first - chrono::Duration::days(first.weekday().num_days_from_monday() as i64);
                 for n in 0..42 {
                     let d = start + chrono::Duration::days(n);
+                    if n % 7 == 0 && d > first && d.month() != first.month() { break }
                     if d.month() == first.month() {
                         let busy = !planner::on_day(&s.items, d).is_empty();
                         let text = RichText::new(format!("{}{}", d.day(), if busy { " •" } else { "" }));

@@ -16,6 +16,11 @@ const CASES: &[(&str, DialogPage, [f32;2])] = &[
     ("settings", Settings, [720., 510.]),
     ("tree", CharacterTree, [720., 510.]),
     ("friends", Friendship, [720., 510.]),
+    ("day", Day, [940., 900.]),
+    ("day_small", Day, [396., 420.]),
+    ("day_calendar", Day, [940., 760.]),
+    ("day_learn", Day, [720., 510.]),
+    ("day_why", Day, [940., 900.]),
 ];
 
 struct Capture {
@@ -29,7 +34,7 @@ struct Capture {
 
 impl eframe::App for Capture {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        if self.index >= CASES.len() || self.started.elapsed() > Duration::from_secs(40) {
+        if self.index >= CASES.len() || self.started.elapsed() > Duration::from_secs(90) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
@@ -43,6 +48,9 @@ impl eframe::App for Capture {
             if name == "station" {
                 assert!(crate::story::Story::new(&self.host.store, "main").skip_intro());
                 self.host.life.show_station_for_capture();
+            }
+            if name.starts_with("day") {
+                self.host.day.show_for_capture(&self.host.store, name);
             }
             if name == "chat_long" {
                 self.host.chat_state.push_user("Kylie, wo ist die erste Post?".into());

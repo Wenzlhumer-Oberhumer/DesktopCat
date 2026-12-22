@@ -785,6 +785,7 @@ pub fn section_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui))
         .fill(COL_PANEL())
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(14))
+        .stroke(Stroke::new(1.0, Color32::TRANSPARENT)) // same width as at the end, or every card drifts to the left
         .begin(ui);
     add_contents(&mut prepared.content_ui);
     let outer = prepared.content_ui.min_rect().expand(14.0);
