@@ -270,6 +270,28 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
     match kind {
         "fruehstueckstisch" | "lieferkorb" | "leuchtende_fensterbank" | "t02_taktgeber" |
         "t02_blumentopf" | "t09_nachrichtenschal" | "t09_neunte_naht" | "g20_matte" => story_drawing(c, kind, on),
+        // The result of a shared visit; stands beside the pets until the guest leaves.
+        "visit:tea" => {
+            c.draw_rounded_rect(RectF::new(8.0, 98.0, 80.0, 9.0), 4.0, 4.0, Some(&solid(196, 140, 92)), Some(outline));
+            c.draw_line(50.0, 82.0, 62.0, 74.0, Pen::round(rgb(222, 120, 110), 5.0)); // spout
+            c.draw_ellipse_center(40.0, 84.0, 15.0, 13.0, Some(&solid(222, 120, 110)), Some(outline));
+            c.draw_ellipse_center(40.0, 70.0, 3.0, 3.0, Some(&solid(255, 224, 150)), Some(outline));
+            for x in [16.0, 76.0] {
+                c.draw_rounded_rect(RectF::new(x - 7.0, 86.0, 14.0, 12.0), 4.0, 4.0, Some(&solid(255, 246, 228)), Some(outline));
+                let steam = Pen::round(Color::from_rgba8(255, 255, 255, 210), 2.4);
+                c.draw_line(x - 2.0, 82.0, x + 2.0, 76.0, steam);
+                c.draw_line(x + 2.0, 76.0, x - 2.0, 70.0, steam);
+            }
+        }
+        "visit:globe" => {
+            c.draw_ellipse_center(48.0, 70.0, 30.0, 30.0, Some(&solid(176, 214, 242)), Some(outline));
+            c.draw_ellipse_center(48.0, 92.0, 22.0, 7.0, Some(&solid(250, 252, 255)), None);
+            c.draw_polygon(&[(48.0, 52.0), (60.0, 88.0), (36.0, 88.0)], Some(&solid(84, 150, 104)), Some(outline));
+            for (x, y) in [(28.0, 62.0), (36.0, 50.0), (58.0, 54.0), (68.0, 66.0), (64.0, 80.0), (30.0, 78.0), (48.0, 46.0)] {
+                c.draw_ellipse_center(x, y, 2.0, 2.0, Some(&solid(255, 255, 255)), None);
+            }
+            c.draw_rounded_rect(RectF::new(24.0, 97.0, 48.0, 15.0), 5.0, 5.0, Some(&solid(150, 96, 66)), Some(outline));
+        }
         // ponytail: decoration rewards borrow the nearest existing drawing (signs, cones and the
         // ticket pocket fall back to the lamp below); give them their own once someone draws them.
         "g11_korb" => story_drawing(c, "lieferkorb", false),

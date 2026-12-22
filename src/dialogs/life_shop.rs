@@ -95,7 +95,9 @@ impl LifeUi {
         ui.add_space(8.0);
 
         for kind in [shop::Kind::Food, shop::Kind::Toy, shop::Kind::Furniture, shop::Kind::Wear] {
-            let items: Vec<_> = shop::CATALOG.iter().filter(|i| i.kind == kind && shop::in_season(i)).collect();
+            let mut items: Vec<_> = shop::CATALOG.iter().filter(|i| i.kind == kind && shop::in_season(i)).collect();
+            // Favourites the payer's purse can afford come first (stable: the rest keeps its order).
+            items.sort_by_key(|i| !self.fans(i).any(|p| self.balance_of(&p.cash_account()) >= shop::price(cfg, i)));
             if items.is_empty() {
                 continue;
             }
@@ -107,6 +109,13 @@ impl LifeUi {
             });
         }
         self.inventory(ui, cfg, store);
+    }
+
+    /// Pets with this favourite food: the one whose purse pays, or everyone active for the bank.
+    fn fans<'a>(&'a self, it: &'a shop::Item) -> impl Iterator<Item = &'a Pet> {
+        self.snap.pets.iter().filter(move |p| {
+            p.active && (self.buyer == "bank" || self.buyer == p.cash_account()) && shop::favorite_food(p).is_some_and(|f| f.id == it.id)
+        })
     }
 
     /// One catalog line. `gate` = (buyer's stage, discoveries) for the unlock rule.
@@ -123,6 +132,10 @@ impl LifeUi {
                 ui.label(RichText::new(format!("{price}🍪")).strong().color(if offer { COL_OK() } else { COL_TEXT() }));
                 if offer {
                     ui.label(RichText::new("−30 %").color(COL_OK()).size(12.0));
+                }
+                let fans: Vec<&str> = self.fans(it).map(|p| p.name.as_str()).collect();
+                if !fans.is_empty() {
+                    ui.label(RichText::new(format!("❤ {}", fans.join(", "))).color(COL_ACCENT_TEXT()).size(12.5)).on_hover_text(bi("Lieblingsessen", "Favourite food"));
                 }
                 if !shop::unlocked(it, gate.0, gate.1) {
                     let (stage, finds) = shop::needs(it);

@@ -15,6 +15,8 @@ mod life_work;
 mod life_house;
 #[path = "life_goals.rs"]
 mod life_goals;
+#[path = "life_album.rs"]
+mod life_album;
 
 const TABS: [(&str, &str); 10] = [
     ("🐾 Tiere", "🐾 Pets"),
@@ -96,6 +98,7 @@ pub struct LifeUi {
     charts: HashMap<&'static str, Vec<f64>>,
     chart_day: String,
     goals: life_goals::GoalsUi,
+    album: life_album::AlbumUi,
     story: super::story_ui::StoryUi,
     news: (bool, Option<Instant>),
 }
@@ -131,6 +134,7 @@ impl LifeUi {
             charts: HashMap::new(),
             chart_day: String::new(),
             goals: Default::default(),
+            album: Default::default(),
             story: Default::default(),
             news: (false, None),
         }
@@ -591,6 +595,9 @@ impl LifeUi {
                     let cash = self.snap.cash.get(&p.id).copied().unwrap_or(0);
                     let fav = shop::favorite_food(p).map_or_else(String::new, |f| format!("   ·   {} {} {}", bi("Liebt", "Loves"), f.icon, f.name()));
                     ui.label(RichText::new(format!("👛 {cash}🍪{fav}")).color(COL_TEXT()));
+                    if let Some((de, en)) = shop::favorite_food(p).and_then(|f| shop::food_memory(f.id)) {
+                        ui.label(RichText::new(bi(de, en)).italics().color(COL_MUTED()).size(12.5));
+                    }
                 });
             });
             ui.add_space(4.0);
@@ -771,10 +778,20 @@ impl LifeUi {
             }
             let now = chrono::Local::now().timestamp() as f64;
             for (ts, text) in &self.snap.events {
+                // Long reports show their first two lines; the rest unfolds.
+                let (head, details) = match text.match_indices('\n').nth(1) {
+                    Some((i, _)) => (&text[..i], Some(&text[i + 1..])),
+                    None => (text.as_str(), None),
+                };
                 ui.horizontal_wrapped(|ui| {
                     ui.add_sized([110.0, 18.0], egui::Label::new(RichText::new(rel_time(now - ts)).color(COL_MUTED()).size(12.5)));
-                    ui.label(RichText::new(text).color(COL_TEXT()));
+                    ui.label(RichText::new(head).color(COL_TEXT()));
                 });
+                if let Some(details) = details {
+                    egui::CollapsingHeader::new("Details").id_salt(("journal", ts.to_bits(), text)).show(ui, |ui| {
+                        ui.label(RichText::new(details).color(COL_TEXT()));
+                    });
+                }
             }
         });
     }
@@ -860,13 +877,23 @@ impl LifeUi {
     }
 }
 
+fn greeted(msg: String, reaction: Option<String>) -> String {
+    reaction.map_or(msg.clone(), |r| format!("{msg}   {r}"))
+}
+
 /// The single executor for confirmed actions. `ok` comes from `confirm_modal` only.
 fn execute(p: &Pending, cfg: &Config, store: &MemoryStore, ok: Consent) -> Result<String, MoneyError> {
     let pet = |id: i64| game::pet(store, id).ok_or(MoneyError::Invalid);
     match p {
-        Pending::Buy { account, item, n } => shop::buy(store, cfg, account, "shared", item, *n, ok).map(|t| format!("✔ {} {t}🍪", bi("Gekauft für", "Bought for"))),
+        Pending::Buy { account, item, n } => shop::buy(store, cfg, account, "shared", item, *n, ok).map(|t| {
+            // The purse's pet greets it; what the bank pays for is Kylie's to inspect.
+            let who = account.strip_prefix("cash:").and_then(|s| s.parse().ok()).unwrap_or(1);
+            greeted(format!("✔ {} {t}🍪", bi("Gekauft für", "Bought for")), shop::greet_new(store, cfg, who, item))
+        }),
         Pending::Sell { account, owner, item } => shop::sell(store, cfg, account, owner, item, ok).map(|b| format!("✔ {} {b}🍪", bi("Verkauft für", "Sold for"))),
-        Pending::Give { from, to, item } => money::give_item(store, from, to, item, ok).map(|_| bi("🎁 Verschenkt!", "🎁 Given!").to_string()),
+        Pending::Give { from, to, item } => money::give_item(store, from, to, item, ok).map(|_| {
+            greeted(bi("🎁 Verschenkt!", "🎁 Given!").to_string(), to.parse().ok().and_then(|id| shop::greet_new(store, cfg, id, item)))
+        }),
         Pending::Transfer { from, to, amount } => {
             money::transfer(store, Some(from), Some(to), *amount, "Umbuchung", ok).map(|_| format!("✔ {amount}🍪 {}", bi("überwiesen", "transferred")))
         }
@@ -905,6 +932,52 @@ fn rel_time(secs: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Settles the layout, then clicks the middle of a drawn (German, English) text.
+    pub(super) fn click(ctx: &egui::Context, life: &mut LifeUi, cfg: &Config, store: &MemoryStore, (de, en): (&str, &str)) {
+        let (tx, _rx) = mpsc::channel();
+        let mut run = |events| {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1100.0, 3000.0));
+            ctx.run(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| life.show(ui, cfg, store, &tx));
+            })
+        };
+        let _ = (run(vec![]), run(vec![]));
+        let pos = run(vec![]).shapes.iter().rev().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if [de, en].contains(&t.galley.text()) => Some(t.visual_bounding_rect().center()),
+            _ => None,
+        }).unwrap_or_else(|| panic!("{de} is not on screen"));
+        let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let _ = run(vec![egui::Event::PointerMoved(pos), button(true), button(false)]);
+    }
+
+    /// The report's details stay folded until asked for; a visit offers its activity exactly once.
+    #[test]
+    fn report_details_unfold_and_a_visit_offers_one_activity() {
+        let store = game::test_store("life_clicks");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        game::ensure_kylie(&cfg, &store);
+        let luna = game::adopt(&store, "Luna", "cat_luna", Stage::Adult, Speed::Normal, serde_json::json!({})).unwrap();
+        game::log_event(&store, None, "recap", "Kopf\nSumme\nEinzelheit");
+        let ctx = egui::Context::default();
+        let mut life = LifeUi::new();
+        life.tab = 6;
+        let detail = ("Einzelheit", "Einzelheit");
+        let hidden = |life: &mut LifeUi| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| click(&ctx, life, &cfg, &store, detail))).is_err();
+        assert!(hidden(&mut life));
+        click(&ctx, &mut life, &cfg, &store, ("Details", "Details"));
+        ctx.style_mut(|s| s.animation_time = 0.0);
+        assert!(!hidden(&mut life));
+        life.tab = 5;
+        let now = chrono::Local::now().timestamp() as f64;
+        game::goals::invite(&store, luna, now);
+        let (_, until) = game::goals::visitor(&store, now).unwrap();
+        let act = game::goals::ACTIVITIES[1];
+        click(&ctx, &mut life, &cfg, &store, (act.1, act.2));
+        assert_eq!(game::goals::shared_activity(&store, until).map(|a| a.0), Some("globe"));
+        let (de, en) = (act.3.replace("{a}", "Kylie").replace("{b}", "Luna"), act.4.replace("{a}", "Kylie").replace("{b}", "Luna"));
+        click(&ctx, &mut life, &cfg, &store, (&de, &en)); // the result took the buttons' place
+    }
 
     #[test]
     fn profile_change_discards_pending_trade_and_old_pet_selection() {

@@ -304,6 +304,23 @@ impl GoalsUi {
                     let n = pets.iter().find(|p| p.id == id).map_or("", |p| p.name.as_str());
                     let s = if is_en() { format!("🏡 {n} is visiting – {} left", mins(until - now)) } else { format!("🏡 {n} ist zu Besuch – noch {}", mins(until - now)) };
                     ui.label(RichText::new(s).color(COL_OK()));
+                    if let Some(act) = goals::shared_activity(store, until) {
+                        ui.horizontal(|ui| {
+                            let tex = life_house::preview_piece(ui, &format!("visit:{}", act.0), false, false);
+                            ui.image((tex.id(), Vec2::new(72.0, 90.0)));
+                            let kylie = pets.iter().find(|p| p.id == 1).map_or("Kylie", |p| p.name.as_str());
+                            ui.add(egui::Label::new(RichText::new(goals::activity_line(act, kylie, n)).color(COL_TEXT())).wrap());
+                        });
+                    } else if !n.is_empty() {
+                        ui.label(RichText::new(bi("Eine Kleinigkeit zusammen, einmal pro Besuch:", "One little thing together, once per visit:")).color(COL_MUTED()));
+                        ui.horizontal_wrapped(|ui| {
+                            for act in &goals::ACTIVITIES {
+                                if ui.button(bi(act.1, act.2)).clicked() {
+                                    self.changed |= goals::share_activity(store, cfg, act.0, now);
+                                }
+                            }
+                        });
+                    }
                 }
                 None if !guests.is_empty() => {
                     ui.horizontal(|ui| {

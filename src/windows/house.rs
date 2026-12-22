@@ -762,6 +762,37 @@ fn draw_backdrop(c: &mut Canvas, w: f32, h: &House, night: bool) {
     c.draw_polygon(&[(lx - 12.0, 42.0), (lx + 12.0, 42.0), (lx + 28.0, 62.0), (lx - 28.0, 62.0)], Some(&Brush::Solid(Color::from_rgba8(240, 180, 120, 255))), Some(Pen::round(Color::from_rgba8(150, 100, 70, 220), 1.2)));
 }
 
+/// A picture of the room for the album: in-game art only, never a screenshot of the desktop.
+/// `egg` is the progress of a pet that has not hatched yet.
+pub fn picture(view: &RoomView, species: &str, worn: &str, pet_scale: f32, egg: Option<f32>) -> Option<Pixmap> {
+    const PIC_W: f32 = 960.0;
+    let mut pm = Pixmap::new(PIC_W as u32, STRIP_H as u32)?;
+    let mut c = Canvas::new(&mut pm);
+    draw_backdrop(&mut c, PIC_W, &view.room, is_night());
+    let (w, h) = (furniture::W as f32, furniture::H as f32);
+    let work = primary_monitor().work;
+    let n = view.room.furniture.len() as f32;
+    for (i, f) in view.room.furniture.iter().enumerate() {
+        // Same mapping as the preview: the desktop position, or spread out evenly.
+        let frac = f.pos.map_or((i as f32 + 0.5) / n, |(x, _)| (x - work.0) as f32 / work.2.max(1) as f32);
+        let piece = furniture::render(&f.kind, view.switches.contains(&f.kind), f.kind == "porto" && view.letter);
+        c.draw_pixmap_at(&piece, (frac * PIC_W).clamp(0.0, PIC_W - w), STRIP_H as f32 - h - 10.0, w, h, 1.0);
+    }
+    let size = 180.0 * pet_scale;
+    let pet = match egg {
+        Some(pct) => {
+            let mut pm = Pixmap::new(180, 180)?;
+            let mut c = Canvas::new(&mut pm);
+            c.scale(180.0 / 160.0, 180.0 / 160.0);
+            crate::sprites::effects::draw_egg(&mut c, 0.0, species, pct);
+            pm
+        }
+        None => crate::sprites::render_preview(180, species, worn, 0.0),
+    };
+    c.draw_pixmap_at(&pet, (PIC_W - size) / 2.0, STRIP_H as f32 - size, size, size, 1.0);
+    Some(pm)
+}
+
 /// The view through the window: sky, ground, a little tree and falling weather.
 fn draw_outside(c: &mut Canvas, w: f32, h: f32, theme: ActiveTheme, fall: Fall, night: bool, t: f32) {
     let (top, bottom) = if night { ((22, 28, 62), (54, 62, 104)) } else if fall == Fall::Rain || fall == Fall::Snow { ((150, 166, 190), (206, 214, 228)) } else { ((120, 186, 240), (204, 232, 252)) };

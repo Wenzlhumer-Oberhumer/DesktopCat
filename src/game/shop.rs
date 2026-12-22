@@ -197,8 +197,13 @@ pub fn sell(store: &MemoryStore, cfg: &Config, account: &str, owner: &str, id: &
         .map_err(MoneyError::from)?
 }
 
-/// How much a pet likes a food: learned from what it ate (and its traits), -1.0..=1.0.
+/// How much a pet likes a food, -1.0..=1.0. Nothing beats the favourite.
 pub fn liking(p: &Pet, food: &str) -> f64 {
+    if favorite_food(p).is_some_and(|f| f.id == food) { 1.0 } else { taste(p, food).min(0.9) }
+}
+
+/// Learned from what it ate, on top of an innate taste.
+fn taste(p: &Pet, food: &str) -> f64 {
     let eaten = p.prefs[food].as_f64().unwrap_or(0.0);
     let total: f64 = p.prefs.as_object().map(|o| o.values().filter_map(|v| v.as_f64()).sum()).unwrap_or(0.0);
     // Each pet has an innate taste derived from its id, so two pets differ.
@@ -207,11 +212,63 @@ pub fn liking(p: &Pet, food: &str) -> f64 {
     (innate + habit).clamp(-1.0, 1.0)
 }
 
+/// Fixed at the first meal (`feed` stores it in the prefs), so eating up the pantry can't turn
+/// kibble into the favourite. Older saves keep what they had learned by then; a pet that has not
+/// eaten yet gets something it can have all year and at any age.
 pub fn favorite_food(p: &Pet) -> Option<&'static Item> {
-    CATALOG
-        .iter()
-        .filter(|i| i.kind == Kind::Food)
-        .max_by(|a, b| liking(p, a.id).total_cmp(&liking(p, b.id)))
+    p.prefs["favorite"].as_str().and_then(item).or_else(|| {
+        let foods = || CATALOG.iter().filter(|i| i.kind == Kind::Food);
+        foods().filter(|i| p.prefs[i.id].as_f64().unwrap_or(0.0) > 0.0).max_by(|a, b| taste(p, a.id).total_cmp(&taste(p, b.id))).or_else(|| {
+            let any: Vec<_> = foods().filter(|i| i.months.is_empty() && needs(i) == (Stage::Egg, 0)).collect();
+            any.get(p.id.unsigned_abs() as usize % any.len()).copied()
+        })
+    })
+}
+
+/// Why it is the favourite: one short memory per food (German, English).
+pub fn food_memory(food: &str) -> Option<(&'static str, &'static str)> {
+    Some(match food {
+        "food:kibble" => ("Das erste Klappern im Napf hieß: Hier bleibe ich.", "The first rattle in the bowl meant: I’m staying here."),
+        "food:fish" => ("Es roch nach Fisch, als draußen der erste große Regen fiel und drinnen alles trocken war.", "It smelled of fish when the first big rain fell outside and everything in here stayed dry."),
+        "food:chicken" => ("Einmal fiel ein Stück vom Teller. Niemand hat geschimpft.", "Once a piece fell off the plate. Nobody scolded."),
+        "food:milk" => ("Nach einem schlimmen Traum stand eine warme Schale da.", "After a bad dream, a warm bowl was waiting."),
+        "food:veggies" => ("Die Karotte war zuerst ein Spielzeug. Dann war sie weg.", "The carrot was a toy at first. Then it was gone."),
+        "food:berries" => ("Ein ganzer Sommernachmittag mit roten Pfoten.", "A whole summer afternoon with red paws."),
+        "food:pumpkin" => ("Der erste Herbst roch genau so.", "The first autumn smelled just like this."),
+        "food:cookie" => ("Unter dem Tisch lag ein Krümel, und oben wurde gelacht.", "There was a crumb under the table, and laughter above it."),
+        "food:cake" => ("Es gab keinen Anlass. Wir haben trotzdem gefeiert.", "There was no occasion. We celebrated anyway."),
+        _ => return None,
+    })
+}
+
+/// How each life stage greets something new (German, English).
+pub fn new_item_line(stage: Stage) -> (&'static str, &'static str) {
+    match stage {
+        Stage::Egg => ("Tock, tock! Das Ei kullert ein Stückchen näher.", "Knock, knock! The egg rolls a little closer."),
+        Stage::Baby => ("Nase dran, einmal niesen, sofort verliebt.", "Nose first, one sneeze, instantly in love."),
+        Stage::Kitten => ("Anschleichen, Hopser, drei Runden drum herum!", "Sneak up, hop, three laps around it!"),
+        Stage::Juvenile => ("„Was ist das? Was kann das? Darf ich zuerst?“", "“What is it? What does it do? Can I go first?”"),
+        Stage::Teen => ("„Ganz okay.“ Das Grinsen verrät mehr.", "“It’s okay, I guess.” The grin says more."),
+        Stage::Adult => ("Einmal prüfend drum herum, dann ein zufriedenes Nicken.", "One careful look around it, then a contented nod."),
+        Stage::Experienced => ("„So etwas hatten wir früher auch.“ Ein langes, warmes Lächeln.", "“We used to have one of these.” A long, warm smile."),
+    }
+}
+
+/// The pet's reaction to an item it has never been given before; once per pet and item.
+pub fn greet_new(store: &MemoryStore, cfg: &Config, pet_id: i64, id: &str) -> Option<String> {
+    let (p, it) = (super::pet(store, pet_id).filter(|p| p.active)?, item(id)?);
+    let (de, en) = new_item_line(p.stage(Speed::from_cfg(cfg)).0);
+    let line = format!("{} {}: {}", it.icon, p.name, crate::dialogs::bi(de, en));
+    let first = store.with_db(|db| {
+        let tx = db.transaction()?;
+        if tx.execute("INSERT OR IGNORE INTO stats(key, value) VALUES (?1, '1')", [format!("newitem:{pet_id}:{id}")])? != 1 {
+            return Ok(false);
+        }
+        tx.execute("INSERT INTO events(ts, pet_id, kind, text) VALUES (strftime('%s','now'), ?1, 'new_item', ?2)", rusqlite::params![pet_id, line])?;
+        tx.commit()?;
+        Ok(true)
+    });
+    first.unwrap_or(false).then_some(line)
 }
 
 /// Feeds `food` from the pet's own or the shared stock. Returns the reaction text.
@@ -221,14 +278,17 @@ pub fn feed(store: &MemoryStore, p: &mut Pet, food: &str) -> Option<String> {
         return None;
     }
     let like = liking(p, food);
+    let favorite = favorite_food(p).map(|f| f.id);
+    p.prefs["favorite"] = serde_json::json!(favorite);
     p.hunger = (p.hunger + it.effect.0).min(100.0);
     p.happiness = (p.happiness + it.effect.1 * (1.0 + like * 0.5)).clamp(0.0, 100.0);
     let n = p.prefs[food].as_f64().unwrap_or(0.0) + 1.0;
     p.prefs[food] = serde_json::json!(n);
     super::save_pet(store, p);
     log_event(store, Some(p.id), "eat", &format!("{} hat {} gegessen", p.name, it.de));
-    Some(if like > 0.3 {
-        crate::dialogs::bi("Mmmh, mein Lieblingsessen! 😻", "Yum, my favourite! 😻").to_string()
+    Some(if favorite == Some(food) {
+        let memory = food_memory(food).map_or("", |(de, en)| crate::dialogs::bi(de, en));
+        format!("{} {memory}", crate::dialogs::bi("Mmmh, mein Lieblingsessen! 😻", "Yum, my favourite! 😻"))
     } else if like < -0.3 {
         crate::dialogs::bi("Naja… es geht so. 😼", "Meh… it’s okay. 😼").to_string()
     } else {
@@ -289,6 +349,56 @@ mod tests {
         assert_eq!(kylie.hunger, 55.0);
         assert_eq!(crate::game::pet(&store, 1).unwrap().prefs["food:fish"], 1.0);
         assert!(feed(&store, &mut kylie, "food:fish").is_none(), "only one fish left after selling one");
+    }
+
+    #[test]
+    fn favourites_stay_and_every_food_has_a_memory() {
+        let foods: Vec<_> = CATALOG.iter().filter(|i| i.kind == Kind::Food).collect();
+        let memories: std::collections::HashSet<_> = foods.iter().map(|i| food_memory(i.id).expect(i.id)).collect();
+        assert_eq!(memories.len(), foods.len());
+        let store = crate::game::test_store("favourite");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        let mut p = crate::game::pet(&store, 1).unwrap();
+        // Fresh pets love something they can get in any month and at any age.
+        let fresh: std::collections::HashSet<_> = (1..=5).map(|id| {
+            let f = favorite_food(&Pet { id, ..p.clone() }).unwrap();
+            assert!(f.months.is_empty() && needs(f) == (Stage::Egg, 0), "{}", f.id);
+            f.id
+        }).collect();
+        assert_eq!(fresh.len(), 5);
+        let fav = favorite_food(&p).unwrap().id;
+        let other = foods.iter().find(|i| i.id != fav).unwrap().id;
+        // Eating up a whole pantry of something else does not change the favourite.
+        store.with_db(|db| db.execute("INSERT INTO inventory VALUES('1', ?1, 9), ('1', ?2, 1) ON CONFLICT DO UPDATE SET qty=excluded.qty", [other, fav])).unwrap();
+        for _ in 0..9 {
+            assert!(feed(&store, &mut p, other).is_some());
+        }
+        let mut p = crate::game::pet(&store, 1).unwrap();
+        assert_eq!(favorite_food(&p).unwrap().id, fav);
+        assert!(foods.iter().all(|i| i.id == fav || liking(&p, i.id) < liking(&p, fav)));
+        assert_eq!(best_food_in_stock(&store, &p), Some(fav));
+        let (de, en) = food_memory(fav).unwrap();
+        let said = feed(&store, &mut p, fav).unwrap();
+        assert!(said.contains(de) || said.contains(en), "{said}");
+    }
+
+    #[test]
+    fn every_stage_greets_a_new_item_in_its_own_way_once() {
+        let store = crate::game::test_store("new_item");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        crate::game::ensure_kylie(&cfg, &store);
+        let (mut de, mut en) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+        for stage in Stage::ALL {
+            let id = crate::game::adopt(&store, "Mo", "cat_luna", stage, Speed::Normal, serde_json::json!({})).unwrap();
+            let line = new_item_line(stage);
+            assert!(de.insert(line.0) && en.insert(line.1), "{stage:?} repeats another stage");
+            let said = greet_new(&store, &cfg, id, "toy:ball").unwrap();
+            assert!(said.contains(line.0) || said.contains(line.1), "{stage:?}: {said}");
+            let reopened = MemoryStore::open(&store.path).unwrap();
+            assert!(greet_new(&reopened, &cfg, id, "toy:ball").is_none(), "no longer new");
+            assert!(greet_new(&reopened, &cfg, id, "toy:mouse").is_some());
+        }
     }
 
     #[test]
