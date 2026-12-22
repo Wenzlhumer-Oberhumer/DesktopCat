@@ -198,6 +198,8 @@ pub struct StoryUi {
     inspection_step: usize,
     future_draft: Option<String>,
     album_error: bool,
+    /// The undiscovered secret whose vague hint is on screen.
+    vague: Option<String>,
     visiting: Option<String>,
     together_since: Option<f64>,
     pause_until: Option<Instant>,
@@ -245,6 +247,7 @@ impl StoryUi {
             inspection_step: 0,
             future_draft: None,
             album_error: false,
+            vague: None,
             visiting: None,
             together_since: None,
             pause_until: None,
@@ -961,6 +964,9 @@ impl StoryUi {
         let en = is_en();
         if self.pz.id != p.id {
             self.pz = Pz { id: p.id.clone(), hard: p.easy.is_none(), ..Default::default() };
+            if !st.replaying() && !st.solved(&p.id) {
+                st.set("last_puzzle", &p.id);
+            }
         }
         let mut solved = None;
         section_card(ui, |ui| {
@@ -1023,15 +1029,20 @@ impl StoryUi {
         solved
     }
 
-    /// Hints 1/2, then "Gemeinsam lösen" revealing the solution line by line.
+    fn read_hints(ui: &mut egui::Ui, p: &Puzzle, shown: usize) {
+        for (i, h) in p.hints.iter().take(shown).enumerate() {
+            ui.label(RichText::new(format!("💡 {} {}: {}", bi("Hinweis", "Hint"), i + 1, h.get(is_en()))).color(COL_TEXT()));
+        }
+    }
+
+    /// Three free stages: hint 1, hint 2, then "Gemeinsam lösen" revealing the solution line by line.
     fn help(&mut self, ui: &mut egui::Ui, st: &Story, p: &Puzzle) -> bool {
         let en = is_en();
         let hkey = format!("hint:{}", p.id);
         let saved = st.num(&hkey).max(0) as usize;
         let shown = if st.replaying() { saved.max(self.pz.hints) } else { saved }.min(p.hints.len());
-        for (i, h) in p.hints.iter().take(shown).enumerate() {
-            ui.label(RichText::new(format!("💡 {} {}: {}", bi("Hinweis", "Hint"), i + 1, h.get(en))).color(COL_TEXT()));
-        }
+        ui.label(RichText::new(bi("Hilfe in drei Stufen, immer kostenlos. Erst „Gemeinsam lösen“ verrät die Lösung.", "Help in three stages, always free. Only “Solve together” gives the solution away.")).size(12.5).color(COL_MUTED()));
+        Self::read_hints(ui, p, shown);
         let lines: Vec<&str> = p.solution.get(en).lines().filter(|l| !l.trim().is_empty()).collect();
         let mut done = false;
         ui.horizontal_wrapped(|ui| {
@@ -1042,7 +1053,7 @@ impl StoryUi {
                     st.set(&hkey, &(shown + 1).to_string());
                 }
             }
-            if shown >= p.hints.len().min(2) && self.pz.together == 0 && ui.button(bi("🤝 Gemeinsam lösen", "🤝 Solve together")).clicked() {
+            if shown >= p.hints.len() && self.pz.together == 0 && ui.button(bi("🤝 Gemeinsam lösen", "🤝 Solve together")).clicked() {
                 self.pz.together = 1;
             }
         });
@@ -1410,6 +1421,7 @@ impl StoryUi {
             return;
         }
         self.day_cards(ui, &st, false);
+        self.echo_card(ui, &st, cfg);
         ui.horizontal_wrapped(|ui| {
             for (i, (de, en)) in SECTIONS.iter().enumerate() {
                 if tab_pill(ui, i == self.section, bi(de, en)) {
@@ -1481,6 +1493,20 @@ impl StoryUi {
                 });
             });
         }
+    }
+
+    /// Kylie comes back to a decision from an earlier day. Reading it is the confirmed click, so a
+    /// crash before that shows the line again instead of losing it.
+    fn echo_card(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
+        let Some((key, text)) = st.echo() else { return };
+        section_card(ui, |ui| {
+            Self::heading(ui, bi("🐾 Kylie hat noch einmal nachgedacht", "🐾 Kylie has been thinking"));
+            let line = Step { kind: StepKind::Say { who: "kylie".into(), name: None, text: text.clone() }, when: None, companion: false };
+            self.line(ui, cfg, &line, None);
+            if ui.button(bi("💛 Danke, Kylie", "💛 Thank you, Kylie")).clicked() {
+                st.echo_heard(key);
+            }
+        });
     }
 
     fn mailbox(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
@@ -1820,6 +1846,59 @@ impl StoryUi {
         });
     }
 
+    /// The puzzle played last, with the hints already read. An open one goes on where it was; a
+    /// solved one opens as practice in a replay, which saves nothing.
+    fn last_puzzle(&mut self, ui: &mut egui::Ui, st: &Story) {
+        let Some((p, s)) = st.last_puzzle() else { return };
+        let solved = st.solved(&p.id);
+        section_card(ui, |ui| {
+            Self::heading(ui, bi("🧩 Letztes Rätsel", "🧩 Last puzzle"));
+            ui.label(RichText::new(format!("{} · {}", s.title.get(is_en()), if solved { bi("gelöst", "solved") } else { bi("noch offen", "still open") })).color(COL_TEXT()));
+            Self::read_hints(ui, p, st.num(&format!("hint:{}", p.id)).max(0) as usize);
+            if solved {
+                if ui.button(bi("🧩 Noch einmal üben", "🧩 Practise it again")).clicked() {
+                    self.start(st, s, true, Vec::new(), None);
+                    let at = s.steps.iter().position(|x| matches!(&x.kind, StepKind::Puzzle { id } if *id == p.id));
+                    if let (Some(play), Some(i)) = (self.play.as_mut(), at) {
+                        play.idx = i;
+                        play.finished = false;
+                    }
+                    self.pz = Pz { id: p.id.clone(), hard: p.easy.is_none(), practice: true, ..Default::default() };
+                }
+            } else if st.available(s) && ui.button(bi("▶ Weiterrätseln", "▶ Keep puzzling")).clicked() {
+                self.start(st, s, false, Vec::new(), None);
+            }
+        });
+    }
+
+    /// One vague hint at a time for something undiscovered; the next press gives another one.
+    /// Finds that are possible right now come first. Nothing is saved and nothing is named.
+    fn vague_hint(&mut self, ui: &mut egui::Ui, st: &Story) {
+        let ready = |s: &story::Secret| match s.id.as_str() {
+            "G11" | "G12" | "G13" => st.done("H12"),
+            _ => s.when.as_deref().is_none_or(|c| st.cond(c)),
+        };
+        let mut open: Vec<&story::Secret> = story::book().secrets.iter().filter(|s| !st.found(&s.id)).collect();
+        if open.is_empty() {
+            return;
+        }
+        open.sort_by_key(|s| !ready(s));
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("{}: {}", bi("Noch unentdeckt", "Still undiscovered"), open.len())).color(COL_MUTED()));
+            if ui.button(bi("💭 Vager Hinweis", "💭 Vague hint")).clicked() {
+                let next = open.iter().position(|s| self.vague.as_ref() == Some(&s.id)).map_or(0, |i| (i + 1) % open.len());
+                self.vague = Some(open[next].id.clone());
+            }
+        });
+        if let Some(s) = open.iter().find(|s| self.vague.as_ref() == Some(&s.id)) {
+            ui.label(RichText::new(format!("💭 {}", s.vague.get(is_en()))).italics().color(COL_TEXT()));
+            if !ready(s) {
+                ui.label(RichText::new(bi("Dafür ist es noch ein bisschen früh.", "It’s still a little early for that one.")).color(COL_MUTED()));
+            }
+        }
+    }
+
     fn album(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
         let b = story::book();
         let en = is_en();
@@ -1827,6 +1906,7 @@ impl StoryUi {
         if finished {
             self.after_breakfast(ui, st, cfg);
         }
+        self.last_puzzle(ui, st);
         section_card(ui, |ui| {
             Self::heading(ui, bi("📮 Marken", "📮 Stamps"));
             ui.horizontal_wrapped(|ui| {
@@ -1959,7 +2039,20 @@ impl StoryUi {
                     }
                 }
             }
+            self.vague_hint(ui, st);
         });
+        // What happens after each bonus ending: two independent encounters.
+        let encounters: Vec<&Scene> = b.scenes.iter().filter(|s| matches!(s.thread.as_str(), "n13" | "n18") && st.available(s)).collect();
+        if !encounters.is_empty() {
+            section_card(ui, |ui| {
+                Self::heading(ui, bi("👋 Eine Begegnung danach", "👋 An encounter afterwards"));
+                for s in encounters {
+                    if accent_button(ui, &format!("▶ {}", s.title.get(en))).clicked() {
+                        self.start(st, s, false, Vec::new(), None);
+                    }
+                }
+            });
+        }
         // H13: the little yellow door, once everything is collected.
         if st.h13_ready() && !st.done("H13") {
             section_card(ui, |ui| {
@@ -2194,9 +2287,9 @@ impl StoryUi {
         let (r, _) = ui.allocate_exact_size(Vec2::new(98.0, 76.0), egui::Sense::hover());
         let p = ui.painter_at(r);
         let tint = match s.thread.as_str() {
-            "main" | "h13" => Color32::from_rgb(255, 222, 155),
+            "main" | "h13" | "n13" => Color32::from_rgb(255, 222, 155),
             "days" => Color32::from_rgb(205, 235, 206),
-            "sf18" => Color32::from_rgb(225, 209, 250),
+            "sf18" | "n18" => Color32::from_rgb(225, 209, 250),
             _ => Color32::from_rgb(190, 225, 243),
         };
         p.rect_filled(r, 2.0, tint);
@@ -2279,6 +2372,7 @@ fn scene_symbol(id: &str) -> &'static str {
         "D01" => "🛒", "D02" => "🐟", "D03" => "💼", "D04" => "🏪", "D05" => "📈", "D06" => "🏠",
         "D07" => "📖", "D08" => "🧶", "D09" => "❄", "D10" => "☀", "D11" => "🐾", "D12" => "🌙",
         "SF18.0" => "📦", "SF18.1" => "📅", "SF18.2" => "⚖", "SF18.3" => "💡", "SF18.4" => "🔒", "SF18.5" => "🐕",
+        "N13" => "👓", "N18" => "🐕",
         _ => "✦",
     }
 }
@@ -3017,7 +3111,7 @@ pub(crate) mod tests {
             assert_ne!(scene_symbol(&s.id), "✦", "missing prop for {}", s.id);
         }
         let all = house::press_motifs(&p.cfg, &p.store);
-        assert_eq!(all.iter().filter(|id| house::press_scene(id).is_some()).count(), 89);
+        assert_eq!(all.iter().filter(|id| house::press_scene(id).is_some()).count(), 91);
         assert!(all.iter().any(|m| m == "S1") && all.iter().any(|m| m == "scene:S1"));
     }
 

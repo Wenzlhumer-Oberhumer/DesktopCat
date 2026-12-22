@@ -12,7 +12,7 @@ Kylie lebt auf deinem Desktop. Kümmere dich um sie, richte ihr Haus ein und ler
 
 ## Highlights
 
-- **Kylies Welt** bietet 89 Szenen, 35 Rätsel, 17 Briefe und 20 Geheimnisse. Der Sandkasten hat eigene Tiere, Konten und Fortschritte.
+- **Kylies Welt** bietet 91 Szenen, 35 Rätsel, 17 Briefe und 20 Geheimnisse. Der Sandkasten hat eigene Tiere, Konten und Fortschritte.
 - **Saison-Welt (alle Jahreszeiten & Events)**:
   - **Winter**: Bokeh- & Kristall-Schneeflocken, Schneeablagerung auf echten Fenster-Oberkanten & Taskleiste (DWM-Verdeckungserkennung), leuchtende Lichterketten, gelber **Schneepflug** mit Sprühbogen und baubarer 3-Stufen-**Schneemann**.
   - **Frühling**: Kirschblüten, Blüten-Bonsai & Frühlingsbrise.

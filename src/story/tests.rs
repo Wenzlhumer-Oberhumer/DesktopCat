@@ -1375,3 +1375,149 @@ fn locked_day_scene_keeps_its_event_open() {
     st.event("goal_done"); // no day scene locks it
     assert!(st.event_seen("goal_done"));
 }
+
+// ---------- Kylie comes back, vague hints, encounters ----------
+
+/// The decisions Kylie comes back to. A new one needs a line for every option.
+#[test]
+fn every_important_decision_has_a_reaction_per_option() {
+    let mut want: Vec<String> =
+        ["h01_geste", "h03_weg", "h05_antwort", "h06_fund", "h07_beistand", "h08_weg", "h09_vorlesen", "h09_besuch", "h10_fest"].map(String::from).to_vec();
+    want.extend((1..=17).map(|n| format!("t{n:02}_wahl")));
+    want.extend(["h13_zeichen", "sf18_ende"].map(String::from));
+    let mut got: Vec<String> = b().decisions().map(|(_, k, _)| k.to_string()).collect();
+    got.sort();
+    want.sort();
+    assert_eq!(got, want, "each key once: h10_fest counts in H12, where it becomes final");
+    for (s, key, opts) in b().decisions() {
+        assert!(s.thread != "days", "{key}: day answers stay out of Kylie's memory");
+        for o in opts {
+            let t = o.echo.as_ref().unwrap_or_else(|| panic!("{key}={}: no reaction", o.v));
+            assert!(!t.de.is_empty() && !t.en.is_empty() && t.de != t.en, "{key}={}", o.v);
+            assert!(t.de.chars().count() <= 160 && t.en.chars().count() <= 160, "{key}={}: too long", o.v);
+        }
+    }
+}
+
+#[test]
+fn a_decision_comes_back_once_on_a_later_day() {
+    let s = store("echo");
+    let st = Story::new(&s, "main");
+    assert!(play(&st, "H01", &[("h01_geste", "nase")], None));
+    assert!(st.echo().is_none(), "never on the same day");
+    st.set("decided:h01_geste", "2020-01-01");
+    let (key, line) = st.echo().expect("due on a later day");
+    assert!(key == "h01_geste" && line.de.contains("Nase"));
+    assert!(st.has_news(), "the post signal tells the player");
+    let sandbox = Story::new(&s, "sandbox");
+    assert!(sandbox.echo().is_none());
+    let mut replay = Story::new(&s, "main");
+    replay.env.insert("replay".into(), "1".into());
+    let before = snapshot(&s);
+    assert!(replay.echo().is_none() && !replay.echo_heard("h01_geste") && !replay.choose("h01_geste", "pfote"));
+    assert_eq!(snapshot(&s), before, "a replay neither shows nor uses it up");
+    fail_after("echo_day");
+    assert!(!st.echo_heard("h01_geste") && st.echo().is_some(), "a failed save loses nothing");
+    assert!(st.echo_heard("h01_geste") && !st.echo_heard("h01_geste"));
+    let again = MemoryStore::open(&s.path).unwrap();
+    let st = Story::new(&again, "main");
+    assert!(st.echo().is_none(), "exactly once, also after a restart");
+    st.choose("h01_geste", "platz");
+    st.set("decided:h01_geste", "2020-01-01");
+    assert!(st.echo().is_none(), "changing the decision does not start over");
+}
+
+/// Saves from before the reactions have no day: one per day. A skipped intro decided nothing.
+#[test]
+fn old_saves_catch_up_one_reaction_per_day() {
+    let s = store("echo_old");
+    let st = Story::new(&s, "main");
+    assert!(st.skip_intro());
+    for (k, v, scene) in [("t01_wahl", "burg", "T01.3"), ("t02_wahl", "blumentopf", "T02.3")] {
+        st.set(k, v);
+        st.set(&format!("scene:{scene}"), "done");
+    }
+    assert_eq!(st.echo().map(|e| e.0), Some("t01_wahl"), "not the default gesture of the skipped intro");
+    assert!(st.echo_heard("t01_wahl") && st.echo().is_none());
+    assert_eq!(st.echo_on("2999-01-01").map(|e| e.0), Some("t02_wahl"));
+    // The gesture picked later in the album is a real decision again.
+    assert!(st.choose("h01_geste", "pfote") && st.echo().is_none());
+    assert_eq!(st.echo_on("2999-01-01").map(|e| e.0), Some("h01_geste"));
+}
+
+/// Three stages everywhere; only the third gives the solution away.
+#[test]
+fn help_has_three_stages_and_hints_never_state_the_answer() {
+    for p in &b().puzzles {
+        assert_eq!(p.hints.len(), 2, "{}", p.id);
+        for en in [false, true] {
+            assert!(!p.solution.get(en).is_empty(), "{}", p.id);
+            for h in &p.hints {
+                assert!(!p.solution.get(en).lines().any(|l| l.trim() == h.get(en)), "{}: hint is a solution line", p.id);
+                // Cards in the right order inside one hint would be the answer.
+                if let (Some(items), Some(order)) = (p.hard.data["items"].as_array(), p.hard.data["answers"][0].as_array()) {
+                    let name = |i: &Value| items[i.as_u64().unwrap() as usize][if en { "en" } else { "de" }].as_str().unwrap_or("?").to_lowercase();
+                    let text = h.get(en).to_lowercase();
+                    assert!(!order.iter().all(|i| text.contains(&name(i))), "{}: hint names every card", p.id);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn vague_hints_name_neither_find_nor_place() {
+    let s = store("vague");
+    let fresh = Story::new(&s, "main");
+    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 5).map(String::from).collect::<Vec<_>>();
+    let places = ["wartesaal", "waiting room", "brunnen", "fountain", "küche", "kitchen", "klavier", "piano", "schublade", "drawer", "album", "tür", "door",
+        "gasse", "lane", "fluss", "river", "bäckerei", "bakery", "fenster", "window", "tisch", "table", "haus", "house", "schließfach", "locker", "presse", "porto"];
+    let mut seen = Vec::new();
+    for sec in &b().secrets {
+        assert!(!sec.vague.de.is_empty() && !sec.vague.en.is_empty() && !seen.contains(&&sec.vague.de), "{}", sec.id);
+        seen.push(&sec.vague.de);
+        for en in [false, true] {
+            let v = sec.vague.get(en);
+            let low = v.to_lowercase();
+            assert!(!v.contains(&sec.id) && v != sec.hint.get(en), "{}", sec.id);
+            assert!(super::dialogue::variant_allowed(&fresh, v), "{}: {v}", sec.id);
+            let mut told = words(sec.action.get(en));
+            for st in &sec.reveal {
+                if let StepKind::Reward { label, .. } = &st.kind {
+                    told.extend(words(label.get(en)));
+                }
+            }
+            let mine = words(v);
+            assert!(!told.iter().any(|w| mine.contains(w)), "{}: {v} repeats {told:?}", sec.id);
+            assert!(!ROLES.iter().any(|r| low.contains(r)), "{}: names a character", sec.id);
+            // "vorsorgt" and the like are fine: only whole words count as places.
+            assert!(!places.iter().any(|p| format!(" {} ", low.replace(['.', ','], " ")).contains(&format!(" {p} "))), "{}: names a place", sec.id);
+        }
+    }
+}
+
+/// One encounter per bonus ending. Neither needs the other ending or mentions its secret.
+#[test]
+fn each_bonus_ending_has_its_own_encounter() {
+    let s = store("encounters");
+    let st = Story::new(&s, "main");
+    let (n13, n18) = (b().scene("N13").unwrap(), b().scene("N18").unwrap());
+    assert!(!st.available(n13) && !st.available(n18));
+    st.set("scene:SF18.5", "done");
+    assert!(!st.available(n13) && st.available(n18), "locker first");
+    st.del("scene:SF18.5");
+    st.set("scene:H13", "done");
+    assert!(st.available(n13) && !st.available(n18), "H13 first");
+    st.set("scene:SF18.5", "done");
+    let text = |s: &Scene| format!("{:?}", s.steps).to_lowercase();
+    assert!(!["porto", "schließfach", "locker"].iter().any(|w| text(n13).contains(w)));
+    assert!(!["presse", "handschuh", "glove", "h13"].iter().any(|w| text(n18).contains(w)));
+    for (scene, key) in [(n13, "h13_zeichen"), (n18, "sf18_ende")] {
+        let origin = b().scenes.iter().find(|s| !choice_opts(&s.id, key).is_empty()).unwrap();
+        for v in choice_opts(&origin.id, key) {
+            assert!(scene.steps.iter().any(|x| x.when.as_deref() == Some(format!("{key}={v}").as_str())), "{}: {v}", scene.id);
+        }
+        assert!(!has_step(&scene.id, |k| matches!(k, StepKind::Reward { .. } | StepKind::Puzzle { .. })));
+        assert!(play(&st, &scene.id, &[], None) && st.done(&scene.id) && !st.available(scene));
+    }
+}

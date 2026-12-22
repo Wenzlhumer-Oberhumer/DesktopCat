@@ -41,6 +41,9 @@ pub struct Opt {
     /// Lines shown right after this option was picked (say/dir/note only).
     #[serde(default)]
     pub reply: Vec<Step>,
+    /// An important decision: what Kylie says about this pick on a later game day (see `Story::echo`).
+    #[serde(default)]
+    pub echo: Option<Text>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -184,6 +187,8 @@ pub struct Secret {
     pub id: String,
     /// "Spur": may be shown before finding.
     pub hint: Text,
+    /// Vague help on request while undiscovered: names neither the find nor its place.
+    pub vague: Text,
     /// Button label under "Genau hinsehen" (keyboard reachable).
     pub action: Text,
     /// When the button is offered.
@@ -314,6 +319,15 @@ impl Book {
         let t = thread.to_string();
         self.scenes.iter().filter(move |s| s.thread == t)
     }
+    /// Every important decision: (its scene, its key, its options).
+    fn decisions(&self) -> impl Iterator<Item = (&Scene, &str, &[Opt])> {
+        self.scenes.iter().flat_map(|s| {
+            s.steps.iter().filter_map(move |st| match &st.kind {
+                StepKind::Choice { key, opts, .. } if opts.iter().any(|o| o.echo.is_some()) => Some((s, key.as_str(), opts.as_slice())),
+                _ => None,
+            })
+        })
+    }
     pub fn role(&self, who: &str) -> Option<&Role> {
         self.roles.iter().find(|r| r.who == who)
     }
@@ -372,6 +386,11 @@ fn fault(key: &str) -> rusqlite::Result<()> {
     }
     let _ = key;
     Ok(())
+}
+
+/// The game day: the local calendar day.
+fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
 fn is_silent(st: &Step) -> bool {
@@ -666,7 +685,7 @@ impl<'a> Story<'a> {
             if t.get(&format!("scene:{}", s.id)) != Some(i.to_string()) || !t.visible_step(s, i) {
                 return Ok(None);
             }
-            t.w_set(key, value)?;
+            t.w_choice(key, value)?;
             t.walk(s, i + 1).map(Some)
         })
         .flatten()
@@ -674,7 +693,56 @@ impl<'a> Story<'a> {
 
     /// Saves a picked option. False when nothing was saved (replay or a storage error).
     pub fn choose(&self, key: &str, v: &str) -> bool {
-        !self.replaying() && self.tx(|t| t.w_set(key, v)).is_some()
+        !self.replaying() && self.tx(|t| t.w_choice(key, v)).is_some()
+    }
+
+    /// Saves a pick; an important one also notes its day, for Kylie's reaction.
+    fn w_choice(&self, key: &str, v: &str) -> rusqlite::Result<()> {
+        self.w_set(key, v)?;
+        if book().decisions().any(|(_, k, _)| k == key) {
+            self.w_set(&format!("decided:{key}"), &today())?;
+        }
+        Ok(())
+    }
+
+    // ----- Kylie comes back to a decision -----
+
+    /// The oldest important decision Kylie has not talked about yet: (key, her line). It is due on
+    /// any later calendar day, once its scene is finished. Picks saved before this existed carry no day:
+    /// those come one per day, so an old save is not flooded.
+    pub fn echo(&self) -> Option<(&'static str, &'static Text)> {
+        self.echo_on(&today())
+    }
+
+    fn echo_on(&self, day: &str) -> Option<(&'static str, &'static Text)> {
+        if self.replaying() {
+            return None;
+        }
+        book().decisions().find_map(|(s, key, opts)| {
+            if self.get(&format!("claim:echo:{key}")).is_some() {
+                return None;
+            }
+            let pick = self.get(key)?;
+            let due = match self.get(&format!("decided:{key}")) {
+                Some(d) => d != day,
+                // Skipping the introduction fills in a default gesture: nobody decided that.
+                None => !(key == "h01_geste" && self.get("intro_skipped").is_some()) && self.get("echo_day").as_deref() != Some(day),
+            };
+            let line = opts.iter().find(|o| o.v == pick)?.echo.as_ref()?;
+            (due && self.done(&s.id)).then_some((key, line))
+        })
+    }
+
+    /// The player has read Kylie's line about `key`: it never comes back.
+    pub fn echo_heard(&self, key: &str) -> bool {
+        !self.replaying()
+            && self
+                .tx(|t| {
+                    let first = t.w_claim(&format!("echo:{key}"))?;
+                    t.w_set("echo_day", &today())?;
+                    Ok(first)
+                })
+                .unwrap_or(false)
     }
 
     fn pay(&self, id: &str, kind: &str) -> rusqlite::Result<bool> {
@@ -789,6 +857,14 @@ impl<'a> Story<'a> {
                 .is_some()
     }
 
+    /// The puzzle played last and its scene. Saves from before this was noted: the newest solve
+    /// (`keys_with_prefix` is in writing order).
+    pub fn last_puzzle(&self) -> Option<(&'static Puzzle, &'static Scene)> {
+        let id = self.get("last_puzzle").or_else(|| self.keys_with_prefix("solved:").pop().map(|(k, _)| k["solved:".len()..].to_string()))?;
+        let scene = book().scenes.iter().find(|s| s.steps.iter().any(|x| matches!(&x.kind, StepKind::Puzzle { id: p } if *p == id)))?;
+        Some((book().puzzle(&id)?, scene))
+    }
+
     // ----- post -----
 
     /// Opening the post delivers every waiting letter exactly once, in episode-completion order
@@ -837,9 +913,9 @@ impl<'a> Story<'a> {
     }
 
     /// Something new is waiting: an undelivered letter, an available main/episode scene that is
-    /// not started yet, or a queued day scene.
+    /// not started yet, a queued day scene, or a line of Kylie's about a decision.
     pub fn has_news(&self) -> bool {
-        !self.keys_with_prefix("pending_letter:").is_empty() || !self.keys_with_prefix("queued:").is_empty()
+        !self.keys_with_prefix("pending_letter:").is_empty() || !self.keys_with_prefix("queued:").is_empty() || self.echo().is_some()
     }
 
     // ----- events (D01–D12, gates) -----
@@ -848,7 +924,7 @@ impl<'a> Story<'a> {
     /// day scene it triggers (once per calendar day per scene). Never solves puzzles, accepts
     /// invitations or opens private letters.
     pub fn event(&self, name: &str) {
-        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let today = today();
         self.tx(|t| {
             t.w_inc(&format!("evn:{name}"))?;
             let (mut days, mut open) = (0, 0);
