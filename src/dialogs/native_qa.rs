@@ -159,8 +159,17 @@ fn hidden_dialog_reopens() {
     host.open(Settings);
     assert!(wait(&|| visible() && title().starts_with("Desktop Cat v")), "hidden dialog did not reopen: {:?}", title());
     // First start: the post opens milliseconds after the onboarding hid the window.
+    // At once (Open may overtake the close) and after a while (the close comes first).
+    for pause in [0, 400, 0, 400] {
+        std::thread::sleep(Duration::from_millis(pause));
+        close();
+        host.open(Snooze);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(wait(&|| visible() && !title().starts_with("Desktop Cat v")), "immediate reopen failed: {:?}", title());
+        host.open(Settings);
+        assert!(wait(&|| visible() && title().starts_with("Desktop Cat v")), "switch failed: {:?}", title());
+    }
+    std::thread::sleep(Duration::from_millis(400));
     close();
-    host.open(Snooze);
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(wait(&|| visible() && !title().starts_with("Desktop Cat v")), "immediate reopen failed: {:?}", title());
+    assert!(wait(&|| !visible()), "a deliberate close no longer works");
 }

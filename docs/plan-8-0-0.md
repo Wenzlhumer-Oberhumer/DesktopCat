@@ -31,9 +31,11 @@ Stand 22.12.2026, Etappe 1 und 2: alle Tests auf Deutsch und Englisch, Kylie-Bil
 
 ## Etappe 3 · Besuch, Freundschaft, eigene Tiere
 
-- [ ] Katzen-Besuch per Code ohne Server: Kylie reist mit Geschenk zur Freundin und kommt mit Postkarte zurück. Codes werden geprüft, wirken nur einmal und enthalten keine Gespräche oder Erinnerungen. Kommt kein Rückkehr-Code, kehrt sie nach einigen Tagen von selbst heim.
-- [ ] Tier-Editor: Farben, Muster, Accessoires. Kylie selbst ist nicht veränderbar.
-- [ ] Persönlichkeit entwickelt sich durch das eigene Verhalten. Freundschaft, Streit und Versöhnung zwischen Tieren.
+- [x] Katzen-Besuch per Code ohne Server: Kylie reist mit Geschenk zur Freundin und kommt mit Postkarte zurück. Codes werden geprüft, wirken nur einmal und enthalten keine Gespräche oder Erinnerungen. Kommt kein Rückkehr-Code, kehrt sie nach einigen Tagen von selbst heim.
+- [x] Tier-Editor: Farben, Muster, Accessoires. Kylie selbst ist nicht veränderbar.
+- [x] Persönlichkeit entwickelt sich durch das eigene Verhalten. Freundschaft, Streit und Versöhnung zwischen Tieren.
+
+Stand 22.12.2026, Etappe 3: Build ohne Warnungen, alle Tests auf Deutsch und Englisch, Kylie-Bildtest, Start mit frischem Spielstand und mit einem aus 7.3.0. Koffer, Gast und Streit sind mit echten Fenstern geprüft (`suitcase_guest_and_quarrel_reach_the_desktop`, `--ignored`). Dabei gefunden und behoben: Ein sofort nach dem Schließen geöffnetes Fenster konnte unsichtbar bleiben. Offen: Gegenprüfung durch einen zweiten Agenten.
 
 ## Etappe 4 · Eine kleine Welt
 

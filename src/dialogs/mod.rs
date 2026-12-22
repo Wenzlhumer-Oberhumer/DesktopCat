@@ -831,6 +831,7 @@ struct DialogHostApp {
     day: day::DayUi,
     story: story_ui::StoryUi,
     hwnd: isize,
+    opened_at: Option<std::time::Instant>,
     theme_gen: u32,
     zoom: f32,
     fit_on_open: bool,
@@ -872,6 +873,7 @@ impl DialogHostApp {
             day: day::DayUi::default(),
             story: story_ui::StoryUi::new(),
             hwnd: 0,
+            opened_at: None,
             theme_gen: u32::MAX,
             zoom: 0.0,
             fit_on_open: true,
@@ -955,9 +957,13 @@ impl eframe::App for DialogHostApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Intercept OS window close button so winit's EventLoop is never destroyed/recreated
         if !self.shutting_down && ctx.input(|i| i.viewport().close_requested()) {
-            self.visible = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            // Open comes through a channel and can overtake the WM_CLOSE meant for the page before it.
+            // ponytail: nobody closes a page on purpose this soon after it appeared.
+            if self.opened_at.is_none_or(|t| t.elapsed() > Duration::from_millis(300)) {
+                self.visible = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            }
         }
 
         while let Ok(cmd) = self.cmd_rx.try_recv() {
@@ -970,6 +976,7 @@ impl eframe::App for DialogHostApp {
                 DialogCmd::Open(p) => {
                     self.page = p;
                     self.reload_page_state();
+                    self.opened_at = Some(std::time::Instant::now());
                     self.visible = true;
                     let (title, _) = page_spec(p);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.to_string()));
