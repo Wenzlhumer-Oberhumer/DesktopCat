@@ -67,6 +67,7 @@ impl State {
                 } else {
                     I::new(bi("Post","Post"), '\u{E715}', Run(OpenPost))
                 },
+                I::new(bi("Unser Tag","Our day"), '\u{E787}', Run(OpenDay)),
                 I::new(bi("Chat öffnen","Open chat"), '\u{E8BD}', Run(OpenChat)),
                 if self.indoors {
                     I::new(bi("Nach draußen gehen","Go outside"), '\u{E706}', Run(ToggleIndoors))
@@ -90,6 +91,7 @@ impl State {
                 I::new(bi("Füttern","Feed"), '\u{E7EE}', Run(Feed)),
                 I::new(bi("Streicheln & Spielen","Pet & play"), '\u{E76E}', Run(MenuCmd::Play)),
                 I::new(bi("Desktop-Spiele","Desktop games"), '\u{E7FC}', Go(Games)),
+                I::new(bi("Mit Kylie strecken","Stretch with Kylie"), '\u{E805}', Run(Stretch)),
                 I::new(bi("Wollknäuel werfen","Throw yarn"), '\u{E735}', Run(Yarn)),
                 I::new(bi("Laserpointer","Laser pointer"), '\u{E7C9}', Run(Laser)),
                 I::new(bi("Polaroid aufnehmen","Take a Polaroid"), '\u{E722}', Run(Photo)),

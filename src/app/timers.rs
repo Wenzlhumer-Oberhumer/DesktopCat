@@ -166,7 +166,7 @@ impl App {
         let seasons_only = self.seasons_only;
         let smoke_test = self.smoke_test;
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
-        let App { running, cfg, store, pet, bed, bubble, icard, season_world, current_weather, last_care_t, last_friend_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, tick_count, cfg_dirty, ctx_tracker, reminders, last_cfg_flush, bg_tx, .. } = self;
+        let App { running, cfg, store, pet, bed, bubble, icard, season_world, current_weather, last_care_t, last_friend_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, tick_count, cfg_dirty, ctx_tracker, mind, last_cfg_flush, bg_tx, .. } = self;
         // Care tick (60s), Friendship autosave (5s), Curious (60s), Bedtime (5m), Weather (1h), Idle VRAM unload (60s)
         if last_care_t.elapsed() >= Duration::from_secs(60) {
             *last_care_t = Instant::now();
@@ -199,7 +199,7 @@ impl App {
         }
 
         if !smoke_test && !seasons_only && season_world.mode.shows_cat() && !cat_fullscreen_hidden {
-            if Instant::now() >= *next_chatter_at && !bubble.is_visible() && cfg.get_bool("pet.chatter", true) {
+            if Instant::now() >= *next_chatter_at && !mind.focusing && !bubble.is_visible() && cfg.get_bool("pet.chatter", true) {
                 *next_chatter_at = Instant::now() + Duration::from_secs(rand::thread_rng().gen_range(240..420));
                 if let Some(ch) = CHARACTERS.iter().find(|c| c.id == pet.character_id) {
                     let lines = ch.ambient_lines();
@@ -214,7 +214,7 @@ impl App {
             if last_curious_t.elapsed() >= Duration::from_secs(60) {
                 *last_curious_t = Instant::now();
                 let stats_map = store.all_stats();
-                if !icard.is_visible() && should_ask_curious(Local::now(), &stats_map, &cfg) {
+                if !icard.is_visible() && !mind.focusing && should_ask_curious(Local::now(), &stats_map, &cfg) {
                     let facts = store.enabled_facts(cfg);
                     let lang = cfg.get_str("language", "de");
                     let en = lang.eq_ignore_ascii_case("en");
@@ -304,23 +304,7 @@ impl App {
             });
         }
 
-        {
-            ctx_tracker.poll(&season_world.own_hwnds(), cfg);
-            if !cat_fullscreen_hidden && !bubble.is_visible() {
-                if let Some(msg) = ctx_tracker.nudge(i18n::lang() == "en") {
-                    let (ax, ay) = pet.physics.head_anchor();
-                    bubble.show(&msg, ax, ay, Some(8.0));
-                }
-            }
-        }
-        // Held (not dropped) while hidden: shown once the pet is back.
-        if let Some(i) = reminders.iter().position(|(at, _)| Instant::now() >= *at).filter(|_| !cat_fullscreen_hidden) {
-            let (_, text) = reminders.remove(i);
-            play_sound("meow", Some(&cfg));
-            let (ax, ay) = pet.physics.head_anchor();
-            let msg = if text.is_empty() { "⏰ Zeit ist um!".to_string() } else { format!("⏰ {text}") };
-            bubble.show(&msg, ax, ay, Some(12.0));
-        }
+        ctx_tracker.poll(&season_world.own_hwnds(), cfg);
 
         if last_idle_unload_t.elapsed() >= Duration::from_secs(5) {
             *last_idle_unload_t = Instant::now();

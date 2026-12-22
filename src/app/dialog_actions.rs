@@ -17,7 +17,7 @@ impl App {
             if let DialogAction::OnboardingFinished { benchmark } = &d_act {
                 self.start_first_benchmark(*benchmark);
             }
-            let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, tray_host, dialogs, current_weather, last_theme_check, win_actions, sw_events, .. } = self;
+            let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, tray_host, dialogs, current_weather, last_theme_check, win_actions, sw_events, mind, .. } = self;
             match d_act {
                 DialogAction::SwitchMode(_) => unreachable!("handled before refreshing the desktop"),
                 DialogAction::SendChat(msg) => win_actions.push(WindowAction::SendChat(msg)),
@@ -137,6 +137,13 @@ impl App {
                         log_line(&format!("Could not clear local memories: {e}"));
                     }
                 }
+                DialogAction::Cheer => {
+                    if !cat_fullscreen_hidden && !matches!(pet.physics.state, PetState::Dragged | PetState::Falling) {
+                        pet.physics.set_reaction(PetState::Dance, 3.0);
+                    }
+                    play_sound("pop", Some(&cfg));
+                }
+                DialogAction::Stretch => mind.start_stretch(),
                 DialogAction::FeedPet => {
                     let (stats, text) = feed_pet(&cfg, Some(&store));
                     if let Some(stats) = stats {

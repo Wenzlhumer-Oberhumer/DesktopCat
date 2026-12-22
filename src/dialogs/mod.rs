@@ -1,5 +1,6 @@
 pub mod character_tree;
 pub mod chat;
+mod day;
 pub mod friendship;
 pub mod life;
 pub mod onboarding;
@@ -27,6 +28,7 @@ use crate::sprites::render_preview;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogPage {
     Life,
+    Day,
     Settings,
     Onboarding,
     CharacterTree,
@@ -56,6 +58,9 @@ pub enum DialogAction {
     PlayWithPet,
     OnboardingFinished { benchmark: bool },
     SendChat(String),
+    /// A finished task or lesson: Kylie is happy on the desktop.
+    Cheer,
+    Stretch,
 }
 
 enum DialogCmd {
@@ -201,6 +206,7 @@ impl Drop for DialogHost {
 const HUB_SIZE: [f32; 2] = [940.0, 640.0];
 const HUB_PAGES: &[(DialogPage, &str, &str)] = &[
     (DialogPage::Life, "★ Kylies Welt", "★ Kylie’s world"),
+    (DialogPage::Day, "📅 Unser Tag", "📅 Our day"),
     (DialogPage::Settings, "⚙ Einstellungen", "⚙ Settings"),
     (DialogPage::CharacterTree, "🌳 Charaktere", "🌳 Characters"),
     (DialogPage::Friendship, "💖 Freundschaft", "💖 Friendship"),
@@ -211,6 +217,7 @@ fn page_spec(page: DialogPage) -> (&'static str, [f32; 2]) {
     let en = is_en();
     match page {
         DialogPage::Life => (bi("Kylies Welt", "Kylie’s world"), HUB_SIZE),
+        DialogPage::Day => (bi("Unser Tag", "Our day"), HUB_SIZE),
         DialogPage::Settings => (
             if en {
                 concat!("Desktop Cat v", env!("CARGO_PKG_VERSION"), " — Settings")
@@ -819,6 +826,7 @@ struct DialogHostApp {
     tree_state: character_tree::CharacterTreeState,
     chat_state: chat::ChatState,
     life: life::LifeUi,
+    day: day::DayUi,
     story: story_ui::StoryUi,
     hwnd: isize,
     theme_gen: u32,
@@ -859,6 +867,7 @@ impl DialogHostApp {
             tree_state,
             chat_state: chat::ChatState::new(),
             life: life::LifeUi::new(),
+            day: day::DayUi::default(),
             story: story_ui::StoryUi::new(),
             hwnd: 0,
             theme_gen: u32::MAX,
@@ -892,7 +901,7 @@ impl DialogHostApp {
             .iter()
             .copied()
             .filter(|(p, _, _)| {
-                !(self.seasons_only && matches!(p, DialogPage::Life | DialogPage::CharacterTree | DialogPage::Friendship))
+                !(self.seasons_only && matches!(p, DialogPage::Life | DialogPage::Day | DialogPage::CharacterTree | DialogPage::Friendship))
             })
             .collect()
     }
@@ -905,6 +914,7 @@ impl DialogHostApp {
         // Opening the dialog counts as opening the post (waiting letters arrive).
         self.story.reopened();
         self.life.reopened();
+        self.day.reopened();
     }
 
     fn fit_on_open(&mut self, ctx: &egui::Context) {
@@ -1096,6 +1106,7 @@ impl DialogHostApp {
                 }
                 match self.page {
                     DialogPage::Life => self.life.show(ui, &self.cfg, &self.store, &self.act_tx),
+                    DialogPage::Day => self.day.show(ui, &self.cfg, &self.store, &mut actions),
                     DialogPage::Settings => {
                         settings::ui(
                             ui,

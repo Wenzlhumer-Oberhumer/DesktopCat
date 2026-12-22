@@ -224,3 +224,41 @@ fn small_timer_scrolls_to_last_action() {
     d.click(bi("Wieder einblenden", "Show again"), true);
     assert!(matches!(d.actions.try_recv(), Ok(DialogAction::HideFor(0))));
 }
+
+#[test]
+fn our_day_saves_a_typed_event_and_every_tab_reaches_its_end() {
+    let _motion = crate::theme::force_reduced_motion();
+    for size in [vec2(340.0, 320.0), vec2(940.0, 640.0)] {
+        let mut d = Dialog::new();
+        let store = Arc::clone(&d.app.store);
+        crate::planner::save(&store, &crate::planner::Item::new(crate::planner::Kind::Task, "Fenster putzen", 0));
+        crate::planner::add_cards(&store, "Hund = dog");
+        d.show(DialogPage::Day, size, 1.0);
+        let field = d.reach(bi("Zahnarzt morgen um 15 Uhr", "Dentist tomorrow at 3 pm"), true);
+        for pressed in [true, false] {
+            d.frame(vec![Event::PointerMoved(field), Event::PointerButton { pos: field, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }]);
+        }
+        d.frame(vec![Event::Text(bi("Kino morgen um 20 Uhr", "Cinema tomorrow at 8 pm").into())]);
+        d.click(bi("Speichern", "Save"), true);
+        let saved = crate::planner::all(&store);
+        assert!(saved.iter().any(|i| i.kind == crate::planner::Kind::Event && i.title == bi("Kino", "Cinema") && i.at > 0), "{saved:?}");
+        d.click("Fenster putzen", true);
+        assert!(crate::planner::all(&store).iter().any(|i| i.done));
+        assert!(matches!(d.actions.try_recv(), Ok(DialogAction::Cheer)));
+        d.click("▶ 45 Min.".replace("Min.", bi("Min.", "min")).as_str(), false);
+        assert_eq!(crate::game::goals::focus_minutes(&store), 45.0);
+        d.reach(bi("▶ Mit Kylie strecken", "▶ Stretch with Kylie"), true);
+        for _ in 0..40 { d.wheel(300.0); }
+        d.click(bi("📅 Kalender", "📅 Calendar"), false);
+        d.reach(bi("Einlesen", "Import"), true);
+        d.click(bi("🃏 Lernen", "🃏 Learn"), false);
+        d.click(bi("Antwort zeigen", "Show answer"), true);
+        d.click(bi("✔ Gewusst", "✔ Knew it"), true);
+        assert_eq!(crate::planner::cards(&store)[0].level, 2);
+        d.reach(bi("Hinzufügen", "Add"), true);
+        d.click(bi("💬 Kylie meldet sich", "💬 Kylie speaks up"), false);
+        d.click(bi("🧘 Pausen", "🧘 Breaks"), true);
+        assert!(!crate::agent::Kind::Break.enabled(&d.app.cfg));
+        d.reach(bi("Bisher hat Kylie noch nichts von sich aus gesagt.", "Kylie has not spoken up on her own yet."), true);
+    }
+}

@@ -1,11 +1,13 @@
 pub mod accessories;
 pub mod achievements;
+pub mod agent;
 pub mod app;
 pub mod chat;
 pub mod config;
 pub mod context;
 pub mod theme;
 pub(crate) mod tool_runtime;
+pub mod planner;
 pub mod quests;
 pub mod voice;
 pub mod daily;

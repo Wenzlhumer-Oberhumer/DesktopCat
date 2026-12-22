@@ -93,6 +93,8 @@ enum BgResult {
     UpdateError(String),
     /// Progress or result of the first-start AI performance test, shown in a bubble.
     Brain(String),
+    /// A remark the AI came up with on Kylie's own initiative.
+    Thought(crate::agent::Nudge),
 }
 
 /// All state of the running app. The main loop calls one method per system each frame;
@@ -150,7 +152,7 @@ struct App {
     room: Vec<crate::windows::furniture::Furniture>,
     post_signal: crate::windows::post_signal::PostSignal,
     last_story_t: Instant,
-    reminders: Vec<(Instant, String)>,
+    mind: mind::Mind,
     game_notice: Option<(Instant, String)>,
     /// Tea or snow globe of the current visit (its activity id decides the drawing).
     visit_prop: Option<crate::windows::furniture::Furniture>,
@@ -173,6 +175,7 @@ mod background;
 mod dialog_actions;
 mod explore;
 mod input;
+pub(crate) mod mind;
 mod mischief;
 mod menu;
 mod pets;
@@ -454,8 +457,6 @@ pub fn run_app(seasons_only: bool) {
     let room: Vec<crate::windows::furniture::Furniture> = Vec::new();
     register_chat_hotkey(); // Ctrl+Alt+C opens the chat (#15)
     crate::season_world::surfaces::win_events::install();
-    // ponytail: AI reminders live in memory only (lost on restart); persist if users rely on long timers.
-    let reminders = Vec::new();
 
     let last_cfg_flush = Instant::now();
     let next_frame = Instant::now();
@@ -467,7 +468,7 @@ pub fn run_app(seasons_only: bool) {
         play: play::Play::new(always_on_top),
         calm: (Instant::now(), false),
         giant,
-        seasons_only, smoke_test, cfg, store, opacity, always_on_top, multi_monitor, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, photo_flash, season_world, tray_host, dialogs, pending_update, current_weather, last_care_t, last_friend_t, last_full_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, running, tick_count, frame, streaming_reply, cfg_dirty, last_zorder_fix, ctx_tracker, collectible, companions_raw, companions, companion_meet, room_raw, room, reminders, last_cfg_flush,
+        seasons_only, smoke_test, cfg, store, opacity, always_on_top, multi_monitor, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, photo_flash, season_world, tray_host, dialogs, pending_update, current_weather, last_care_t, last_friend_t, last_full_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, running, tick_count, frame, streaming_reply, cfg_dirty, last_zorder_fix, ctx_tracker, collectible, companions_raw, companions, companion_meet, room_raw, room, last_cfg_flush, mind: mind::Mind::new(),
         post_signal: crate::windows::post_signal::PostSignal::new(app_bed_topmost),
         last_story_t: Instant::now(), next_frame, bg_tx, bg_rx,
         raw_events: Vec::new(),
@@ -492,6 +493,7 @@ pub fn run_app(seasons_only: bool) {
         app.tick_world();
         app.tick_pets();
         app.tick_timers();
+        app.tick_mind();
         app.tick_story();
 
         // Fixed 60 FPS pacing: sleep only the remainder of this frame.

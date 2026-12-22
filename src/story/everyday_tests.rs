@@ -189,7 +189,7 @@ fn d09_visible_snowstorm_and_confirmed_homecoming() {
 fn d10_focus_completion_not_private_goal() {
     let mut p = Post::new("d10", false);
     p.cfg.set_str("game.savings_goal_label", "PrivateTestGoal");
-    goals::start_focus(&p.store, 1, now());
+    goals::start_focus(&p.store, 1, now(), goals::FOCUS_MIN);
     let (_, end) = goals::focus(&p.store).unwrap();
     goals::tick(&p.store, &p.cfg, end - 1.0);
     assert!(!queued(&p, "D10"));

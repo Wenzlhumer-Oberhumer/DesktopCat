@@ -37,21 +37,17 @@ pub struct DesktopSnapshot {
     pub on_battery: bool,
 }
 
-/// Tracks how long the user has stayed in the same app (for break nudges).
+/// What is in front right now, as far as the player allows it.
 pub struct ContextTracker {
     pub current: DesktopSnapshot,
-    since: Instant,
     last_poll: Instant,
-    last_nudge: Instant,
 }
 
 impl ContextTracker {
     pub fn new() -> Self {
         Self {
             current: DesktopSnapshot::default(),
-            since: Instant::now(),
             last_poll: crate::ago(Duration::from_secs(60)),
-            last_nudge: Instant::now(),
         }
     }
 
@@ -74,14 +70,7 @@ impl ContextTracker {
         let (b, on_batt) = battery();
         snap.battery = b;
         snap.on_battery = on_batt;
-        if snap.app != self.current.app {
-            self.since = Instant::now();
-        }
         self.current = snap;
-    }
-
-    pub fn minutes_in_app(&self) -> u64 {
-        self.since.elapsed().as_secs() / 60
     }
 
     pub fn remember_context(&self, cfg: &Config, store: &crate::memory_store::MemoryStore) -> String {
@@ -110,31 +99,6 @@ impl ContextTracker {
             line.push_str(&format!(" Favorite game: {game}."));
         }
         line
-    }
-
-    /// Returns a gentle nudge once per long focus session (2h in one app, low battery).
-    pub fn nudge(&mut self, en: bool) -> Option<String> {
-        if self.last_nudge.elapsed() < Duration::from_secs(45 * 60) {
-            return None;
-        }
-        let c = &self.current;
-        let msg = if c.on_battery && c.battery.is_some_and(|b| b <= 15) {
-            if en {
-                format!("🔋 Battery at {}%! Time for the charger? 🐾", c.battery.unwrap_or(0))
-            } else {
-                format!("🔋 Nur noch {}% Akku! Ladekabel? 🐾", c.battery.unwrap_or(0))
-            }
-        } else if !c.app.is_empty() && self.minutes_in_app() >= 120 {
-            if en {
-                format!("☕ You've been in {} for {} hours. Stretch break with me?", c.app, self.minutes_in_app() / 60)
-            } else {
-                format!("☕ Du bist seit {} Std. in {}. Kurze Streck-Pause mit mir?", self.minutes_in_app() / 60, c.app)
-            }
-        } else {
-            return None;
-        };
-        self.last_nudge = Instant::now();
-        Some(msg)
     }
 }
 

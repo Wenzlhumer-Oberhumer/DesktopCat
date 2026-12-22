@@ -75,6 +75,8 @@ pub enum MenuCmd {
     AiRiddle,
     AiStory,
     AiBoost,
+    OpenDay,
+    Stretch,
     HideAndSeek,
     Trick(super::play::Trick),
     ToggleToy,

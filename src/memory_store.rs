@@ -115,6 +115,11 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY(profile, key));",
     // v3: ownership of legacy furniture is reconciled in split_legacy_room below.
     "DELETE FROM stats WHERE key='game_sandbox';",
+    // v4 (8.0): the player's own plans and what Kylie said on her own, with the reason.
+    "CREATE TABLE IF NOT EXISTS plan(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'own',
+        title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL DEFAULT 0, until INTEGER NOT NULL DEFAULT 0,
+        all_day INTEGER NOT NULL DEFAULT 0, repeat TEXT NOT NULL DEFAULT '', done INTEGER NOT NULL DEFAULT 0, told INTEGER NOT NULL DEFAULT 0);
+     CREATE TABLE IF NOT EXISTS nudges(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL, why TEXT NOT NULL, text TEXT NOT NULL);",
 ];
 
 /// v2 used a single room and always wrote placement claims under main. Only
@@ -173,6 +178,13 @@ impl MemoryStore {
     pub(crate) fn with_db<T>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
         let _g = self.lock.lock().unwrap();
         let mut db = self.game_conn()?;
+        f(&mut db)
+    }
+
+    /// Same, but always the main database: real plans do not belong to a sandbox game.
+    pub(crate) fn with_main_db<T>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+        let _g = self.lock.lock().unwrap();
+        let mut db = self.conn()?;
         f(&mut db)
     }
 
@@ -912,6 +924,8 @@ impl MemoryStore {
                 "focus",
                 "cards",
                 "notes",
+                "plan",
+                "nudges",
                 "play_sessions",
                 "play_records",
                 "play_preferences",

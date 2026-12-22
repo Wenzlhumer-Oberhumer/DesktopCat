@@ -5,7 +5,7 @@ impl App {
     pub(super) fn handle_background_results(&mut self) {
         let seasons_only = self.seasons_only;
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
-        let App { cfg, store, pet, bubble, update_prompt, dialogs, pending_update, current_weather, running, streaming_reply, reminders, bg_rx, .. } = self;
+        let App { cfg, store, pet, bubble, update_prompt, dialogs, pending_update, current_weather, running, streaming_reply, bg_rx, .. } = self;
         // Background task results (AI, Weather, Auto-updater)
         while let Ok(res) = bg_rx.try_recv() {
             match res {
@@ -76,7 +76,9 @@ impl App {
                     for t in tools {
                         match t {
                             crate::context::Tool::Timer { minutes, text } => {
-                                reminders.push((Instant::now() + Duration::from_secs(minutes as u64 * 60), text));
+                                let title = if text.trim().is_empty() { crate::dialogs::bi("Die Zeit ist um!", "Time is up!") } else { &text };
+                                let at = Local::now().timestamp() + minutes as i64 * 60;
+                                crate::planner::save(store, &crate::planner::Item::new(crate::planner::Kind::Reminder, title, at));
                             }
                             crate::context::Tool::Note(n) => {
                                 if remember {
@@ -99,6 +101,12 @@ impl App {
                         // "Talking" animation while the bubble types the reply out.
                         pet.physics.set_working(reply.chars().count() as f32 / 38.0 + 0.4);
                         play_sound("meow", Some(&cfg));
+                    }
+                }
+                BgResult::Thought(n) => {
+                    // She was asked something or hidden in the meantime: keep the thought to herself.
+                    if !cat_fullscreen_hidden && !bubble.is_visible() && pet.visible_enabled {
+                        super::mind::speak(&n, store, cfg, pet, bubble, Local::now().timestamp());
                     }
                 }
                 BgResult::Weather(info) => {

@@ -30,6 +30,7 @@ impl App {
             win_actions,
             sw_events,
             play,
+            mind,
             ..
         } = self;
         // Both entry points share a single non-modal window.
@@ -129,6 +130,8 @@ impl App {
                 }
                 tray::MenuCmd::OpenTree => dialogs.open(DialogPage::CharacterTree),
                 tray::MenuCmd::OpenFriendship => dialogs.open(DialogPage::Friendship),
+                tray::MenuCmd::OpenDay => dialogs.open(DialogPage::Day),
+                tray::MenuCmd::Stretch => mind.start_stretch(),
                 tray::MenuCmd::OpenSnooze => dialogs.open(DialogPage::Snooze),
                 tray::MenuCmd::HideFor(m) => crate::game::hide_for(&cfg, m),
                 tray::MenuCmd::OpenSettings => dialogs.open(DialogPage::Settings),

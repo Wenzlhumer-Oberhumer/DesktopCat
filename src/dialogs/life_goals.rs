@@ -195,7 +195,7 @@ impl GoalsUi {
                         format!("💻 {} arbeitet mit{}", name(pid), ".".repeat(dots))
                     };
                     ui.label(RichText::new(line).color(COL_TEXT()));
-                    let total = goals::FOCUS_MIN * 60.0;
+                    let total = goals::focus_minutes(store) * 60.0;
                     let text = if left > 0.0 { format!("{} {}", bi("noch", "left:"), mins(left)) } else { bi("Geschafft – die Belohnung kommt gleich ✨", "Done – your reward is on its way ✨").into() };
                     bar(ui, cfg, "focus", 1.0 - left / total, text, COL_OK());
                     if left > 0.0 && ui.button(bi("Abbrechen", "Cancel")).clicked() {
@@ -213,7 +213,7 @@ impl GoalsUi {
                     ui.horizontal(|ui| {
                         pet_combo(ui, "focus_pet", &home, &mut self.focus_pet);
                         if accent_button(ui, bi("▶ 25 Minuten Fokus", "▶ 25-minute focus")).clicked() && self.focus_pet > 0 {
-                            goals::start_focus(store, self.focus_pet, now);
+                            goals::start_focus(store, self.focus_pet, now, goals::FOCUS_MIN);
                             self.changed = true;
                         }
                     });

@@ -4,7 +4,7 @@ impl App {
     /// Actions emitted by the pet/bubble/input/card windows.
     pub(super) fn handle_window_actions(&mut self) {
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
-        let App { cfg, store, pet, bed, bubble, input_bar, season_world, dialogs, pending_update, current_weather, cfg_dirty, ctx_tracker, bg_tx, win_actions, mischief, play, yarn, .. } = self;
+        let App { cfg, store, pet, bed, bubble, input_bar, season_world, dialogs, pending_update, current_weather, cfg_dirty, ctx_tracker, bg_tx, win_actions, mischief, play, yarn, mind, .. } = self;
         // Handle UI window actions
         for act in win_actions.drain(..) {
             match act {
@@ -119,6 +119,21 @@ impl App {
                         }
                         continue;
                     }
+                    // Calendar, tasks and stretching answer at once and without the AI.
+                    let stretch = super::mind::wants_stretch(&user_msg) && !cat_fullscreen_hidden;
+                    if stretch {
+                        mind.start_stretch();
+                        dialogs.push_chat_reply(crate::dialogs::bi("🧘 Los geht’s, mach mit!", "🧘 Here we go, join in!"));
+                        continue;
+                    }
+                    if let Some(reply) = crate::planner::command(store, &user_msg, Local::now()) {
+                        dialogs.push_chat_reply(&reply);
+                        if !cat_fullscreen_hidden {
+                            let (ax, ay) = pet.physics.head_anchor();
+                            bubble.show(&reply, ax, ay, Some(8.0));
+                        }
+                        continue;
+                    }
                     // Short commands ("Sitz!") practise a trick without the AI.
                     if let Some(t) = super::play::parse_trick(&user_msg).filter(|_| !cat_fullscreen_hidden) {
                         let reply = play.trick(t, pet, yarn, store);
@@ -186,7 +201,10 @@ impl App {
                     };
                     let tx = bg_tx.clone();
                     let msg_clone = user_msg.clone();
-                    let ctx_line = ctx_tracker.remember_context(cfg, store);
+                    let mut ctx_line = ctx_tracker.remember_context(cfg, store);
+                    if cfg.get_bool("agent.chat_plan", true) {
+                        ctx_line.push_str(&crate::agent::plan_line(store, Local::now()));
+                    }
                     if save_epoch.is_some() {
                         store.add_message("user", &user_msg, &pet.character_id);
                         if let Some(fact) = crate::chat::extract_memory_fact(&user_msg) {

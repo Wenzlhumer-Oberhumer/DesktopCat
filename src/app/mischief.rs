@@ -272,17 +272,22 @@ pub(super) fn windows_is_free() -> bool {
 }
 
 /// The player is there but pausing: no key or mouse input for 2 to 60 seconds.
-#[cfg(target_os = "windows")]
 fn gentle_moment() -> bool {
+    (2..60).contains(&idle_secs())
+}
+
+/// Seconds since the last key or mouse input.
+#[cfg(target_os = "windows")]
+pub(super) fn idle_secs() -> i64 {
     use windows::Win32::System::SystemInformation::GetTickCount;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     let mut i = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-    unsafe { GetLastInputInfo(&mut i).as_bool() && (2_000..60_000).contains(&GetTickCount().wrapping_sub(i.dwTime)) }
+    unsafe { if GetLastInputInfo(&mut i).as_bool() { GetTickCount().wrapping_sub(i.dwTime) as i64 / 1000 } else { 0 } }
 }
 
 #[cfg(not(target_os = "windows"))]
-fn gentle_moment() -> bool {
-    false
+pub(super) fn idle_secs() -> i64 {
+    0
 }
 
 /// Escape or any mouse button.

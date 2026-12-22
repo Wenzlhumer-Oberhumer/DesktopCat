@@ -197,9 +197,20 @@ pub fn focus(store: &MemoryStore) -> Option<(i64, f64)> {
     (until > 0.0).then(|| (stat_f(store, "focus:pet") as i64, until))
 }
 
-pub fn start_focus(store: &MemoryStore, pet_id: i64, now: f64) {
+pub fn start_focus(store: &MemoryStore, pet_id: i64, now: f64, minutes: f64) {
     store.set_stat("focus:pet", &pet_id.to_string());
-    store.set_stat("focus:until", &(now + FOCUS_MIN * 60.0).to_string());
+    store.set_stat("focus:min", &minutes.to_string());
+    store.set_stat("focus:until", &(now + minutes * 60.0).to_string());
+}
+
+/// Length of the running or last session in minutes.
+pub fn focus_minutes(store: &MemoryStore) -> f64 {
+    Some(stat_f(store, "focus:min")).filter(|m| *m > 0.0).unwrap_or(FOCUS_MIN)
+}
+
+/// 25 minutes pay as always; other lengths in proportion.
+pub fn focus_reward(minutes: f64) -> i64 {
+    (minutes / FOCUS_MIN * FOCUS_REWARD as f64).round() as i64
 }
 
 pub fn cancel_focus(store: &MemoryStore) {
@@ -212,14 +223,17 @@ fn settle_focus(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
     if !claim(store, &format!("focus_paid:{}", until as i64)) {
         return Vec::new();
     }
-    crate::quests::reward(store, FOCUS_REWARD, "Fokuszeit");
+    let minutes = focus_minutes(store);
+    let coins = focus_reward(minutes);
+    crate::quests::reward(store, coins, "Fokuszeit");
+    crate::planner::add_focus(store, local_day(until), minutes as i64);
     let _ = crate::achievements::record_achievement_event(store, "focus_sessions_done", 1);
     let _ = crate::quests::record(store, "focus");
     let name = pet(store, pid).map_or_else(String::new, |p| p.name);
     let line = if crate::dialogs::is_en() {
-        format!("⏱ Focus done! {name} worked right along with you. +{FOCUS_REWARD}🍪")
+        format!("⏱ Focus done! {name} worked right along with you. +{coins}🍪")
     } else {
-        format!("⏱ Fokuszeit geschafft! {name} hat fleißig mitgearbeitet. +{FOCUS_REWARD}🍪")
+        format!("⏱ Fokuszeit geschafft! {name} hat fleißig mitgearbeitet. +{coins}🍪")
     };
     log_event(store, Some(pid), "focus", &line);
     crate::story::fire(store, cfg, "goal_done");
@@ -647,7 +661,7 @@ mod tests {
     fn focus_pays_once() {
         let (store, cfg, _) = setup("focus");
         let t0 = 1_800_000_000.0;
-        start_focus(&store, 1, t0);
+        start_focus(&store, 1, t0, FOCUS_MIN);
         let c0 = crate::quests::treats(&store);
         tick(&store, &cfg, t0 + 60.0);
         assert_eq!(crate::quests::treats(&store), c0);
