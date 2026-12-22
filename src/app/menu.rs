@@ -31,6 +31,7 @@ impl App {
             sw_events,
             play,
             mind,
+            village,
             ..
         } = self;
         // Both entry points share a single non-modal window.
@@ -121,7 +122,10 @@ impl App {
                         bed.win.hide();
                     }
                 }
+                tray::MenuCmd::ToggleVillage if village.is_on() => village.leave(),
+                tray::MenuCmd::ToggleVillage => village.go(cfg, super::village::Place::Map),
                 tray::MenuCmd::ToggleIndoors => {
+                    village.leave_for(!crate::windows::house::indoors(cfg));
                     let reply = crate::windows::house::go(&cfg, !crate::windows::house::indoors(&cfg));
                     if !cat_fullscreen_hidden {
                         let (ax, ay) = pet.physics.head_anchor();
@@ -257,6 +261,7 @@ impl App {
                 tray::MenuCmd::OpenSeasonHub => dialogs.open(DialogPage::SeasonHub),
                 tray::MenuCmd::HideAndSeek | tray::MenuCmd::Trick(_) | tray::MenuCmd::ToggleGiant if cat_fullscreen_hidden || !season_world.mode.shows_cat() => {}
                 tray::MenuCmd::HideAndSeek => {
+                    village.close(cfg, &mut pet.physics);
                     let (ax, ay) = pet.physics.head_anchor();
                     bubble.show(play.start_hiding(pet), ax, ay, Some(4.0));
                 }

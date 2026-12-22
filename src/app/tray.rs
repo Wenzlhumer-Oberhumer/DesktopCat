@@ -47,6 +47,8 @@ pub enum MenuCmd {
     ToggleBed,
     /// Drinnen/Draußen (WP7): cozy room backdrop vs. outdoor weather.
     ToggleIndoors,
+    /// To the village on the desktop, or back home.
+    ToggleVillage,
     OpenTree,
     OpenFriendship,
     OpenSnooze,

@@ -158,6 +158,7 @@ struct App {
     visit_prop: Option<crate::windows::furniture::Furniture>,
     explore: explore::Explore,
     mischief: mischief::Mischief,
+    village: village::Village,
     dream: crate::windows::dream::DreamBubble,
     music_at: Instant,
     play: play::Play,
@@ -184,6 +185,7 @@ mod pets;
 pub(crate) mod play;
 pub(crate) mod story_hooks;
 mod timers;
+pub(crate) mod village;
 pub(crate) use story_hooks::post_news;
 mod window_actions;
 mod world;
@@ -467,6 +469,7 @@ pub fn run_app(seasons_only: bool) {
         visit_prop: None,
         explore: explore::Explore::new(),
         mischief: mischief::Mischief::new(),
+        village: village::Village::new(always_on_top),
         dream: Default::default(),
         music_at: Instant::now(),
         play: play::Play::new(always_on_top),
@@ -480,6 +483,10 @@ pub fn run_app(seasons_only: bool) {
         sw_events: Vec::new(),
     };
     // One method per system (#21); order matters: input → actions → background → world → pets → timers.
+    // For looking at a place on the real desktop with a test profile.
+    if let Some(place) = std::env::var("DESKTOPCAT_GO").ok().filter(|_| std::env::var_os("DESKTOPCAT_TEST").is_some()).and_then(|m| village::parse_chat_intent(&m)) {
+        app.village.go(&app.cfg, place);
+    }
     let mut pet_rev = app.cfg.get_i64("game.pet_rev", 0);
     while app.running && !EXIT_REQUESTED.load(Ordering::SeqCst) {
         app.handle_input();
@@ -493,7 +500,7 @@ pub fn run_app(seasons_only: bool) {
             // Refresh the new life stage immediately, retaining the hatch animation.
             app.pet.game_refresh = Some(crate::ago(Duration::from_secs(61)));
         }
-        app.season_world.set_indoors(!app.seasons_only && app.season_world.mode.shows_cat() && crate::windows::house::indoors(&app.cfg));
+        app.season_world.set_indoors(!app.seasons_only && app.season_world.mode.shows_cat() && if app.village.is_on() { app.village.indoors() } else { crate::windows::house::indoors(&app.cfg) });
         app.tick_world();
         app.tick_pets();
         app.tick_timers();

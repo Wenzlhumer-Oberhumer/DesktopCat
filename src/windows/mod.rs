@@ -1,5 +1,6 @@
 pub mod bed_window;
 pub mod collectible;
+pub mod desk_card;
 pub mod dream;
 pub mod floating_card;
 pub mod furniture;
@@ -10,6 +11,7 @@ pub mod pet_window;
 pub mod photobooth;
 pub mod post_signal;
 pub mod speech_bubble;
+pub mod stage;
 pub mod toy_icon;
 pub mod toys;
 pub mod update_prompt;

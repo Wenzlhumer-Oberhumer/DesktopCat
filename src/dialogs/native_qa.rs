@@ -31,29 +31,6 @@ const CASES: &[(&str, DialogPage, [f32;2])] = &[
     ("quarrel", Life, [940., 1500.]),
 ];
 
-/// The village (8.0) in its own run: one window may only stay open for 90 seconds.
-const VILLAGE: &[(&str, DialogPage, [f32;2])] = &[
-    ("v_map", Life, [940., 760.]),
-    ("v_map-narrow", Life, [384., 700.]),
-    ("v_market", Life, [940., 860.]),
-    ("v_garden", Life, [940., 860.]),
-    ("v_garden-narrow", Life, [384., 860.]),
-    ("v_beach", Life, [940., 1060.]),
-    ("v_kitchen", Life, [940., 1160.]),
-    ("v_kitchen-narrow", Life, [384., 1160.]),
-    ("v_cafe", Life, [940., 1060.]),
-    ("v_station", Life, [940., 860.]),
-    ("v_ride", Life, [940., 660.]),
-    ("v_fair", Life, [940., 860.]),
-    ("v_cans", Life, [940., 660.]),
-    ("v_cups", Life, [940., 660.]),
-    ("v_pairs", Life, [384., 660.]),
-    ("v_band", Life, [940., 860.]),
-    ("v_band-narrow", Life, [384., 760.]),
-    ("v_dreams", Life, [940., 760.]),
-    ("v_feasts", Life, [940., 860.]),
-];
-
 struct Capture {
     cases: &'static [(&'static str, DialogPage, [f32;2])],
     host: DialogHostApp,
@@ -86,9 +63,6 @@ impl eframe::App for Capture {
             }
             if name.starts_with("travel") || matches!(name, "editor" | "quarrel") {
                 self.host.life.show_travel_for_capture(&self.host.cfg, &self.host.store, name);
-            }
-            if name.starts_with("v_") {
-                self.host.life.show_village_for_capture(&self.host.store, name);
             }
             if name.starts_with("scene") {
                 self.host.life.show_scene_for_capture(&crate::story::Story::new(&self.host.store, "main"));
@@ -126,12 +100,6 @@ impl eframe::App for Capture {
 #[ignore = "opens a native Windows dialog briefly and saves only its own frames"]
 fn windows_dialog_screens() {
     capture("qa_native_dialog", CASES, Onboarding, true);
-}
-
-#[test]
-#[ignore = "opens a native Windows dialog briefly and saves only its own frames"]
-fn windows_village_screens() {
-    capture("qa_native_village", VILLAGE, Life, false);
 }
 
 fn capture(profile: &str, cases: &'static [(&'static str, DialogPage, [f32;2])], first: DialogPage, egg: bool) {

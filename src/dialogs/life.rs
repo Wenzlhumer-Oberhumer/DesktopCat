@@ -19,10 +19,8 @@ mod life_goals;
 mod life_album;
 #[path = "life_visit.rs"]
 mod life_visit;
-#[path = "life_village.rs"]
-mod life_village;
 
-const TABS: [(&str, &str); 12] = [
+const TABS: [(&str, &str); 11] = [
     ("🐾 Tiere", "🐾 Pets"),
     ("🛒 Laden", "🛒 Shop"),
     ("🏦 Bank", "🏦 Bank"),
@@ -34,16 +32,44 @@ const TABS: [(&str, &str); 12] = [
     ("⚙ Optionen", "⚙ Options"),
     ("✉ Post", "✉ Post"),
     ("🧳 Reisen", "🧳 Travel"),
-    ("🏡 Dorf", "🏡 Village"),
 ];
 const MAX_PETS: usize = 6;
 const SHOP_TAB: usize = 1;
 const POST_TAB: usize = 9;
-const VILLAGE_TAB: usize = 11;
 
 /// Desktop mode hides work (3) and market (4) via cfg flags (see `game::goals::set_mode`).
 fn tab_hidden(cfg: &Config, i: usize) -> bool {
     (i == 3 && !cfg.get_bool("game.tab_work", true)) || (i == 4 && !cfg.get_bool("game.tab_market", true))
+}
+
+fn music_controls(ui: &mut egui::Ui, cfg: &Config) {
+    let mut on = cfg.get_bool("music.on", false);
+    if ui.checkbox(&mut on, bi("🎶 Leise Musik im Hintergrund", "🎶 Quiet music in the background")).changed() {
+        cfg.set_bool("music.on", on);
+        cfg.save();
+    }
+    if on {
+        let mut own = cfg.get_bool("music.band", false);
+        if ui.checkbox(&mut own, bi("Das Lied der Band spielen", "Play the band’s song")).changed() {
+            cfg.set_bool("music.band", own);
+            cfg.save();
+        }
+        let mut v = cfg.get_i64("music.volume", 35).clamp(0, 100);
+        let r = ui.add(egui::Slider::new(&mut v, 0..=100).suffix(" %").text(bi("Lautstärke", "Volume")));
+        if r.changed() {
+            cfg.set_i64("music.volume", v);
+        }
+        if r.drag_stopped() || r.lost_focus() {
+            cfg.save();
+        }
+        if !cfg.get_bool("pet.sound_enabled", true) {
+            ui.label(RichText::new(bi("Alle Töne sind gerade ausgeschaltet (Einstellungen).", "All sounds are switched off at the moment (settings).")).color(COL_WARN()).size(12.5));
+        }
+    }
+    ui.label(RichText::new(bi(
+        "Passt zu Jahreszeit und Laune. Pausiert im Vollbild und bei Besprechungen, nachts nur ganz ruhige Stücke.",
+        "Fits the season and her mood. Pauses in full screen and meetings; only very calm pieces at night.",
+    )).color(COL_MUTED()).size(12.5));
 }
 
 /// A money/item action waiting for the player's "Bestätigen".
@@ -94,7 +120,6 @@ pub struct LifeUi {
     own: crate::sprites::custom::CustomChar,
     looks: HashMap<i64, crate::sprites::custom::CustomChar>,
     visit: life_visit::VisitUi,
-    village: life_village::VillageUi,
     // shop
     qty: HashMap<&'static str, i64>,
     buyer: String,
@@ -137,7 +162,6 @@ impl LifeUi {
             own: crate::sprites::custom::CustomChar::preset("cat"),
             looks: HashMap::new(),
             visit: Default::default(),
-            village: Default::default(),
             qty: HashMap::new(),
             buyer: "bank".into(),
             gift_to: "shared".into(),
@@ -318,6 +342,10 @@ impl LifeUi {
                     }
                     rects.push(r.rect);
                 }
+                // Not a page: the village comes onto the desktop.
+                if ui.button(RichText::new(bi("🏡 Ins Dorf", "🏡 To the village")).strong()).clicked() {
+                    let _ = tx.send(DialogAction::GoVillage);
+                }
             });
         }
         // Sliding underline under the active pill + content fade.
@@ -362,7 +390,6 @@ impl LifeUi {
                 7 => self.tab_house(ui, cfg, store),
                 8 => self.tab_options(ui, cfg, store, tx),
                 10 => self.tab_visit(ui, cfg, store),
-                VILLAGE_TAB => self.tab_village(ui, cfg, store),
                 _ => self.story.show_post(ui, cfg, store),
             }
         });
@@ -904,7 +931,7 @@ impl LifeUi {
         });
         section_card(ui, |ui| {
             ui.label(RichText::new(bi("🎶 Musik", "🎶 Music")).strong().size(16.0).color(COL_ACCENT_TEXT()));
-            life_village::music_controls(ui, cfg);
+            music_controls(ui, cfg);
         });
         section_card(ui, |ui| {
             ui.label(RichText::new(bi("🧩 Spielsysteme", "🧩 Game systems")).strong().size(16.0).color(COL_ACCENT_TEXT()));

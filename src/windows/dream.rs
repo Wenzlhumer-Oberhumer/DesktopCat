@@ -50,7 +50,8 @@ impl DreamBubble {
             return;
         }
         let goal = if may && age < LENGTH { 1.0 } else { 0.0 };
-        let step = if still { 1.0 } else { 0.12 };
+        // By the clock, so a busy PC doesn't stretch it.
+        let step = if still { 1.0 } else { self.drawn.map_or(0.1, |t| t.elapsed().as_secs_f32()).min(0.5) * 1.2 };
         self.vis = if goal > self.vis { (self.vis + step).min(1.0) } else { (self.vis - step).max(0.0) };
         // Hidden cats take their dreams along at once.
         if self.vis <= 0.0 || !may {
@@ -106,7 +107,12 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(15));
             }
         };
-        run(&mut b, true, 1500);
+        for _ in 0..40 {
+            run(&mut b, true, 100);
+            if b.vis >= 1.0 {
+                break;
+            }
+        }
         assert!(b.visible() && b.vis >= 1.0);
         let total: i64 = village::DREAMS.iter().map(|d| village::Look::new(&store).dreamed(d.id)).sum();
         assert_eq!(total, 1, "written into the diary once");

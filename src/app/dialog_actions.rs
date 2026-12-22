@@ -9,6 +9,7 @@ impl App {
         // Dialog actions from background egui thread
         for d_act in self.dialogs.drain_actions() {
             let d_act = if let DialogAction::SwitchMode(mode) = d_act {
+                self.village.close(&self.cfg, &mut self.pet.physics);
                 if !self.switch_game_mode(&mode) { continue; }
                 DialogAction::ConfigChanged
             } else {
@@ -17,7 +18,7 @@ impl App {
             if let DialogAction::OnboardingFinished { benchmark } = &d_act {
                 self.start_first_benchmark(*benchmark);
             }
-            let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, tray_host, dialogs, current_weather, last_theme_check, win_actions, sw_events, mind, .. } = self;
+            let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, tray_host, dialogs, current_weather, last_theme_check, win_actions, sw_events, mind, village, .. } = self;
             match d_act {
                 DialogAction::SwitchMode(_) => unreachable!("handled before refreshing the desktop"),
                 DialogAction::SendChat(msg) => win_actions.push(WindowAction::SendChat(msg)),
@@ -144,6 +145,7 @@ impl App {
                     play_sound("pop", Some(&cfg));
                 }
                 DialogAction::Stretch => mind.start_stretch(),
+                DialogAction::GoVillage => village.go(cfg, super::village::Place::Map),
                 DialogAction::FeedPet => {
                     let (stats, text) = feed_pet(&cfg, Some(&store));
                     if let Some(stats) = stats {

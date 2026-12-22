@@ -130,7 +130,7 @@ fn spawn_render_worker(mut presenter: Presenter, composited: bool) -> SyncSender
 }
 
 /// Turns GPU rendering off for this session; `sync_monitors` then rebuilds CPU windows.
-fn fail_gpu(stage: &str) {
+pub(crate) fn fail_gpu(stage: &str) {
     crate::app::log_line(&format!("GPU overlay {stage} failed, falling back to CPU rendering"));
     crate::gfx::GPU_ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
 }

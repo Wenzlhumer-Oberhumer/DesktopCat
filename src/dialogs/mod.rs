@@ -62,6 +62,8 @@ pub enum DialogAction {
     /// A finished task or lesson: Kylie is happy on the desktop.
     Cheer,
     Stretch,
+    /// The village opens on the desktop.
+    GoVillage,
 }
 
 enum DialogCmd {

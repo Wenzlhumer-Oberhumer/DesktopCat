@@ -1,5 +1,7 @@
 //! Pictures of the village (8.0): the map, every place, the train ride, the festivals and
 //! Kylie's dreams. Pure drawing from a clock and a little state, no rules in here.
+//! The places stand on the desktop: the wallpaper is their sky, the season world brings the
+//! weather, and Kylie is never painted into them because the real one walks around there.
 
 use std::f32::consts::{PI, TAU};
 
@@ -26,6 +28,15 @@ pub(crate) struct Air {
     pub fall: Fall,
     pub sky: Sky,
     pub worn: String,
+    /// How far the picture goes on to the left and right of its 720 units, to fill the screen.
+    pub ext: f32,
+}
+
+impl Air {
+    /// Left end and width of everything that reaches from edge to edge.
+    fn span(&self) -> (f32, f32) {
+        (-self.ext, W + 2.0 * self.ext)
+    }
 }
 
 /// Where the places are on the map; same order as `PLACES`.
@@ -41,39 +52,114 @@ pub const PLACES: [(&str, (&str, &str), (f32, f32)); 9] = [
     ("band", ("Bandprobe", "Band"), (634.0, 130.0)),
 ];
 
-/// Sky down to `horizon`, land below.
+/// Haze and far trees over the wallpaper down to `horizon`, land below.
 fn land(c: &mut Canvas, air: &Air, horizon: f32) {
-    draw_sky(c, W, horizon + 12.0, air.theme, air.fall, &air.sky, air.t);
-    let (r, g, b) = ground_rgb(air.theme);
+    let (x0, w) = air.span();
+    haze(c, air, horizon + 12.0);
+    let ground = ground_rgb(air.theme);
+    let (r, g, b) = ground;
+    let night = air.sky.night();
+    c.draw_ellipse_center(x0 + w * 0.5, horizon + 36.0, w * 0.7, 50.0, Some(&Brush::Solid(Color::from_rgba8(r, g, b, 255))), None);
+    let crown = match air.theme {
+        ActiveTheme::Winter | ActiveTheme::NewYear => 0xe2ecf6,
+        ActiveTheme::Autumn | ActiveTheme::Halloween => 0xde803c,
+        ActiveTheme::Spring => 0xf6bace,
+        _ => 0x50a05a,
+    };
+    let mut a = Art::new(c);
+    a.edge = None;
+    for i in (x0 / 97.0) as i32 - 1..((x0 + w) / 97.0) as i32 + 1 {
+        let (x, up) = (37.0 + i as f32 * 97.0 + ((i * 31) % 23) as f32, (i.rem_euclid(3)) as f32 * 5.0);
+        let y = horizon + 4.0;
+        a.rect(x - 2.5, y - 24.0 - up, 5.0, 24.0 + up, 1.0, 0x78543c);
+        a.oval(x, y - 30.0 - up, 15.0, 14.0, crown);
+        a.oval(x - 8.0, y - 23.0 - up, 10.0, 9.0, crown);
+        a.oval(x + 8.0, y - 23.0 - up, 10.0, 9.0, crown);
+    }
     let k = |v: u8, f: f32| (v as f32 * f) as u8;
     let near = Color::from_rgba8(k(r, 0.88), k(g, 0.9), k(b, 0.86), 255);
     c.draw_rect(
-        RectF::new(0.0, horizon, W, H - horizon),
+        RectF::new(x0, horizon, w, H - horizon),
         Some(&Brush::Linear { x0: 0.0, y0: horizon, x1: 0.0, y1: H, stops: vec![(0.0, Color::from_rgba8(r, g, b, 255)), (1.0, near)] }),
+        None,
+    );
+    // Tufts, so wide land isn't empty.
+    let mut a = Art::new(c);
+    for i in 0..(w / 41.0) as i32 {
+        let (x, y) = (x0 + i as f32 * 41.0 + ((i * 53) % 37) as f32, horizon + 16.0 + ((i * 71) % 100) as f32);
+        if y < H - 8.0 {
+            for d in [-3.0, 0.0, 3.0] {
+                a.c.draw_line(x, y, x + d, y - 6.0, Pen::round(Color::from_rgba8(k(r, 0.72), k(g, 0.8), k(b, 0.7), 255), 1.4));
+            }
+        }
+    }
+    a = Art::new(a.c);
+    if night {
+        a.c.draw_rect(RectF::new(x0, horizon - 40.0, w, 100.0), Some(&Brush::Linear { x0: 0.0, y0: horizon - 40.0, x1: 0.0, y1: horizon + 60.0, stops: vec![(0.0, alpha(0x161c3e, 0)), (0.5, alpha(0x161c3e, 90)), (1.0, alpha(0x161c3e, 110))] }), None);
+        a.c.draw_rect(RectF::new(x0, horizon + 60.0, w, H - horizon - 60.0), Some(&Brush::Solid(alpha(0x161c3e, 110))), None);
+    }
+}
+
+/// The colour of this hour's sky, fading out into the wallpaper above.
+fn haze(c: &mut Canvas, air: &Air, horizon: f32) {
+    let (x0, w) = air.span();
+    let (_, low) = air.sky.colors(matches!(air.fall, Fall::Rain | Fall::Snow));
+    let tint = |a: u8| Color::from_rgba8(low.0, low.1, low.2, a);
+    c.draw_rect(
+        RectF::new(x0, 0.0, w, horizon),
+        Some(&Brush::Linear { x0: 0.0, y0: 0.0, x1: 0.0, y1: horizon, stops: vec![(0.0, tint(0)), (0.35, tint(70)), (0.8, tint(210)), (1.0, tint(245))] }),
         None,
     );
 }
 
-/// An inside room: wall, floor and a baseboard.
-fn inside(c: &mut Canvas, wall: u32, floor: u32) {
+/// An inside room: wall, floor, a beam on top and a baseboard.
+fn inside(c: &mut Canvas, air: &Air, wall: u32, floor: u32) {
+    let (x0, w) = air.span();
     let mut a = Art::new(c);
     a.edge = None;
-    a.rect(0.0, 0.0, W, H, 0.0, wall);
-    for x in (0..W as i32).step_by(48) {
-        a.c.draw_rect(RectF::new(x as f32, 0.0, 22.0, 178.0), Some(&Brush::Solid(alpha(0xffffff, 26))), None);
+    a.rect(x0, 0.0, w, H, 0.0, wall);
+    for i in (x0 / 48.0).floor() as i32..((x0 + w) / 48.0).ceil() as i32 {
+        a.c.draw_rect(RectF::new(i as f32 * 48.0, 0.0, 22.0, 178.0), Some(&Brush::Solid(alpha(0xffffff, 26))), None);
     }
-    a.rect(0.0, 178.0, W, 72.0, 0.0, floor);
-    a.rect(0.0, 172.0, W, 8.0, 0.0, 0xfff6e8);
+    a.rect(x0, 178.0, w, 72.0, 0.0, floor);
+    a.rect(x0, 172.0, w, 8.0, 0.0, 0xfff6e8);
     for y in [196.0, 214.0, 232.0] {
-        a.line(0.0, y, W, y, 1.0, 0x8a5a3c);
+        a.line(x0, y, x0 + w, y, 1.0, 0x8a5a3c);
     }
+    a.rect(x0, 0.0, w, 7.0, 0.0, 0x8a5a3c);
+}
+
+/// What a window shows: the real sky and weather.
+fn view(air: &Air, w: f32, h: f32) -> Pixmap {
+    let mut pm = Pixmap::new(w as u32 * 2, h as u32 * 2).expect("fixed size");
+    let mut c = Canvas::new(&mut pm);
+    c.scale(2.0, 2.0);
+    draw_sky(&mut c, w, h, air.theme, air.fall, &air.sky, air.t);
+    draw_fall(&mut c, w, h, air.fall, air.t);
+    drop(c);
+    pm
 }
 
 /// Someone standing on `floor` with the middle at `x`.
 fn who(c: &mut Canvas, id: &str, worn: &str, x: f32, floor: f32, size: f32, t: f32) {
-    // ponytail: drawn once more per frame at 12 fps; cache per look if a weak PC struggles.
-    let pm = crate::sprites::render_preview((size * 1.25) as u32, id, worn, t);
-    c.draw_pixmap_at(&pm, x - size / 2.0, floor - size, size, size, 1.0);
+    thread_local! {
+        /// The village crowd at eight pictures a second, however fast the scene runs.
+        static CROWD: std::cell::RefCell<std::collections::HashMap<(String, u32), (i32, Pixmap)>> = Default::default();
+    }
+    let px = (size * c.transform.sx.abs().max(1.0)) as u32;
+    let tick = (t * 8.0) as i32;
+    CROWD.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() > 40 {
+            m.clear();
+        }
+        let slot = m.entry((format!("{id}|{worn}|{}", (x * 0.1) as i32), px)).or_insert_with(|| (tick - 1, Pixmap::new(1, 1).expect("1x1")));
+        if slot.0 != tick {
+            *slot = (tick, crate::sprites::render_preview(px, id, worn, t));
+        }
+        // The feet are a little above the lower edge of the picture.
+        c.draw_pixmap_at(&slot.1, x - size / 2.0, floor - size * 0.93, size, size, 1.0);
+    });
 }
 
 fn kylie(c: &mut Canvas, air: &Air, x: f32, floor: f32, size: f32) {
@@ -118,13 +204,20 @@ fn wheel(a: &mut Art, x: f32, y: f32, r: f32, t: f32, night: bool) {
     a.oval(x, y, r * 0.1, r * 0.1, 0xf5c542);
 }
 
-fn garland(a: &mut Art, y: f32, colors: &[u32], glow: bool, t: f32) {
-    let step = 26.0;
-    for i in 0..(W / step) as i32 + 1 {
+/// Lights on poles; in the open air something has to hold them.
+fn garland(a: &mut Art, air: &Air, y: f32, colors: &[u32], glow: bool) {
+    let (t, step) = (air.t, 26.0);
+    let (x0, w) = air.span();
+    for i in (x0 / 120.0) as i32..=((x0 + w) / 120.0) as i32 {
+        if i % 2 == 0 {
+            a.rect(i as f32 * 120.0 - 2.0, y - 5.0, 4.0, 118.0, 2.0, 0x8a5a3c);
+        }
+    }
+    for i in (x0 / step) as i32 - 1..((x0 + w) / step) as i32 + 1 {
         let x = i as f32 * step;
         let sag = |x: f32| y + (x / 120.0 * PI).sin().abs() * 16.0;
         a.line(x, sag(x), x + step, sag(x + step), 1.2, 0x7a6a70);
-        let n = colors[i as usize % colors.len()];
+        let n = colors[i.rem_euclid(colors.len() as i32) as usize];
         if glow {
             a.glow(x, sag(x) + 6.0, 13.0, n, (120.0 + 60.0 * (t * 2.0 + i as f32).sin()) as u8);
         }
@@ -138,21 +231,33 @@ pub(crate) fn map(c: &mut Canvas, air: &Air, hover: Option<usize>, news: &[bool;
     land(c, air, 92.0);
     let mut a = Art::new(c);
     a.edge = None;
+    let (x0, w) = air.span();
     let path = if matches!(air.fall, Fall::Snow) { 0xdfe4ee } else { 0xe6cfa2 };
     a.blob((0.0, 142.0), &[(240.0, 126.0, 420.0, 142.0), (600.0, 152.0, 720.0, 134.0), (720.0, 142.0, 720.0, 146.0), (600.0, 164.0, 420.0, 154.0), (240.0, 138.0, 0.0, 156.0)], path);
     a.poly(&[(312.0, 142.0), (338.0, 142.0), (346.0, 214.0), (300.0, 214.0)], path);
     // River with the bridge home to the desktop.
     let water = if night { 0x35507e } else { 0x7cc0e4 };
+    a.rect(x0, 146.0, -x0, 9.0, 0.0, path);
+    a.rect(W, 135.0, -x0, 10.0, 0.0, path);
+    a.rect(x0, 222.0, -x0, 28.0, 0.0, water);
+    a.rect(W, 201.0, -x0, 49.0, 0.0, water);
     a.blob((0.0, 222.0), &[(180.0, 206.0, 360.0, 216.0), (520.0, 226.0, 560.0, 214.0), (650.0, 206.0, 720.0, 200.0), (720.0, 250.0, 720.0, 250.0), (360.0, 250.0, 0.0, 250.0)], water);
     a.blob((520.0, 222.0), &[(560.0, 196.0, 640.0, 194.0), (700.0, 186.0, 720.0, 190.0), (720.0, 206.0, 720.0, 210.0), (640.0, 210.0, 520.0, 222.0)], 0xf2dba4);
-    for i in 0..9 {
-        let x = (i as f32 * 83.0 + air.t * 9.0) % W;
-        a.c.draw_line(x, 232.0 + (i % 3) as f32 * 6.0, x + 22.0, 232.0 + (i % 3) as f32 * 6.0, Pen::round(alpha(0xffffff, 110), 1.6));
+    for i in 0..(w / 80.0) as i32 {
+        let x = x0 + (i as f32 * 83.0 + air.t * 9.0) % w;
+        a.c.draw_line(x, 223.0 + (i % 3) as f32 * 5.0, x + 22.0, 223.0 + (i % 3) as f32 * 5.0, Pen::round(alpha(0xffffff, 110), 1.6));
     }
+    // The near bank: here the real Kylie walks.
+    let (r, g, b) = ground_rgb(air.theme);
+    a.c.draw_rect(RectF::new(x0, 238.0, w, 12.0), Some(&Brush::Solid(Color::from_rgba8(r, g, b, 255))), None);
     let mut a = Art::new(a.c);
     a.poly(&[(298.0, 212.0), (348.0, 212.0), (362.0, 250.0), (284.0, 250.0)], 0xb98250);
     for i in 0..4 {
         a.line(296.0 - i as f32 * 3.4, 218.0 + i as f32 * 9.0, 350.0 + i as f32 * 3.4, 218.0 + i as f32 * 9.0, 1.4, 0x8a5a3c);
+    }
+    if decorated {
+        // Its poles stand behind the houses.
+        garland(&mut a, air, 58.0, &[0xffd75e, 0xf28a8a, 0x8fd3f5, 0x9be0a4], night);
     }
     // Back row.
     let (sx, sy) = PLACES[6].2;
@@ -214,10 +319,6 @@ pub(crate) fn map(c: &mut Canvas, air: &Air, hover: Option<usize>, news: &[bool;
         a.poly(&[(x + 8.0, y - 44.0), (x - 22.0 + 60.0 * k, y - 26.0), (x - 22.0 + 60.0 * (k + 0.25), y - 26.0)], if i % 2 == 0 { 0x54b3c8 } else { 0xfff6e8 });
     }
     a.rect(x - 34.0, y - 4.0, 26.0, 5.0, 2.0, 0xe2616a);
-    if decorated {
-        garland(&mut a, 58.0, &[0xffd75e, 0xf28a8a, 0x8fd3f5, 0x9be0a4], night, air.t);
-    }
-    night_veil_soft(a.c, night);
     for (i, (_, _, (x, y))) in PLACES.iter().enumerate() {
         let mut a = Art::new(a.c);
         if hover == Some(i) {
@@ -228,16 +329,6 @@ pub(crate) fn map(c: &mut Canvas, air: &Air, hover: Option<usize>, news: &[bool;
             a.oval(*x + 30.0, *y - 58.0 + hop, 8.0, 8.0, 0xe2616a);
             a.c.draw_text_upright(crate::gfx::text::FontStyle::Bold, 11.0, RectF::new(*x + 22.0, *y - 66.0 + hop, 16.0, 16.0), "!", col(0xffffff));
         }
-    }
-    let x = 326.0 + (air.t * 0.35).sin() * 26.0;
-    kylie(a.c, air, x, 214.0, 54.0);
-    draw_fall(a.c, W, H, air.fall, air.t);
-}
-
-/// The map keeps its lit windows readable.
-fn night_veil_soft(c: &mut Canvas, night: bool) {
-    if night {
-        c.draw_rect(RectF::new(0.0, 0.0, W, H), Some(&Brush::Solid(alpha(0x161c3e, 38))), None);
     }
 }
 
@@ -267,9 +358,7 @@ pub(crate) fn market(c: &mut Canvas, air: &Air) {
         }
         a.rect(x - 106.0, 44.0, 212.0, 10.0, 3.0, 0x8a5a3c);
     }
-    kylie(a.c, air, 368.0, 244.0, 104.0);
-    night_veil_soft(a.c, night);
-    draw_fall(a.c, W, H, air.fall, air.t);
+    
 }
 
 pub fn fish_color(id: &str) -> (u32, u32) {
@@ -310,11 +399,12 @@ pub enum Line {
 
 pub(crate) fn beach(c: &mut Canvas, air: &Air, line: Line) {
     let night = air.sky.night();
-    draw_sky(c, W, 108.0, air.theme, Fall::None, &air.sky, air.t);
+    let (x0, w) = air.span();
+    haze(c, air, 97.0);
     let mut a = Art::new(c);
     a.edge = None;
     let (far, near) = if night { (0x2c4470, 0x3d5c8e) } else { (0x5fb2dc, 0x8fd2ec) };
-    a.c.draw_rect(RectF::new(0.0, 96.0, W, 154.0), Some(&Brush::Linear { x0: 0.0, y0: 96.0, x1: 0.0, y1: 230.0, stops: vec![(0.0, col(far)), (1.0, col(near))] }), None);
+    a.c.draw_rect(RectF::new(x0, 96.0, w, 154.0), Some(&Brush::Linear { x0: 0.0, y0: 96.0, x1: 0.0, y1: 230.0, stops: vec![(0.0, col(far)), (1.0, col(near))] }), None);
     // A lighthouse far out, with Mrs Mist's lamp in it.
     a.blob((560.0, 100.0), &[(600.0, 82.0, 640.0, 86.0), (690.0, 84.0, 700.0, 100.0), (640.0, 104.0, 560.0, 100.0)], if night { 0x2a3352 } else { 0x9a9486 });
     let mut a = Art::new(a.c);
@@ -326,8 +416,8 @@ pub(crate) fn beach(c: &mut Canvas, air: &Air, line: Line) {
     }
     for row in 0..6 {
         let y = 112.0 + row as f32 * 20.0;
-        for i in 0..7 {
-            let x = ((i as f32 * 118.0 + row as f32 * 47.0 + air.t * (6.0 + row as f32 * 3.0)) % (W + 60.0)) - 40.0;
+        for i in 0..(w / 105.0) as i32 {
+            let x = x0 + ((i as f32 * 118.0 + row as f32 * 47.0 + air.t * (6.0 + row as f32 * 3.0)) % (w + 60.0)) - 40.0;
             let mut p = CurvePath::from_point(x, y);
             p.quad_to(x + 9.0, y - 5.0 - row as f32 * 0.6, x + 18.0, y);
             p.quad_to(x + 27.0, y + 4.0, x + 36.0, y);
@@ -337,6 +427,8 @@ pub(crate) fn beach(c: &mut Canvas, air: &Air, line: Line) {
     // Sand, a wave running up and down on it, and the pier.
     let run = (air.t * 0.7).sin() * 10.0;
     a.edge = None;
+    a.rect(x0, 206.0, -x0 + 1.0, 44.0, 0.0, 0xf2dba4);
+    a.c.draw_line(x0, 204.0 - run * 0.4, 0.0, 204.0 - run * 0.4, Pen::round(alpha(0xffffff, 200), 5.0));
     a.blob((0.0, 206.0), &[(150.0, 188.0, 300.0, 232.0), (330.0, 244.0, 340.0, 250.0), (170.0, 250.0, 0.0, 250.0)], 0xf2dba4);
     let mut p = CurvePath::from_point(0.0, 204.0 - run * 0.4);
     p.quad_to(160.0 + run, 186.0, 306.0 + run, 230.0);
@@ -352,7 +444,6 @@ pub(crate) fn beach(c: &mut Canvas, air: &Air, line: Line) {
     a.star(56.0, 226.0, 9.0, 0xf0a05a);
     a.rect(100.0, 150.0, 30.0, 27.0, 5.0, 0x5e7fae);
     a.line(104.0, 150.0, 126.0, 150.0, 2.0, 0x35507e);
-    kylie(a.c, air, 318.0, 180.0, 104.0);
     let mut a = Art::new(a.c);
     let bob = (air.t * 2.2).sin() * 2.5;
     let tip = (416.0, if matches!(line, Line::Bite) { 98.0 + (air.t * 30.0).sin() * 3.0 } else { 88.0 });
@@ -398,8 +489,7 @@ pub(crate) fn beach(c: &mut Canvas, air: &Air, line: Line) {
             }
         }
     }
-    night_veil_soft(a.c, night);
-    draw_fall(a.c, W, H, air.fall, air.t);
+    
 }
 
 pub fn bed_center(i: usize) -> (f32, f32) {
@@ -501,15 +591,19 @@ pub(crate) fn garden(c: &mut Canvas, air: &Air, beds: &[Option<(usize, f32, bool
     land(c, air, 112.0);
     let mut a = Art::new(c);
     cottage(&mut a, 628.0, 150.0, 96.0, 52.0, 0xf7e9d2, 0xc4703c, night, air.t);
-    for x in (0..560).step_by(22) {
+    let (x0, w) = air.span();
+    for x in ((x0 as i32 / 22) * 22..560).step_by(22) {
         a.rect(x as f32, 122.0, 9.0, 34.0, 3.0, 0xfff6e8);
     }
-    a.rect(0.0, 131.0, 562.0, 6.0, 2.0, 0xfff6e8);
+    a.rect(x0, 131.0, 562.0 - x0, 6.0, 2.0, 0xfff6e8);
+    a.rect(690.0, 131.0, w, 6.0, 2.0, 0xfff6e8);
+    for x in (692..(W - x0) as i32).step_by(22) {
+        a.rect(x as f32, 122.0, 9.0, 34.0, 3.0, 0xfff6e8);
+    }
     // The scarecrow does nothing all day. He likes it.
     let pm = furniture::render("m_autumn", false, false);
     a.c.draw_pixmap_at(&pm, 474.0, 74.0, 78.0, 97.0, 1.0);
     let mut a = Art::new(a.c);
-    kylie(a.c, air, 160.0 + (air.t * 0.3).sin() * 60.0, 184.0, 92.0);
     for (i, b) in beds.iter().enumerate() {
         a = Art::new(a.c);
         let (x, y) = bed_center(i);
@@ -530,13 +624,12 @@ pub(crate) fn garden(c: &mut Canvas, air: &Air, beds: &[Option<(usize, f32, bool
             }
         }
     }
-    night_veil_soft(a.c, night);
-    draw_fall(a.c, W, H, air.fall, air.t);
+    
 }
 
 /// `stir`: seconds since something was put on the stove.
 pub(crate) fn kitchen(c: &mut Canvas, air: &Air, stir: Option<f32>) {
-    inside(c, 0xf3e2c4, 0xc79a6c);
+    inside(c, air, 0xf3e2c4, 0xc79a6c);
     let mut a = Art::new(c);
     // Shelf, jars and pans.
     a.rect(60.0, 78.0, 230.0, 8.0, 2.0, 0xb07c54);
@@ -545,9 +638,7 @@ pub(crate) fn kitchen(c: &mut Canvas, air: &Air, stir: Option<f32>) {
         a.rect(77.0 + i as f32 * 35.0, 42.0, 19.0, 8.0, 2.0, 0x8f5a36);
     }
     // Window with the real sky.
-    let mut out = Pixmap::new(96, 74).expect("fixed size");
-    draw_sky(&mut Canvas::new(&mut out), 96.0, 74.0, air.theme, air.fall, &air.sky, air.t);
-    draw_fall(&mut Canvas::new(&mut out), 96.0, 74.0, air.fall, air.t);
+    let out = view(air, 96.0, 74.0);
     a.rect(566.0, 32.0, 112.0, 90.0, 6.0, 0xb07c54);
     a.c.draw_pixmap_at(&out, 574.0, 40.0, 96.0, 74.0, 1.0);
     a.line(622.0, 40.0, 622.0, 114.0, 3.0, 0xb07c54);
@@ -581,16 +672,13 @@ pub(crate) fn kitchen(c: &mut Canvas, air: &Air, stir: Option<f32>) {
         a.oval(560.0 + i as f32 * 26.0, 140.0, 11.0, 10.0, *n);
     }
     a.rect(140.0, 134.0, 76.0, 12.0, 4.0, 0xd6a468);
-    kylie(a.c, air, 300.0, 246.0, 142.0);
 }
 
 /// Up to two guests as (look, served).
 pub(crate) fn cafe(c: &mut Canvas, air: &Air, guests: &[(&str, bool)]) {
-    inside(c, 0xe7c9c2, 0xb98a63);
+    inside(c, air, 0xe7c9c2, 0xb98a63);
     let mut a = Art::new(c);
-    let mut out = Pixmap::new(190, 92).expect("fixed size");
-    draw_sky(&mut Canvas::new(&mut out), 190.0, 92.0, air.theme, air.fall, &air.sky, air.t);
-    draw_fall(&mut Canvas::new(&mut out), 190.0, 92.0, air.fall, air.t);
+    let out = view(air, 190.0, 92.0);
     a.rect(264.0, 24.0, 206.0, 108.0, 8.0, 0x8a5a3c);
     a.c.draw_pixmap_at(&out, 272.0, 32.0, 190.0, 92.0, 1.0);
     a.line(367.0, 32.0, 367.0, 124.0, 3.0, 0x8a5a3c);
@@ -632,7 +720,6 @@ pub(crate) fn cafe(c: &mut Canvas, air: &Air, guests: &[(&str, bool)]) {
             a.rect(x + 34.0, 190.0, 15.0, 13.0, 4.0, 0x7db7dd);
         }
     }
-    kylie(a.c, air, 368.0, 248.0, 128.0);
 }
 
 fn train(a: &mut Art, x: f32, y: f32, t: f32, moving: bool) {
@@ -664,13 +751,14 @@ fn train(a: &mut Art, x: f32, y: f32, t: f32, moving: bool) {
     }
 }
 
-fn rails(a: &mut Art, y: f32, off: f32) {
-    let mut x = -(off.rem_euclid(26.0));
-    while x < W {
+fn rails(a: &mut Art, air: &Air, y: f32) {
+    let (x0, w) = air.span();
+    let mut x = x0;
+    while x < x0 + w {
         a.rect(x, y + 3.0, 16.0, 7.0, 1.0, 0x7a5236);
         x += 26.0;
     }
-    a.line(0.0, y + 2.0, W, y + 2.0, 3.0, 0x8d8a99);
+    a.line(x0, y + 2.0, x0 + w, y + 2.0, 3.0, 0x8d8a99);
 }
 
 pub(crate) fn station(c: &mut Canvas, air: &Air, waiting: bool) {
@@ -684,18 +772,17 @@ pub(crate) fn station(c: &mut Canvas, air: &Air, waiting: bool) {
         let p = turn * TAU - PI / 2.0;
         a.line(566.0, 86.0, 566.0 + p.cos() * len, 86.0 + p.sin() * len, w, 0x44292f);
     }
-    rails(&mut a, 206.0, 0.0);
+    rails(&mut a, air, 206.0);
     if waiting {
         train(&mut a, 300.0, 208.0, air.t, false);
     }
-    a.rect(-4.0, 220.0, W + 8.0, 34.0, 3.0, 0xcbbfae);
-    a.rect(-4.0, 220.0, W + 8.0, 5.0, 1.0, 0xf5c542);
+    let (x0, w) = air.span();
+    a.rect(x0 - 4.0, 220.0, w + 8.0, 34.0, 3.0, 0xcbbfae);
+    a.rect(x0 - 4.0, 220.0, w + 8.0, 5.0, 1.0, 0xf5c542);
     let pm = furniture::render("t13_haltestellenschild", false, false);
     a.c.draw_pixmap_at(&pm, 640.0, 128.0, 82.0, 102.0, 1.0);
     who(a.c, REGULARS[4].look, "", 494.0, 240.0, 86.0, air.t + 0.8);
-    kylie(a.c, air, 590.0, 246.0, 112.0);
-    night_veil_soft(a.c, night);
-    draw_fall(a.c, W, H, air.fall, air.t);
+    
 }
 
 /// The view from the train. `p` runs from 0 (leaving) to 1 (home again).
@@ -703,7 +790,6 @@ pub(crate) fn ride(c: &mut Canvas, air: &Air, stop: usize, p: f32) {
     let north = stop == 4;
     let sky = Sky { hour: if north { 23.0 } else { 7.6 + p * 11.0 }, month: 6, moon: 0.3 };
     let theme = if north { ActiveTheme::Winter } else { ActiveTheme::Summer };
-    let still = Air { t: air.t, theme, fall: Fall::None, sky, worn: air.worn.clone() };
     draw_heaven(c, W, 150.0, theme, Fall::None, &sky, air.t);
     // Fast in the middle, slow at both ends.
     let run = (p - (p * TAU).sin() / TAU) * 5200.0;
@@ -804,7 +890,19 @@ pub(crate) fn ride(c: &mut Canvas, air: &Air, stop: usize, p: f32) {
     // Inside: window frame, sill and Kylie with her nose at the glass.
     let mut a = Art::new(a.c);
     let wood = 0x8f5a36;
-    a.rect(-6.0, -6.0, W + 12.0, 24.0, 2.0, wood);
+    // The wagon goes on to both sides: panels, seats and little lamps.
+    let (x0, _) = air.span();
+    for (x, w) in [(x0 - 4.0, -x0), (W + 4.0, -x0 + 4.0)] {
+        if w > 4.0 {
+            a.rect(x, 0.0, w, H, 0.0, 0xb98a63);
+            for i in 0..(w / 60.0) as i32 {
+                a.rect(x + 8.0 + i as f32 * 60.0, 26.0, 46.0, 104.0, 5.0, 0xc79a6c);
+                a.rect(x + 6.0 + i as f32 * 60.0, 150.0, 52.0, 76.0, 12.0, 0xb5433f);
+                a.glow(x + 31.0 + i as f32 * 60.0, 40.0, 26.0, 0xffe0a0, 120);
+            }
+        }
+    }
+    a.rect(x0 - 6.0, -6.0, W - 2.0 * x0 + 12.0, 24.0, 2.0, wood);
     a.rect(-6.0, 206.0, W + 12.0, 50.0, 2.0, wood);
     for x in [-6.0, 348.0, 698.0] {
         a.rect(x, 6.0, 26.0, 214.0, 2.0, wood);
@@ -814,9 +912,6 @@ pub(crate) fn ride(c: &mut Canvas, air: &Air, stop: usize, p: f32) {
         a.rect(x, 14.0, 30.0, 122.0, 8.0, 0xb5433f);
         a.rect(x + 296.0, 14.0, 30.0, 122.0, 8.0, 0xb5433f);
     }
-    let hop = (air.t * 5.0).sin() * 1.4;
-    kylie(a.c, &still, 200.0, 246.0 + hop, 148.0);
-    let mut a = Art::new(a.c);
     a.rect(470.0, 178.0, 62.0, 24.0, 4.0, 0xd6a468);
     a.oval(488.0, 178.0, 10.0, 8.0, 0xf0843c);
     a.oval(510.0, 178.0, 10.0, 8.0, 0xe2616a);
@@ -837,21 +932,20 @@ pub(crate) fn fair(c: &mut Canvas, air: &Air) {
         a.line(x, 78.0, x, 58.0, 2.0, 0x8a5a3c);
         a.poly(&[(x, 58.0), (x + 20.0, 62.0 + f), (x, 68.0)], 0xf5c542);
     }
-    garland(&mut a, 24.0, &[0xffd75e, 0xf28a8a, 0x8fd3f5, 0x9be0a4], night, air.t);
+    garland(&mut a, air, 24.0, &[0xffd75e, 0xf28a8a, 0x8fd3f5, 0x9be0a4], night);
     for (kind, x) in [("f_ballons", 356.0), ("f_teddy", 430.0)] {
         a.c.draw_pixmap_at(&furniture::render(kind, false, false), x, 112.0, 80.0, 100.0, 1.0);
     }
     who(a.c, REGULARS[2].look, "", 190.0, 240.0, 92.0, air.t + 0.4);
-    kylie(a.c, air, 330.0, 246.0, 118.0);
-    night_veil_soft(a.c, night);
-    draw_fall(a.c, W, H, air.fall, air.t);
+    
 }
 
 /// Throwing at cans: `aim` from -1 to 1; `thrown` = (seconds since the throw, where it lands).
 pub(crate) fn cans(c: &mut Canvas, air: &Air, aim: f32, thrown: Option<(f32, f32)>) {
-    inside(c, 0xd98a7a, 0x8a5a3c);
+    inside(c, air, 0xd98a7a, 0x8a5a3c);
     let mut a = Art::new(c);
-    for i in 0..15 {
+    let (x0, w) = air.span();
+    for i in (x0 / 48.0).floor() as i32..((x0 + w) / 48.0).ceil() as i32 {
         a.rect(i as f32 * 48.0, 0.0, 48.0, 26.0, 8.0, if i % 2 == 0 { 0xe2616a } else { 0xfff6e8 });
     }
     a.rect(230.0, 158.0, 260.0, 12.0, 3.0, 0xd6a468);
@@ -890,15 +984,15 @@ pub(crate) fn cans(c: &mut Canvas, air: &Air, aim: f32, thrown: Option<(f32, f32
             }
         }
     }
-    kylie(a.c, air, 96.0, 246.0, 128.0);
 }
 
 /// Shell game: `at` = place (0..=2, in between while moving) and dip of each cup, `lift` = how far the
 /// cups are raised, the ball lies under cup `ball`.
 pub(crate) fn cups(c: &mut Canvas, air: &Air, at: [(f32, f32); 3], lift: [f32; 3], ball: usize) {
-    inside(c, 0x8c7ab8, 0x6e4c38);
+    inside(c, air, 0x8c7ab8, 0x6e4c38);
     let mut a = Art::new(c);
-    for i in 0..15 {
+    let (x0, w) = air.span();
+    for i in (x0 / 48.0).floor() as i32..((x0 + w) / 48.0).ceil() as i32 {
         a.rect(i as f32 * 48.0, 0.0, 48.0, 26.0, 8.0, if i % 2 == 0 { 0x5b4a8a } else { 0xf5c542 });
     }
     a.rect(190.0, 186.0, 470.0, 18.0, 6.0, 0xb5433f);
@@ -918,12 +1012,11 @@ pub(crate) fn cups(c: &mut Canvas, air: &Air, at: [(f32, f32); 3], lift: [f32; 3
         a.rect(x - 37.0, y - 9.0, 74.0, 10.0, 4.0, 0xe8954a);
         a.star(x, y - 34.0, 11.0, 0xfff6e4);
     }
-    kylie(a.c, air, 96.0, 246.0, 128.0);
 }
 
 /// The rehearsal. `step` = the beat that sounds right now and which of the four play.
 pub(crate) fn band(c: &mut Canvas, air: &Air, step: Option<(usize, [bool; 4])>) {
-    inside(c, 0x6a5a96, 0x8a5a3c);
+    inside(c, air, 0x6a5a96, 0x8a5a3c);
     let mut a = Art::new(c);
     for (x, n) in [(140.0, 0xf5c542u32), (360.0, 0xf08fae), (580.0, 0x8fd3f5)] {
         let sway = (air.t * 0.7 + x).sin() * 26.0;
@@ -937,7 +1030,6 @@ pub(crate) fn band(c: &mut Canvas, air: &Air, step: Option<(usize, [bool; 4])>) 
     who(a.c, REGULARS[1].look, "", 270.0, 216.0 - up(1), 118.0, air.t + 0.6);
     who(a.c, REGULARS[0].look, "", 440.0, 216.0 - up(2), 118.0, air.t + 1.1);
     who(a.c, REGULARS[2].look, "", 590.0, 216.0 - up(3), 110.0, air.t + 1.9);
-    kylie(a.c, air, 112.0, 216.0 - up(0), 128.0);
     let mut a = Art::new(a.c);
     a.oval(150.0, 200.0, 32.0, 28.0, 0xe2616a);
     a.oval(150.0, 200.0, 24.0, 21.0, 0xfff6e8);
@@ -977,8 +1069,9 @@ pub(crate) fn feast(c: &mut Canvas, air: &Air, which: usize) {
     };
     let hour = if f.event == "spring" { 15.0 } else { 21.6 };
     let sky = Sky { hour, month, moon: 0.45 };
-    let scene = Air { t: air.t, theme, fall, sky, worn: air.worn.clone() };
-    land(c, &scene, 128.0);
+    let air = &Air { t: air.t, theme, fall, sky, worn: air.worn.clone(), ext: air.ext };
+    let (x0, w) = air.span();
+    land(c, air, 128.0);
     let night = sky.night();
     let mut a = Art::new(c);
     cottage(&mut a, 80.0, 168.0, 104.0, 60.0, 0xf6c84c, 0x4f7ea8, night, air.t);
@@ -987,7 +1080,7 @@ pub(crate) fn feast(c: &mut Canvas, air: &Air, which: usize) {
         a.edge = None;
         for i in 0..5 {
             let life = (air.t * 0.32 + i as f32 * 0.21).fract();
-            let (x, y) = (110.0 + ((i * 131) % 500) as f32, 34.0 + ((i * 47) % 50) as f32);
+            let (x, y) = (x0 + w * (0.1 + 0.2 * i as f32), 40.0 + ((i * 47) % 50) as f32);
             for s in 0..14 {
                 let p = s as f32 * TAU / 14.0;
                 let r = 58.0 * life.powf(0.5);
@@ -1002,7 +1095,7 @@ pub(crate) fn feast(c: &mut Canvas, air: &Air, which: usize) {
         "autumn" => &[0xf0843c, 0xf5c542, 0xc4502c],
         _ => &[0xffd75e, 0xf28a8a, 0x8fd3f5, 0x9be0a4],
     };
-    garland(&mut a, 22.0, colors, night, air.t);
+    garland(&mut a, air, 22.0, colors, night);
     let pm = furniture::render(f.memento, false, false);
     a.c.draw_pixmap_at(&pm, 336.0, 62.0, 128.0, 160.0, 1.0);
     if night {
@@ -1014,9 +1107,26 @@ pub(crate) fn feast(c: &mut Canvas, air: &Air, which: usize) {
         let hop = (air.t * 3.4 + i as f32 * 1.3).sin().max(0.0) * 9.0;
         who(a.c, r.look, "", x, 232.0 - hop, 84.0, air.t + i as f32);
     }
-    let hop = (air.t * 3.4).sin().max(0.0) * 11.0;
-    kylie(a.c, &scene, 294.0, 248.0 - hop, 108.0);
     draw_fall(a.c, W, H, fall, air.t);
+}
+
+/// A remembered dream, large above her on a quiet night.
+pub(crate) fn dream_night(c: &mut Canvas, air: &Air, id: Option<&'static str>) {
+    let night = Air { sky: Sky { hour: 23.5, ..air.sky }, ..air.clone() };
+    land(c, &night, 150.0);
+    let mut a = Art::new(c);
+    let (x0, w) = air.span();
+    for i in 0..(w / 30.0) as i32 {
+        let k = (air.t * 0.12 + i as f32 * 0.37).fract();
+        a.glow(x0 + i as f32 * 30.0, 210.0 - k * 60.0, 5.0, 0xfff0a0, ((k * PI).sin() * 200.0) as u8);
+    }
+    let Some(id) = id else { return };
+    let mut pm = Pixmap::new(DW as u32 * 3, DH as u32 * 3).expect("fixed size");
+    let mut pc = Canvas::new(&mut pm);
+    pc.scale(3.0, 3.0);
+    dream(&mut pc, id, air.t);
+    drop(pc);
+    a.c.draw_pixmap_at(&pm, 360.0 - DW * 0.5, 2.0 + (air.t * 0.8).sin() * 2.0, DW, DH, 1.0);
 }
 
 /// A dream in its bubble. The corners stay clear, so it can float above her on the desktop.
@@ -1056,7 +1166,7 @@ pub(crate) fn dream(c: &mut Canvas, id: &str, t: f32) {
         }
         a.outline();
     };
-    let air = Air { t, theme: ActiveTheme::StarryNight, fall: Fall::None, sky: Sky { hour: 0.0, month: 6, moon: 0.5 }, worn: String::new() };
+    let air = Air { t, theme: ActiveTheme::StarryNight, fall: Fall::None, sky: Sky { hour: 0.0, month: 6, moon: 0.5 }, worn: String::new(), ext: 0.0 };
     match id {
         "fish" => {
             for i in 0..5 {
@@ -1167,11 +1277,16 @@ mod tests {
     #[test]
     fn all_places_can_be_drawn() {
         let dir = std::env::var("DESKTOPCAT_SHEET").ok();
-        let air = |t: f32, hour: f32| Air { t, theme: ActiveTheme::Summer, fall: Fall::None, sky: Sky { hour, month: 7, moon: 0.2 }, worn: String::new() };
+        let air = |t: f32, hour: f32| Air { t, theme: ActiveTheme::Summer, fall: Fall::None, sky: Sky { hour, month: 7, moon: 0.2 }, worn: String::new(), ext: 160.0 };
         let beds: Vec<_> = (0..6).map(|i| Some((i, [0.05, 1.0, 1.0, 1.0, 0.6, 1.0][i], i % 2 == 0))).collect();
         let draw = |name: &str, f: &dyn Fn(&mut Canvas)| {
-            let mut pm = Pixmap::new(W as u32, H as u32).unwrap();
-            f(&mut Canvas::new(&mut pm));
+            let mut pm = Pixmap::new(W as u32 + 320, H as u32).unwrap();
+            // A wallpaper to stand on; the places leave their sky to it.
+            pm.fill(col(0x5f7f9c));
+            let mut c = Canvas::new(&mut pm);
+            c.translate(160.0, 0.0);
+            f(&mut c);
+            drop(c);
             if let Some(d) = &dir {
                 std::fs::write(format!("{d}/v_{name}.png"), pm.encode_png().unwrap()).unwrap();
             }
@@ -1199,6 +1314,7 @@ mod tests {
         ] {
             assert!(seen.insert(pic), "{name}");
         }
+        draw("dream_night", &|c| dream_night(c, &eve, Some("train")));
         for s in 0..6 {
             assert!(seen.insert(draw(&format!("ride{s}"), &|c| ride(c, &day, s, 0.4))));
             assert!(seen.insert(draw(&format!("feast{s}"), &|c| feast(c, &day, s))));

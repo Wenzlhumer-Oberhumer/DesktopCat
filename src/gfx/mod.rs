@@ -7,7 +7,7 @@ use tiny_skia::{
     PathBuilder, Pixmap, PixmapPaint, Point, RadialGradient, Rect, SpreadMode, Stroke, Transform,
 };
 
-use text::{draw_text_baseline, draw_text_centered, FontStyle};
+use text::FontStyle;
 
 #[derive(Debug, Clone, Copy)]
 pub struct RectF {
@@ -462,7 +462,7 @@ pub fn crescent_moon_path(cx1: f32, cy1: f32, r1: f32, cx2: f32, cy2: f32, r2: f
 
 pub struct Canvas<'a> {
     pub pixmap: &'a mut Pixmap,
-    /// When set, path draws go to Direct2D instead of `pixmap` (clips/text/pixmaps are CPU-only).
+    /// When set, path draws go to Direct2D instead of `pixmap` (clips are CPU-only).
     #[cfg(target_os = "windows")]
     gpu: Option<&'a d2d::GpuTarget>,
     stack: Vec<(Transform, Option<Mask>)>,
@@ -680,58 +680,48 @@ impl<'a> Canvas<'a> {
         self.draw_path(&p, None, Some(pen));
     }
 
+    /// A picture under any transform, on the CPU or the GPU.
+    fn blit(&mut self, src: &Pixmap, xf: Transform, opacity: f32) {
+        #[cfg(target_os = "windows")]
+        if let Some(g) = self.gpu {
+            return g.picture(src, opacity, xf);
+        }
+        let paint = PixmapPaint { opacity, quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+        self.pixmap.draw_pixmap(0, 0, src.as_ref(), &paint, xf, self.clip.as_ref());
+    }
+
+    /// Text comes at twice its size; under a bigger zoom it is set bigger, so it stays sharp.
+    fn text(&mut self, style: FontStyle, px: f32, text: &str, color: Color, place: impl FnOnce(f32, f32, f32) -> (f32, f32)) {
+        let zoom = (self.transform.sx.hypot(self.transform.ky) / 2.0).max(1.0);
+        let Some((pm, base)) = text::render_text_pixmap(style, px * zoom, text, color) else { return };
+        let k = 0.5 / zoom;
+        let (x, y) = place(pm.width() as f32 * k, pm.height() as f32 * k, base / zoom);
+        let xf = self.transform.pre_translate(x, y).pre_scale(k, k);
+        self.blit(&pm, xf, 1.0);
+    }
+
     pub fn draw_text_baseline(&mut self, style: FontStyle, px: f32, text: &str, x: f32, y: f32, color: Color) {
-        draw_text_baseline(self.pixmap, self.transform, self.clip.as_ref(), style, px, text, x, y, color);
+        self.text(style, px, text, color, |_, _, base| (x, y - base));
     }
 
     pub fn draw_text_upright(&mut self, style: FontStyle, px: f32, rect: RectF, text: &str, color: Color) {
-        if !self.is_flipped() {
-            draw_text_centered(
-                self.pixmap,
-                self.transform,
-                self.clip.as_ref(),
-                style,
-                px,
-                text,
-                rect.x,
-                rect.y,
-                rect.w,
-                rect.h,
-                color,
-            );
-            return;
+        let flipped = self.is_flipped();
+        if flipped {
+            let (cx, cy) = rect.center();
+            self.save();
+            self.translate(cx, cy);
+            self.scale(-1.0, 1.0);
+            self.translate(-cx, -cy);
         }
-        let (cx, cy) = rect.center();
-        self.save();
-        self.translate(cx, cy);
-        self.scale(-1.0, 1.0);
-        self.translate(-cx, -cy);
-        draw_text_centered(
-            self.pixmap,
-            self.transform,
-            self.clip.as_ref(),
-            style,
-            px,
-            text,
-            rect.x,
-            rect.y,
-            rect.w,
-            rect.h,
-            color,
-        );
-        self.restore();
+        self.text(style, px, text, color, |w, h, _| (rect.x + (rect.w - w) * 0.5, rect.y + (rect.h - h) * 0.5));
+        if flipped {
+            self.restore();
+        }
     }
 
     pub fn draw_pixmap_at(&mut self, src: &Pixmap, x: f32, y: f32, w: f32, h: f32, alpha: f32) {
-        let sx = w / src.width().max(1) as f32;
-        let sy = h / src.height().max(1) as f32;
-        let xf = self.transform.pre_translate(x, y).pre_scale(sx, sy);
-        let paint = PixmapPaint {
-            opacity: alpha.clamp(0.0, 1.0),
-            quality: tiny_skia::FilterQuality::Bilinear,
-            ..Default::default()
-        };
-        self.pixmap.draw_pixmap(0, 0, src.as_ref(), &paint, xf, self.clip.as_ref());
+        let xf = self.transform.pre_translate(x, y).pre_scale(w / src.width().max(1) as f32, h / src.height().max(1) as f32);
+        self.blit(src, xf, alpha.clamp(0.0, 1.0));
     }
 }
 

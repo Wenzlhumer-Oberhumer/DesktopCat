@@ -2,7 +2,7 @@ use fontdue::{Font, FontSettings};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock};
-use tiny_skia::{Color, IntSize, Mask, Pixmap, PixmapPaint, Transform};
+use tiny_skia::{Color, IntSize, Pixmap, PixmapPaint, Transform};
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -425,7 +425,7 @@ pub fn wrap_text(style: FontStyle, px: f32, text: &str, max_width: f32) -> Vec<S
         .collect()
 }
 
-fn render_text_pixmap(
+pub(crate) fn render_text_pixmap(
     style: FontStyle,
     px: f32,
     text: &str,
@@ -531,58 +531,6 @@ fn render_text_pixmap(
     }
     let baseline_in_pm = (ascent.round() as i32 - min_y) as f32 / scale;
     Some((pm, baseline_in_pm))
-}
-
-pub fn draw_text_baseline(
-    dst: &mut Pixmap,
-    transform: Transform,
-    clip: Option<&Mask>,
-    style: FontStyle,
-    px: f32,
-    text: &str,
-    x: f32,
-    baseline_y: f32,
-    color: Color,
-) {
-    let Some((pm, baseline_off)) = render_text_pixmap(style, px, text, color) else {
-        return;
-    };
-    let xf = transform
-        .pre_translate(x, baseline_y - baseline_off)
-        .pre_scale(0.5, 0.5);
-    let paint = PixmapPaint {
-        quality: tiny_skia::FilterQuality::Bilinear,
-        ..Default::default()
-    };
-    dst.draw_pixmap(0, 0, pm.as_ref(), &paint, xf, clip);
-}
-
-pub fn draw_text_centered(
-    dst: &mut Pixmap,
-    transform: Transform,
-    clip: Option<&Mask>,
-    style: FontStyle,
-    px: f32,
-    text: &str,
-    rx: f32,
-    ry: f32,
-    rw: f32,
-    rh: f32,
-    color: Color,
-) {
-    let Some((pm, _)) = render_text_pixmap(style, px, text, color) else {
-        return;
-    };
-    let lw = pm.width() as f32 * 0.5;
-    let lh = pm.height() as f32 * 0.5;
-    let tx = rx + (rw - lw) * 0.5;
-    let ty = ry + (rh - lh) * 0.5;
-    let xf = transform.pre_translate(tx, ty).pre_scale(0.5, 0.5);
-    let paint = PixmapPaint {
-        quality: tiny_skia::FilterQuality::Bilinear,
-        ..Default::default()
-    };
-    dst.draw_pixmap(0, 0, pm.as_ref(), &paint, xf, clip);
 }
 
 /// Every emoji cluster the game's own sources can show, for glyph coverage tests.

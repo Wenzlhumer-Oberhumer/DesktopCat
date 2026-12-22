@@ -4,7 +4,7 @@ impl App {
     /// Actions emitted by the pet/bubble/input/card windows.
     pub(super) fn handle_window_actions(&mut self) {
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
-        let App { cfg, store, pet, bed, bubble, input_bar, season_world, dialogs, pending_update, current_weather, cfg_dirty, ctx_tracker, bg_tx, win_actions, mischief, play, yarn, mind, .. } = self;
+        let App { cfg, store, pet, bed, bubble, input_bar, season_world, dialogs, pending_update, current_weather, cfg_dirty, ctx_tracker, bg_tx, win_actions, mischief, play, village, yarn, mind, .. } = self;
         // Handle UI window actions
         for act in win_actions.drain(..) {
             match act {
@@ -115,6 +115,7 @@ impl App {
                     }
                     // "geh rein" / "go outside" … toggles the indoor room locally.
                     if let Some(inside) = crate::windows::house::parse_chat_intent(&user_msg) {
+                        village.leave_for(inside);
                         let reply = crate::windows::house::go(&cfg, inside);
                         dialogs.push_chat_reply(reply);
                         if !cat_fullscreen_hidden {
@@ -126,6 +127,7 @@ impl App {
                     // "geh in die Küche" / "go upstairs" … walks into that room.
                     if let Some(r) = crate::windows::house::parse_room(&user_msg) {
                         if crate::windows::house::enter(&cfg, &store, 1, r) {
+                            village.leave_for(true);
                             crate::windows::house::go(&cfg, true);
                             let name = crate::windows::house::ROOMS[r];
                             let reply = format!("{} {}", crate::dialogs::bi(name.1, name.2), crate::dialogs::bi("– bin schon da!", "– here I am!"));
@@ -136,6 +138,17 @@ impl App {
                             }
                             continue;
                         }
+                    }
+                    // "geh ins Dorf" / "ab zum Strand": the place comes onto the desktop.
+                    if let Some(place) = super::village::parse_chat_intent(&user_msg) {
+                        village.go(cfg, place);
+                        let reply = crate::dialogs::bi("🏡 Au ja, ich lauf schon los!", "🏡 Oh yes, I’m on my way!");
+                        dialogs.push_chat_reply(reply);
+                        if !cat_fullscreen_hidden {
+                            let (ax, ay) = pet.physics.head_anchor();
+                            bubble.show(reply, ax, ay, Some(4.0));
+                        }
+                        continue;
                     }
                     // Calendar, tasks and stretching answer at once and without the AI.
                     let stretch = super::mind::wants_stretch(&user_msg) && !cat_fullscreen_hidden;

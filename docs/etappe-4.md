@@ -46,6 +46,6 @@ Das Dorf heißt **Drüben** und liegt am anderen Flussufer. Die sieben Gassen, M
 - **Bahnfahrt:** eine kurze Szene zum Zusehen, eine Fahrt pro Tag, Souvenir als Möbel.
 - **Jahrmarkt:** drei Spiele ohne Uhr, Preise gegen Lose. Lose gibt es für die ersten Runden am Tag, spielen kann man immer. Kein Einsatz von Münzen.
 - **Feste:** Zeiträume aus dem Saisonkalender. Verpasste Feste lassen sich nachfeiern.
-- **Musik:** aus, bis der Spieler sie einschaltet. Pause bei Vollbild und Besprechung, nachts nur schläfrige Stücke. Eigener Ausgang (`waveOut` mit Schleife), weil `PlaySound` nur einen Klang gleichzeitig kann. Erzeugt wird immer nur das nächste Stück, außerhalb des Hauptthreads.
+- **Musik:** aus, bis der Spieler sie einschaltet. Pause bei Vollbild und Besprechung, nachts nur schläfrige Stücke. Eigener Ausgang (`waveOut`, in kleinen Stücken gefüttert, damit Lautstärke und Übergänge weich sind), weil `PlaySound` nur einen Klang gleichzeitig kann. Erzeugt wird immer nur das nächste Stück, außerhalb des Hauptthreads.
 - **Träume:** nur wenn Kylie schläft, klickdurchlässig, abschaltbar, Standbild bei reduzierter Bewegung.
 - **Für Etappe 5:** Fänge, Gerichte, Fahrten, Feste und Träume werden mit Datum und pro Jahr gezählt (`year:<jjjj>:<was>`).

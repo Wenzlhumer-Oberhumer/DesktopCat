@@ -68,6 +68,7 @@ impl Popup {
             world: SeasonWorldConfig::from_config_value(&cfg.snapshot()),
             hidden: crate::game::hidden_until(cfg) > 0.0,
             indoors: crate::windows::house::indoors(cfg),
+            village: crate::app::village::ON.load(std::sync::atomic::Ordering::Relaxed),
             news,
             toy: cfg.get_bool("pet.toy_icon", false),
             giant: crate::app::play::giant_today(cfg),

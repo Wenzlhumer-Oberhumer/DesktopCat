@@ -614,7 +614,7 @@ pub fn go(cfg: &Config, inside: bool) -> &'static str {
 }
 
 /// First person, negation, wishes and small talk: "ich geh gleich raus", "geh nicht raus", "I want to go outside".
-const NO_COMMAND: [&str; 34] = ["ich", "i", "wir", "we", "nicht", "kein", "not", "don", "dont", "never", "nie", "will", "möchte", "want", "mag", "like",
+pub(crate) const NO_COMMAND: [&str; 34] = ["ich", "i", "wir", "we", "nicht", "kein", "not", "don", "dont", "never", "nie", "will", "möchte", "want", "mag", "like",
     "gleich", "später", "later", "morgen", "tomorrow", "ist", "is", "es", "it", "wie", "how", "wann", "when", "warum", "why", "was", "what", "wo"];
 
 /// "geh in die Küche", "ab auf den Balkon", "go upstairs" → the room. As strict as `parse_chat_intent`.
@@ -759,7 +759,7 @@ impl Sky {
     }
 
     /// Top and bottom of the sky, fading from night over a warm glow to day.
-    fn colors(&self, grey: bool) -> ((u8, u8, u8), (u8, u8, u8)) {
+    pub(crate) fn colors(&self, grey: bool) -> ((u8, u8, u8), (u8, u8, u8)) {
         let mix = |a: (u8, u8, u8), b: (u8, u8, u8), k: f32| {
             let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * k) as u8;
             (m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))

@@ -826,6 +826,19 @@ mod imp {
             .unwrap_or(all[0])
     }
 
+    /// Is any part of the desktop in `rect` free of other programs' windows? Checked at 15 points.
+    pub fn desktop_seen(rect: (i32, i32, i32, i32)) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+        let (x, y, w, h) = rect;
+        (0..15).any(|i| unsafe {
+            let at = WindowFromPoint(POINT { x: x + w * (1 + 2 * (i % 5)) / 10, y: y + h * (1 + 2 * (i / 5)) / 6 });
+            let root = GetAncestor(at, GA_ROOT);
+            let mut buf = [0u16; 32];
+            let n = GetClassNameW(root, &mut buf).max(0) as usize;
+            matches!(String::from_utf16_lossy(&buf[..n]).as_str(), "" | "Progman" | "WorkerW" | CLASS_NAME)
+        })
+    }
+
     pub fn monitor_for_point(x: i32, y: i32) -> MonitorRect {
         unsafe {
             let hmon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);

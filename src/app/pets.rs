@@ -37,7 +37,33 @@ impl App {
         let paused_fullscreen = self.paused_fullscreen;
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
         let bed_fullscreen_hidden = self.bed_fullscreen_hidden;
-        let App { cfg, store, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, photo_flash, season_world, collectible, companions_raw, companions, companion_meet, room_raw, room, win_actions, current_weather, mischief, play, calm, ctx_tracker, .. } = self;
+        let App { cfg, store, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, photo_flash, season_world, collectible, companions_raw, companions, companion_meet, room_raw, room, win_actions, current_weather, mischief, play, calm, ctx_tracker, village, dialogs, .. } = self;
+        // The village on the desktop (8.0): its picture, its rules and Kylie's way around in it.
+        if village.is_on() {
+            if village.just_came() {
+                mischief.stop(&mut pet.physics);
+                play.end_hiding(pet);
+                self.explore.leave(&mut pet.physics);
+            }
+            let may = !seasons_only && season_world.mode.shows_cat() && !cat_fullscreen_hidden && !paused_fullscreen && pet.visible_enabled;
+            let weather = current_weather.as_ref().map(|w| w.desc.as_str());
+            let news = self.post_signal.news;
+            for out in village.tick(cfg, store, &mut pet.physics, may, season_world.active_theme, weather, news) {
+                match out {
+                    super::village::Out::Say(text) => {
+                        let (ax, ay) = pet.physics.head_anchor();
+                        bubble.show(&text, ax, ay, Some(5.0));
+                    }
+                    super::village::Out::Post => dialogs.open_post(),
+                }
+            }
+        }
+        let away = village.is_on();
+        let bed_wanted = !away && cfg.get_bool("furniture.bed_visible", true) && !seasons_only && season_world.mode.shows_cat();
+        if bed.visible_enabled != bed_wanted {
+            bed.set_visible(bed_wanted && !bed_fullscreen_hidden);
+            bed.visible_enabled = bed_wanted;
+        }
         // Tick cat, furniture, toys & floating cards (skipping any hidden on fullscreen monitor)
         if !seasons_only && season_world.mode.shows_cat() {
             if !cat_fullscreen_hidden {
@@ -91,7 +117,7 @@ impl App {
                         && super::mischief::windows_is_free());
                 }
                 let quiet = calm.1 && !self.smoke_test && !input_bar.visible && !icard.is_visible() && !play.busy();
-                let line = mischief.tick(&mut pet.physics, cfg.get_bool("pet.pranks", true), quiet);
+                let line = mischief.tick(&mut pet.physics, cfg.get_bool("pet.pranks", true), quiet && !away);
                 let was_hiding = play.hiding();
                 let line = play.tick(pet, yarn, self.explore.is_up(), !mischief.busy(), store).or(line);
                 if was_hiding && pet.physics.state == PetState::Dragged {
@@ -102,7 +128,9 @@ impl App {
                     bubble.show(line, ax, ay, Some(5.0));
                 }
                 allow_wander &= !play.busy();
-                self.explore.tick(&mut pet.physics, cfg.get_bool("pet.explore", true), allow_wander && !input_bar.visible);
+                if !away {
+                    self.explore.tick(&mut pet.physics, cfg.get_bool("pet.explore", true), allow_wander && !input_bar.visible);
+                }
                 if self.explore.is_up() {
                     pet.physics.bed_dock = None; // the way to bed starts on the floor
                 }
@@ -191,7 +219,7 @@ impl App {
                 bed.tick();
             }
             // Kylie's house furniture; rebuilt when the house (rev) or the legacy treat-shop list changes.
-            let want = if seasons_only || !season_world.mode.shows_cat() || bed_fullscreen_hidden {
+            let want = if seasons_only || !season_world.mode.shows_cat() || bed_fullscreen_hidden || away {
                 String::from("-")
             } else {
                 format!("{}|{}|{}", crate::story::profile(&cfg), cfg.get_i64("game.house_rev", 0), cfg.get_str("room.items", ""))
@@ -221,7 +249,7 @@ impl App {
         }
 
         // Indoors (WP7): cozy room backdrop; the season world's weather pauses while we're inside.
-        let inside = !seasons_only && season_world.mode.shows_cat() && crate::windows::house::indoors(&cfg);
+        let inside = !seasons_only && season_world.mode.shows_cat() && !away && crate::windows::house::indoors(&cfg);
         let weather = current_weather.as_ref().map(|w| w.desc.as_str());
         crate::windows::house::tick_scene(&cfg, &store, inside && !bed_fullscreen_hidden, season_world.active_theme, weather);
 

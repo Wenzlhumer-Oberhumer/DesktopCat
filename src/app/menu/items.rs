@@ -36,6 +36,7 @@ pub(super) struct State {
     pub hidden: bool,
     /// Pet is indoors (cfg game.indoors).
     pub indoors: bool,
+    pub village: bool,
     /// Story post has news (letter, day scene, or the egg still waiting).
     pub news: bool,
     pub toy: bool,
@@ -73,6 +74,11 @@ impl State {
                     I::new(bi("Nach draußen gehen","Go outside"), '\u{E706}', Run(ToggleIndoors))
                 } else {
                     I::new(bi("Reingehen (Drinnen)","Go inside"), '\u{E80F}', Run(ToggleIndoors))
+                },
+                if self.village {
+                    I::new(bi("Aus dem Dorf heim","Home from the village"), '\u{E80F}', Run(ToggleVillage))
+                } else {
+                    I::new(bi("Ins Dorf gehen","Go to the village"), '\u{E707}', Run(ToggleVillage))
                 },
                 I::new(bi("Pflege & Spielen","Care & play"), '\u{E7FC}', Go(Care)),
                 I::new(bi("Rätsel & Geschichten","Riddles & stories"), '\u{E82D}', Go(Ai)),
