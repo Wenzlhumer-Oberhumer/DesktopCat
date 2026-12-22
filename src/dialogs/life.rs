@@ -150,6 +150,12 @@ impl LifeUi {
         self.story.show_station_for_capture();
     }
 
+    #[cfg(all(test, target_os = "windows"))]
+    pub(super) fn show_scene_for_capture(&mut self, st: &crate::story::Story) {
+        self.go_post();
+        self.story.show_scene_for_capture(st);
+    }
+
     /// The dialog window was opened again.
     pub fn reopened(&mut self) {
         self.story.reopened();
