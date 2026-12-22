@@ -953,6 +953,17 @@ pub fn compute_pose(c: &PoseContext<'_>) -> Pose {
             p.shadow = (1.0 - s.max(0.0) * 0.3).clamp(0.5, 1.0);
             p.look = (0.6, -0.3);
         }
+        // 8.0 trick: upright, proud and very still.
+        "sit" => {
+            p.sy = 1.035 + 0.012 * breath;
+            p.sx = 0.975;
+            p.head_dy = -3.0 - 0.6 * breath;
+            p.tail = (t * 2.4).sin() * 0.35;
+            p.eyes = if blink_state { "blink" } else { "happy" };
+            p.mouth = "smile";
+            p.blush = 0.6;
+            p.look = (0.0, -0.4);
+        }
         "yawn" => {
             // age = seconds since the yawn started; one big yawn over ~1.8 s.
             let open = ((c.age / 1.8).clamp(0.0, 1.0) * PI).sin();

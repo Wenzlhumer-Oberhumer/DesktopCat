@@ -3,7 +3,7 @@ use crate::dialogs::bi;
 use crate::season_world::SeasonWorldConfig;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Page { Home, Care, Ai, Behavior, World, Themes, Effects, Snow, Hide }
+pub(super) enum Page { Home, Care, Ai, Behavior, World, Themes, Effects, Snow, Hide, Games, Tricks }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Target { Run(MenuCmd), Go(Page), Back, Close }
@@ -38,6 +38,10 @@ pub(super) struct State {
     pub indoors: bool,
     /// Story post has news (letter, day scene, or the egg still waiting).
     pub news: bool,
+    pub toy: bool,
+    pub giant: bool,
+    pub explore: bool,
+    pub pranks: bool,
 }
 
 impl State {
@@ -85,10 +89,18 @@ impl State {
             Care => vec![
                 I::new(bi("Füttern","Feed"), '\u{E7EE}', Run(Feed)),
                 I::new(bi("Streicheln & Spielen","Pet & play"), '\u{E76E}', Run(MenuCmd::Play)),
+                I::new(bi("Desktop-Spiele","Desktop games"), '\u{E7FC}', Go(Games)),
                 I::new(bi("Wollknäuel werfen","Throw yarn"), '\u{E735}', Run(Yarn)),
                 I::new(bi("Laserpointer","Laser pointer"), '\u{E7C9}', Run(Laser)),
                 I::new(bi("Polaroid aufnehmen","Take a Polaroid"), '\u{E722}', Run(Photo)),
             ],
+            Games => vec![
+                I::new(bi("Verstecken spielen","Hide and seek"), '\u{E721}', Run(HideAndSeek)),
+                I::new(bi("Tricks üben","Practise tricks"), '\u{E734}', Go(Tricks)),
+                I::new(bi("Spielzeug-Icon","Toy icon"), '\u{E8B7}', Run(ToggleToy)).checked(self.toy),
+                I::new(bi("Riesen-Kylie (heute)","Giant Kylie (today)"), '\u{E740}', Run(ToggleGiant)).checked(self.giant),
+            ],
+            Tricks => crate::app::play::Trick::ALL.into_iter().map(|t| I::new(t.label(), '\u{E734}', Run(MenuCmd::Trick(t)))).collect(),
             Ai => vec![
                 I::new(bi("KI-Rätsel","AI riddle"), '\u{E897}', Run(AiRiddle)),
                 I::new(bi("Kurzgeschichte","Short story"), '\u{E82D}', Run(AiStory)),
@@ -98,6 +110,8 @@ impl State {
                 I::new(bi("Schlafmodus","Sleep mode"), '\u{E708}', Run(ToggleSleep)).checked(self.sleeping),
                 I::new(bi("Durchklicken","Click through pet"), '\u{E7C9}', Run(ToggleGhost)).checked(self.ghost),
                 I::new(bi("Körbchen anzeigen","Show bed"), '\u{E80F}', Run(ToggleBed)).checked(self.bed),
+                I::new(bi("Fenster erkunden","Explore windows"), '\u{E737}', Run(ToggleExplore)).checked(self.explore),
+                I::new(bi("Streiche erlauben","Allow pranks"), '\u{E76E}', Run(TogglePranks)).checked(self.pranks),
                 I::new(bi("Schlummer-Timer","Snooze timer"), '\u{E916}', Run(OpenSnooze)),
             ],
             World => {

@@ -81,6 +81,13 @@ impl YarnBallWindow {
         self.win.set_topmost(topmost);
     }
 
+    /// Kylie carries it in her mouth (centre x, y).
+    pub fn carry(&mut self, x: f32, y: f32) {
+        (self.x, self.y, self.vx, self.vy) = (x, y, 0.0, 0.0);
+        self.last_kick_at = Some(Instant::now()); // no kick while it is in her mouth
+        self.dirty = true;
+    }
+
     /// The ball hangs from the cursor (its velocity is zero then, but it is not at rest).
     pub fn is_held(&self) -> bool {
         self.dragging

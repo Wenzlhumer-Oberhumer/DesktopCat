@@ -154,6 +154,12 @@ struct App {
     game_notice: Option<(Instant, String)>,
     /// Tea or snow globe of the current visit (its activity id decides the drawing).
     visit_prop: Option<crate::windows::furniture::Furniture>,
+    explore: explore::Explore,
+    mischief: mischief::Mischief,
+    play: play::Play,
+    /// Good moment for pranks, refreshed twice a second.
+    calm: (Instant, bool),
+    giant: bool,
     last_cfg_flush: Instant,
     next_frame: Instant,
     bg_tx: Sender<BgResult>,
@@ -165,9 +171,12 @@ struct App {
 
 mod background;
 mod dialog_actions;
+mod explore;
 mod input;
+mod mischief;
 mod menu;
 mod pets;
+pub(crate) mod play;
 pub(crate) mod story_hooks;
 mod timers;
 pub(crate) use story_hooks::post_news;
@@ -327,7 +336,8 @@ pub fn run_app(seasons_only: bool) {
     let sprites = SpriteLibrary::load(&app_dir(), anim_val.as_ref());
 
     let char_id = cfg.get_str("pet.character", "cat_mochi");
-    let scale = cfg.get_f64("pet.scale", 1.0) as f32;
+    let scale = play::size_now(&cfg);
+    let giant = play::giant_today(&cfg);
     let opacity = cfg.get_f64("pet.opacity", 1.0) as f32;
     let always_on_top = cfg.get_bool("pet.always_on_top", true);
     let multi_monitor = cfg.get_bool("pet.multi_monitor", false);
@@ -452,6 +462,11 @@ pub fn run_app(seasons_only: bool) {
     let mut app = App {
         game_notice,
         visit_prop: None,
+        explore: explore::Explore::new(),
+        mischief: mischief::Mischief::new(),
+        play: play::Play::new(always_on_top),
+        calm: (Instant::now(), false),
+        giant,
         seasons_only, smoke_test, cfg, store, opacity, always_on_top, multi_monitor, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, photo_flash, season_world, tray_host, dialogs, pending_update, current_weather, last_care_t, last_friend_t, last_full_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, running, tick_count, frame, streaming_reply, cfg_dirty, last_zorder_fix, ctx_tracker, collectible, companions_raw, companions, companion_meet, room_raw, room, reminders, last_cfg_flush,
         post_signal: crate::windows::post_signal::PostSignal::new(app_bed_topmost),
         last_story_t: Instant::now(), next_frame, bg_tx, bg_rx,

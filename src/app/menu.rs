@@ -29,6 +29,7 @@ impl App {
             bg_tx,
             win_actions,
             sw_events,
+            play,
             ..
         } = self;
         // Both entry points share a single non-modal window.
@@ -251,6 +252,34 @@ impl App {
                     *last_theme_check = crate::ago(Duration::from_secs(10));
                 }
                 tray::MenuCmd::OpenSeasonHub => dialogs.open(DialogPage::SeasonHub),
+                tray::MenuCmd::HideAndSeek | tray::MenuCmd::Trick(_) | tray::MenuCmd::ToggleGiant if cat_fullscreen_hidden || !season_world.mode.shows_cat() => {}
+                tray::MenuCmd::HideAndSeek => {
+                    let (ax, ay) = pet.physics.head_anchor();
+                    bubble.show(play.start_hiding(pet), ax, ay, Some(4.0));
+                }
+                tray::MenuCmd::Trick(t) => {
+                    let line = play.trick(t, pet, yarn, store);
+                    let (ax, ay) = pet.physics.head_anchor();
+                    bubble.show(line, ax, ay, Some(4.0));
+                }
+                tray::MenuCmd::ToggleToy => {
+                    let on = !cfg.get_bool("pet.toy_icon", false);
+                    cfg.set_bool("pet.toy_icon", on);
+                    cfg.save();
+                }
+                tray::MenuCmd::ToggleGiant => {
+                    let day = if super::play::giant_today(cfg) { String::new() } else { Local::now().format("%Y-%m-%d").to_string() };
+                    cfg.set_str("pet.giant_day", &day);
+                    cfg.save();
+                }
+                tray::MenuCmd::ToggleExplore => {
+                    cfg.set_bool("pet.explore", !cfg.get_bool("pet.explore", true));
+                    cfg.save();
+                }
+                tray::MenuCmd::TogglePranks => {
+                    cfg.set_bool("pet.pranks", !cfg.get_bool("pet.pranks", true));
+                    cfg.save();
+                }
                 tray::MenuCmd::TriggerSeasonEvent => {
                     sw_events.push(season_world.trigger_special_event());
                 }

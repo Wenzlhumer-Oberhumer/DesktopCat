@@ -41,6 +41,8 @@ pub enum PetState {
     Drink,
     Play,
     Yawn,
+    /// Trick "Sitz".
+    Sit,
 }
 
 impl PetState {
@@ -62,6 +64,7 @@ impl PetState {
             Self::Drink => "drink",
             Self::Play => "play",
             Self::Yawn => "yawn",
+            Self::Sit => "sit",
         }
     }
 
@@ -113,6 +116,10 @@ pub struct PetPhysics {
     pub tired: bool,
     /// cfg ui.reduced_motion: the egg stands still.
     pub reduced_motion: bool,
+    /// Window top she stands on or falls towards: (feet y, left end, right end) on screen.
+    pub floor: Option<(f32, f32, f32)>,
+    /// The app moves her itself (hiding, a prank): no gravity, no wandering.
+    pub hold: bool,
 }
 
 impl PetPhysics {
@@ -148,6 +155,8 @@ impl PetPhysics {
             egg: None,
             tired: false,
             reduced_motion: false,
+            floor: None,
+            hold: false,
         }
     }
 
@@ -359,7 +368,8 @@ impl PetPhysics {
             | PetState::Sad
             | PetState::Drink
             | PetState::Play
-            | PetState::Yawn => {
+            | PetState::Yawn
+            | PetState::Sit => {
                 self.state_timer -= dt;
                 if self.state_timer <= 0.0 {
                     self.state = PetState::Idle;
@@ -548,6 +558,11 @@ pub struct PetWindow {
     last_hover_pos: Option<(i32, i32)>,
     vel_samples: VecDeque<(Instant, i32, i32)>,
     pending_single_click: Option<Instant>,
+    /// This click only found her in hide and seek: no chat box.
+    pub skip_click: bool,
+    /// Mouse direction changes during this drag (shaking), and the last turning point.
+    shakes: (u32, i32, i32, Instant),
+    drawn_at: (i32, i32),
     last_render: Instant,
     last_tick: Instant,
     /// Last life-sim refresh (stage, energy, adopted pets); None until the first one.
@@ -606,6 +621,9 @@ impl PetWindow {
             last_hover_pos: None,
             vel_samples: VecDeque::with_capacity(12),
             pending_single_click: None,
+            skip_click: false,
+            shakes: (0, 0, 0, Instant::now()),
+            drawn_at: (0, 0),
             last_render: crate::ago(Duration::from_secs(1)),
             last_tick: Instant::now(),
             game_refresh: None,
@@ -685,6 +703,7 @@ impl PetWindow {
                 );
                 self.vel_samples.clear();
                 self.vel_samples.push_back((Instant::now(), gx, gy));
+                self.shakes = (0, 0, gx, Instant::now());
                 self.win.set_capture(true);
                 self.win.set_cursor(CursorShape::ClosedHand);
                 self.physics.state = PetState::Dragged;
@@ -703,6 +722,9 @@ impl PetWindow {
                     }
                     self.physics.x = nx as f32;
                     self.physics.y = ny as f32;
+                    if shaken(&mut self.shakes, gx) {
+                        actions.push(WindowAction::Shaken);
+                    }
                     let now = Instant::now();
                     self.vel_samples.push_back((now, gx, gy));
                     while self.vel_samples.len() > 8 {
@@ -728,10 +750,14 @@ impl PetWindow {
                     self.dragging = false;
                     self.win.set_capture(false);
                     self.win.set_cursor(CursorShape::Hand);
+                    let found = std::mem::take(&mut self.skip_click);
                     if self.drag_moved {
                         let (vx, vy) = self.compute_release_velocity();
                         self.physics.vx = vx;
                         self.physics.vy = vy;
+                        if vx.hypot(vy) > 2400.0 {
+                            actions.push(WindowAction::Thrown);
+                        }
                         let half = self.physics.window_size() / 2;
                         let mon = monitor_for_point(
                             self.physics.x.round() as i32 + half,
@@ -751,7 +777,7 @@ impl PetWindow {
                         ));
                     } else {
                         self.physics.state = PetState::Idle;
-                        self.pending_single_click = Some(Instant::now());
+                        self.pending_single_click = (!found).then(Instant::now);
                     }
                 }
             }
@@ -870,16 +896,26 @@ impl PetWindow {
             }
         }
 
-        let (x_min, x_max) =
+        let (mut x_min, mut x_max) =
             PetPhysics::x_bounds(&monitors, &cur_mon, self.multi_monitor, self.physics.scale);
-        let gy = PetPhysics::ground_y_with_dpi(
+        let mut gy = PetPhysics::ground_y_with_dpi(
             &cur_mon,
             self.physics.scale,
             self.physics.monitor_dpi_scale,
         );
         let top_y = cur_mon.work.1 as f32 - PAD * self.physics.effective_scale();
 
-        if self.physics.state == PetState::Falling {
+        if let Some((feet, a, b)) = self.physics.floor {
+            gy = feet - (FLOOR + PAD) * self.physics.effective_scale();
+            if self.physics.state != PetState::Falling {
+                let half = self.physics.window_size() as f32 * 0.5;
+                (x_min, x_max) = (a - half, (b - half).max(a - half));
+            }
+        }
+
+        if self.physics.hold {
+            self.physics.anim_t += dt;
+        } else if self.physics.state == PetState::Falling {
             self.physics.anim_t += dt;
             self.physics.step_falling(dt, x_min, x_max, top_y, gy);
         } else {
@@ -908,8 +944,10 @@ impl PetWindow {
             || has_wave
             || has_squash
             || self.speaking
+            // Riding on a dragged window or moved by a game: follow without lag.
+            || self.drawn_at != (self.physics.x.round() as i32, self.physics.y.round() as i32)
         {
-            Duration::from_millis(28)
+            Duration::from_millis(if self.physics.floor.is_some() { 16 } else { 28 })
         } else {
             Duration::from_millis(90)
         };
@@ -1035,12 +1073,44 @@ impl PetWindow {
             self.physics.y.round() as i32,
             alpha,
         );
+        self.drawn_at = (self.physics.x.round() as i32, self.physics.y.round() as i32);
     }
+}
+
+/// Counts quick left-right turns of a held pet; true once per shake of six turns within 2 s.
+fn shaken((turns, dir, pivot, since): &mut (u32, i32, i32, Instant), x: i32) -> bool {
+    let d = x - *pivot;
+    if d.signum() == *dir {
+        *pivot = x; // still going the same way: the turning point moves along
+    } else if d.abs() >= 45 {
+        (*dir, *pivot) = (d.signum(), x);
+        if since.elapsed() > Duration::from_secs(2) {
+            (*turns, *since) = (0, Instant::now());
+        }
+        *turns += 1;
+        if *turns == 6 {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shaking_needs_quick_turns_not_a_long_drag() {
+        let start = || (0, 0, 500, Instant::now());
+        let mut s = start();
+        assert!((500..1500).step_by(10).all(|x| !shaken(&mut s, x)), "a straight drag is no shake");
+        let mut s = start();
+        let hits = (0..8).filter(|i| shaken(&mut s, if i % 2 == 0 { 600 } else { 500 })).count();
+        assert_eq!(hits, 1, "one shake counts once");
+        let mut s = start();
+        assert!((0..20).all(|i| !shaken(&mut s, 500 + i % 2 * 20)), "a trembling hand is no shake");
+    }
+
 
     #[test]
     fn falling_landing_triggers_and_decays_squash() {

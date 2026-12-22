@@ -4,7 +4,7 @@ impl App {
     /// Win32 messages, hotkey and raw window events → actions/world events.
     pub(super) fn handle_input(&mut self) {
         let seasons_only = self.seasons_only;
-        let App { cfg, store, pet, bed, yarn, bubble, input_bar, icard, update_prompt, season_world, dialogs, collectible, companions, room, post_signal, raw_events, win_actions, sw_events, .. } = self;
+        let App { cfg, store, pet, bed, yarn, bubble, input_bar, icard, update_prompt, season_world, dialogs, collectible, companions, room, post_signal, play, raw_events, win_actions, sw_events, .. } = self;
         pump_messages();
         if take_hotkey() {
             { global_qwen_manager().prewarm(&cfg); dialogs.open(DialogPage::Chat) };
@@ -42,6 +42,10 @@ impl App {
                 pet.handle_event(ev, &mut *win_actions);
                 bed.handle_event(ev, &mut *win_actions);
                 yarn.handle_event(ev);
+                if play.toy.handle_event(ev) {
+                    cfg.set_bool("pet.toy_icon", false);
+                    cfg.save();
+                }
                 bubble.handle_event(ev, &mut *win_actions);
                 input_bar.handle_event(ev, &mut *win_actions);
                 icard.handle_event(ev, &mut *win_actions);

@@ -299,6 +299,27 @@ impl SurfaceTracker {
     }
 }
 
+/// A normal window whose top edge is (partly) free: something Kylie can sit on.
+#[derive(Debug, Clone)]
+pub struct Shelf {
+    pub hwnd: isize,
+    pub rect: (i32, i32, i32, i32),
+    pub spans: Vec<(i32, i32)>,
+}
+
+pub fn windows_now() -> Vec<Shelf> {
+    enumerate_ledges(&[], &[])
+        .into_iter()
+        .filter(|l| !l.3 && l.0 > 0)
+        .map(|(hwnd, rect, spans, _)| Shelf { hwnd, rect, spans })
+        .collect()
+}
+
+/// Current place of one window on screen; None once it is closed, hidden or minimized.
+pub fn window_rect(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+    window_bounds(hwnd).map(|r| clamp_window_rect_to_monitors(r, &all_monitors()))
+}
+
 #[cfg(target_os = "windows")]
 fn window_bounds(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
     use windows::Win32::Foundation::{HWND, RECT};

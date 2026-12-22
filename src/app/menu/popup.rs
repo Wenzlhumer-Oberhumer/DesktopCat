@@ -69,6 +69,10 @@ impl Popup {
             hidden: crate::game::hidden_until(cfg) > 0.0,
             indoors: crate::windows::house::indoors(cfg),
             news,
+            toy: cfg.get_bool("pet.toy_icon", false),
+            giant: crate::app::play::giant_today(cfg),
+            explore: cfg.get_bool("pet.explore", true),
+            pranks: cfg.get_bool("pet.pranks", true),
         };
         let page = state.root();
         let rows = state.rows(page);
@@ -94,6 +98,8 @@ impl Popup {
             Page::Home => page,
             Page::Themes | Page::Effects => Page::World,
             Page::Snow => Page::Effects,
+            Page::Games => Page::Care,
+            Page::Tricks => Page::Games,
             _ => self.state.root(),
         };
         self.title = if page == self.state.root() {
@@ -167,6 +173,8 @@ impl Popup {
                 Some(Target::Back) => self.visit(match self.page {
                     Page::Themes | Page::Effects => Page::World,
                     Page::Snow => Page::Effects,
+            Page::Games => Page::Care,
+            Page::Tricks => Page::Games,
                     _ => self.state.root(),
                 }),
                 Some(Target::Go(page)) => self.visit(page),

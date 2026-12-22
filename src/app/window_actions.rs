@@ -4,7 +4,7 @@ impl App {
     /// Actions emitted by the pet/bubble/input/card windows.
     pub(super) fn handle_window_actions(&mut self) {
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
-        let App { cfg, store, pet, bed, bubble, input_bar, season_world, dialogs, pending_update, current_weather, cfg_dirty, ctx_tracker, bg_tx, win_actions, .. } = self;
+        let App { cfg, store, pet, bed, bubble, input_bar, season_world, dialogs, pending_update, current_weather, cfg_dirty, ctx_tracker, bg_tx, win_actions, mischief, play, yarn, .. } = self;
         // Handle UI window actions
         for act in win_actions.drain(..) {
             match act {
@@ -14,6 +14,19 @@ impl App {
                     pet.physics.care_avg = ((stats.hunger + stats.happiness) as f32) * 0.5;
                     play_sound("purr", Some(&cfg));
                     let _ = add_friendship_points(&store, "bubble", None);
+                    if let Some(line) = mischief.petted() {
+                        let (ax, ay) = pet.physics.head_anchor();
+                        bubble.show(line, ax, ay, Some(4.0));
+                    }
+                }
+                WindowAction::Shaken | WindowAction::Thrown => {
+                    let how = if matches!(act, WindowAction::Shaken) { super::mischief::Mean::Shaken } else { super::mischief::Mean::Thrown };
+                    if cfg.get_bool("pet.pranks", true) {
+                        if let Some(line) = mischief.hurt(how, &mut pet.physics) {
+                            let (ax, ay) = pet.physics.head_anchor();
+                            bubble.show(line, ax, ay, Some(4.0));
+                        }
+                    }
                 }
                 // Single click = quick chat in the speech bubble.
                 WindowAction::ClickedCat => {
@@ -32,6 +45,8 @@ impl App {
                     play_sound("meow_purr", Some(&cfg));
                     { global_qwen_manager().prewarm(&cfg); dialogs.open(DialogPage::Chat) };
                 }
+                // The giant size is only for today and never becomes the saved one.
+                WindowAction::ScaleChanged(_) if super::play::giant_today(cfg) => {}
                 WindowAction::ScaleChanged(s) => {
                     cfg.set_f64("pet.scale", s as f64);
                     *cfg_dirty = true; // flushed ≤1s later / on exit
@@ -103,6 +118,32 @@ impl App {
                             bubble.show(reply, ax, ay, Some(5.0));
                         }
                         continue;
+                    }
+                    // Short commands ("Sitz!") practise a trick without the AI.
+                    if let Some(t) = super::play::parse_trick(&user_msg).filter(|_| !cat_fullscreen_hidden) {
+                        let reply = play.trick(t, pet, yarn, store);
+                        dialogs.push_chat_reply(reply);
+                        let (ax, ay) = pet.physics.head_anchor();
+                        bubble.show(reply, ax, ay, Some(4.0));
+                        continue;
+                    }
+                    if cfg.get_bool("pet.pranks", true) {
+                        let sorry = super::mischief::is_sorry(&user_msg);
+                        let line = if sorry {
+                            mischief.apology()
+                        } else if super::mischief::is_mean(&user_msg) {
+                            mischief.hurt(super::mischief::Mean::Insult, &mut pet.physics)
+                        } else {
+                            None
+                        };
+                        if let Some(line) = line {
+                            dialogs.push_chat_reply(line);
+                            if !cat_fullscreen_hidden {
+                                let (ax, ay) = pet.physics.head_anchor();
+                                bubble.show(line, ax, ay, Some(5.0));
+                            }
+                            continue;
+                        }
                     }
                     let story = crate::story::Story::new(&store, crate::story::profile(cfg));
                     if let Some(reply) = crate::story::dialogue::guarded_reply(&story, &user_msg, i18n::lang() == "en") {

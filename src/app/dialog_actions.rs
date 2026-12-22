@@ -37,7 +37,7 @@ impl App {
                         &pet.character_id,
                         current_weather.as_ref(),
                     ));
-                    pet.physics.scale = (cfg.get_f64("pet.scale", 1.0) as f32).clamp(0.5, 3.0);
+                    pet.physics.scale = super::play::size_now(cfg);
                     pet.opacity = (cfg.get_f64("pet.opacity", 1.0) as f32).clamp(0.3, 1.0);
                     pet.set_topmost(cfg.get_bool("pet.always_on_top", true));
                     pet.multi_monitor = cfg.get_bool("pet.multi_monitor", false);

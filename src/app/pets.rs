@@ -10,7 +10,7 @@ impl App {
         let paused_fullscreen = self.paused_fullscreen;
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
         let bed_fullscreen_hidden = self.bed_fullscreen_hidden;
-        let App { cfg, store, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, photo_flash, season_world, collectible, companions_raw, companions, companion_meet, room_raw, room, win_actions, current_weather, .. } = self;
+        let App { cfg, store, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, photo_flash, season_world, collectible, companions_raw, companions, companion_meet, room_raw, room, win_actions, current_weather, mischief, play, calm, ctx_tracker, .. } = self;
         // Tick cat, furniture, toys & floating cards (skipping any hidden on fullscreen monitor)
         if !seasons_only && season_world.mode.shows_cat() {
             if !cat_fullscreen_hidden {
@@ -42,6 +42,42 @@ impl App {
                 let refresh = pet.game_refresh.map_or(true, |t| t.elapsed() > Duration::from_secs(60));
                 if refresh {
                     refresh_game_pets(&cfg, &store, &mut *pet);
+                }
+                // The giant day starts and ends without touching the saved size.
+                let giant = super::play::giant_today(cfg);
+                if giant != self.giant {
+                    self.giant = giant;
+                    pet.physics.scale = super::play::size_now(cfg);
+                }
+                let toy = cfg.get_bool("pet.toy_icon", false);
+                if toy != play.toy.on {
+                    if toy {
+                        play.toy.put(pet.physics.x + pet.physics.window_size() as f32, pet.physics.y);
+                    } else {
+                        play.toy.hide();
+                    }
+                }
+                if calm.0.elapsed() > Duration::from_millis(500) {
+                    *calm = (Instant::now(), (8..22).contains(&Local::now().hour())
+                        && ctx_tracker.current.activity != "meeting"
+                        && season_world.fullscreen_monitors().is_empty()
+                        && super::mischief::windows_is_free());
+                }
+                let quiet = calm.1 && !self.smoke_test && !input_bar.visible && !icard.is_visible() && !play.busy();
+                let line = mischief.tick(&mut pet.physics, cfg.get_bool("pet.pranks", true), quiet);
+                let was_hiding = play.hiding();
+                let line = play.tick(pet, yarn, self.explore.is_up(), !mischief.busy(), store).or(line);
+                if was_hiding && pet.physics.state == PetState::Dragged {
+                    pet.skip_click = true; // the click that found her
+                }
+                if let Some(line) = line {
+                    let (ax, ay) = pet.physics.head_anchor();
+                    bubble.show(line, ax, ay, Some(5.0));
+                }
+                allow_wander &= !play.busy();
+                self.explore.tick(&mut pet.physics, cfg.get_bool("pet.explore", true), allow_wander && !input_bar.visible);
+                if self.explore.is_up() {
+                    pet.physics.bed_dock = None; // the way to bed starts on the floor
                 }
                 pet.tick(allow_wander, &mut *win_actions);
                 // Adopted pets from the life sim; 6.x companions from the config when there are none.
@@ -109,6 +145,9 @@ impl App {
                 companions.clear();
                 companions_raw.clear();
                 self.visit_prop = None;
+                mischief.stop(&mut pet.physics);
+                play.end_hiding(pet);
+                play.toy.set_covered(true);
             }
             if let Some(f) = &mut self.visit_prop {
                 f.tick();
@@ -139,6 +178,10 @@ impl App {
             for f in &mut *room {
                 f.tick();
             }
+        } else {
+            mischief.stop(&mut pet.physics);
+            play.end_hiding(pet);
+            play.toy.set_covered(true);
         }
 
         // Indoors (WP7): cozy room backdrop; the season world's weather pauses while we're inside.

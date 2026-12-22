@@ -75,6 +75,12 @@ pub enum MenuCmd {
     AiRiddle,
     AiStory,
     AiBoost,
+    HideAndSeek,
+    Trick(super::play::Trick),
+    ToggleToy,
+    ToggleGiant,
+    ToggleExplore,
+    TogglePranks,
 }
 
 pub struct MutexGuard(windows::Win32::Foundation::HANDLE);

@@ -5,7 +5,7 @@ impl App {
     pub(super) fn tick_world(&mut self) {
         let seasons_only = self.seasons_only;
         let smoke_test = self.smoke_test;
-        let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, last_full_t, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, last_zorder_fix, sw_events, .. } = self;
+        let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, last_full_t, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, last_zorder_fix, sw_events, play, .. } = self;
         // Seasonal desktop wallpaper & Windows accent color (throttled, background thread)
         // Automatically applies when enabled and cleanly restores wallpaper/colors on deactivation.
         if !smoke_test && last_theme_check.elapsed() >= Duration::from_secs(2) {
@@ -82,7 +82,9 @@ impl App {
         // ponytail: re-assert Z-order every 0.5s (cheap) — other windows/raises can reshuffle it.
         if last_zorder_fix.elapsed() >= Duration::from_millis(500) {
             *last_zorder_fix = Instant::now();
-            season_world.overlay.place_below(pet.win.id());
+            if !play.hiding() {
+                season_world.overlay.place_below(pet.win.id()); // she is behind a normal window right now
+            }
         }
 
         // Per-monitor fullscreen protection (300ms poll)
