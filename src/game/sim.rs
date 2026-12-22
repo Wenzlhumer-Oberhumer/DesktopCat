@@ -89,6 +89,11 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Report {
                 // instead of charging for the same hours again.
                 p.care_ts = now - left * 3600.0;
                 rep.meals.push(absence_meal(store, cfg, &mut p, &mut reserve));
+                if kylie_care.is_some() {
+                    // Her needs live in the config file: write them with the meal, for the same reason.
+                    crate::pet_care::set_care(cfg, p.hunger, p.happiness);
+                    cfg.save();
+                }
             }
         }
         rep.lines.extend(meal_line(&p, &rep.meals[first_meal..]));
@@ -302,6 +307,30 @@ mod tests {
         let again = tick(&store, &cfg, back).meals.len();
         assert!(again == 0, "{again} more meals for the same day, after {first}");
         assert_eq!(pet(&store, id).unwrap().care_ts, back);
+    }
+
+    /// Kylie's needs live in the config file, not in the pet row.
+    #[test]
+    fn a_crash_after_kylies_meal_never_charges_it_again() {
+        let store = crate::game::test_store("sim_crash_kylie");
+        let path = store.path.with_file_name("config.json");
+        let cfg = Config::load(path.clone());
+        ensure_kylie(&cfg, &store);
+        store.with_db(|db| db.execute("UPDATE inventory SET qty=0", [])).unwrap();
+        store.with_db(|db| db.execute("UPDATE accounts SET balance=500", [])).unwrap();
+        // Real time: `set_care` stamps the real clock.
+        let back = Local::now().timestamp() as f64;
+        let t0 = back - 24.0 * 3600.0;
+        store.with_db(|db| db.execute("UPDATE pets SET care_ts=?1 WHERE id=1", [t0])).unwrap();
+        cfg.set_f64("care.hunger", 40.0);
+        cfg.set_f64("care.last_updated", t0);
+        cfg.save();
+        store.with_db(|db| db.execute_batch("CREATE TRIGGER crash BEFORE UPDATE OF last_active_day ON pets
+            WHEN NEW.last_active_day IS NOT OLD.last_active_day BEGIN SELECT RAISE(ABORT, 'crash'); END")).unwrap();
+        assert!(!tick(&store, &cfg, back).meals.is_empty());
+        store.with_db(|db| db.execute_batch("DROP TRIGGER crash")).unwrap();
+        let again = tick(&store, &Config::load(path), back).meals;
+        assert!(again.is_empty(), "{again:?}");
     }
 
     #[test]
