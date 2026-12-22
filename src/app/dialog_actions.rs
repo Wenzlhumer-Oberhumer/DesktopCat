@@ -184,6 +184,7 @@ impl App {
         self.pet.physics.working_until = None;
         self.streaming_reply = false;
         self.game_notice = None;
+        self.visit_prop = None;
         self.icard.hide();
         self.input_bar.hide();
         self.bubble.hide();

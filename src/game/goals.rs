@@ -9,7 +9,7 @@ use crate::config::Config;
 use crate::dialogs::bi;
 use crate::memory_store::MemoryStore;
 use chrono::{Duration, NaiveDate, TimeZone};
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 
 /// Inserts `key` once; true only for the caller that inserted it (atomic in SQLite).
 pub fn claim(store: &MemoryStore, key: &str) -> bool {
@@ -377,8 +377,64 @@ fn grow_friendships(store: &MemoryStore, all: &[Pet], now: f64) {
 
 pub const VISIT_SECS: f64 = 600.0;
 
+/// (id, German button, English button, German result, English result). `visit:<id>` is also the
+/// furniture drawing that stands on the desktop until the visit ends.
+pub const ACTIVITIES: [(&str, &str, &str, &str, &str); 2] = [
+    ("tea", "🫖 Zusammen Tee kochen", "🫖 Make tea together", "{a} und {b} pusten in ihre Tassen, bis der Dampf eine kleine Pfote malt.", "{a} and {b} blow on their cups until the steam draws a little paw."),
+    ("globe", "🔮 Schneekugel schütteln", "🔮 Shake the snow globe", "{a} hält, {b} schüttelt. Dann schauen beide zu, bis die letzte Flocke liegt.", "{a} holds, {b} shakes. Then they both watch until the last flake has settled."),
+];
+
+/// The activity shared during the visit ending at `until`.
+pub fn shared_activity(store: &MemoryStore, until: f64) -> Option<&'static (&'static str, &'static str, &'static str, &'static str, &'static str)> {
+    let v = store.get_stat("visit:shared")?;
+    let id = v.strip_prefix(&format!("{until}|"))?;
+    ACTIVITIES.iter().find(|a| a.0 == id)
+}
+
+/// The result line of an activity between Kylie and her guest.
+pub fn activity_line(act: &(&str, &str, &str, &str, &str), kylie: &str, guest: &str) -> String {
+    bi(act.3, act.4).replace("{a}", kylie).replace("{b}", guest)
+}
+
+/// Shares one small activity with the current visitor, at most once per visit: the mark, the
+/// friendship and the journal line are one transaction.
+pub fn share_activity(store: &MemoryStore, cfg: &Config, id: &str, now: f64) -> bool {
+    let Some(act) = ACTIVITIES.iter().find(|a| a.0 == id) else { return false };
+    let Some((guest, until)) = visitor(store, now) else { return false };
+    let (Some(k), Some(g)) = (pet(store, 1), pet(store, guest).filter(|p| p.active && !is_away(p, now))) else { return false };
+    let done = store
+        .with_db(|db| {
+            let tx = db.transaction()?;
+            let get = |key: &str| tx.query_row("SELECT value FROM stats WHERE key=?1", [key], |r| r.get::<_, String>(0)).optional();
+            let mine = format!("{until}|");
+            if get("visit:until")? != Some(until.to_string()) || get("visit:shared")?.is_some_and(|v| v.starts_with(&mine)) {
+                return Ok(false);
+            }
+            let friends = pair_key(1, guest);
+            let aff = get(&friends)?.and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+            for (key, value) in [("visit:shared", format!("{mine}{id}")), (friends.as_str(), format!("{:.3}", (aff + 4.0).min(100.0)))] {
+                tx.execute("INSERT INTO stats(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key, value.as_str()])?;
+            }
+            tx.execute(
+                "INSERT INTO events(ts, pet_id, kind, text) VALUES (strftime('%s','now'), ?1, 'visit', ?2)",
+                params![guest, activity_line(act, &k.name, &g.name)],
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
+        .unwrap_or(false);
+    if done {
+        // The desktop puts the tea or the snow globe down right away.
+        cfg.set_i64("game.pet_rev", cfg.get_i64("game.pet_rev", 0) + 1);
+    }
+    done
+}
+
 /// Only after the player confirmed the invitation in the Ziele tab.
 pub fn invite(store: &MemoryStore, pet_id: i64, now: f64) {
+    if visitor(store, now).is_some_and(|v| v.0 == pet_id) {
+        return; // already here: asking again is not a second visit
+    }
     store.set_stat("visit:pet", &pet_id.to_string());
     store.set_stat("visit:until", &(now + VISIT_SECS).to_string());
 }
@@ -651,6 +707,36 @@ mod tests {
         invite(&store, id, t0);
         assert_eq!(visitor(&store, t0 + 60.0).map(|v| v.0), Some(id));
         assert!(visitor(&store, t0 + VISIT_SECS + 1.0).is_none());
+    }
+
+    #[test]
+    fn a_visit_shares_one_activity_and_a_restart_keeps_the_result() {
+        let (store, cfg, id) = setup("visit_activity");
+        let t0 = 1_800_000_000.0;
+        assert!(!share_activity(&store, &cfg, "tea", t0), "nobody is visiting");
+        invite(&store, id, t0);
+        assert!(!share_activity(&store, &cfg, "nope", t0));
+        assert!(share_activity(&store, &cfg, "tea", t0 + 10.0));
+        let a = affinity(&store, 1, id);
+        let store = MemoryStore::open(&store.path).unwrap();
+        invite(&store, id, t0 + 20.0); // asking a guest who is already here changes nothing
+        let (_, until) = visitor(&store, t0 + 30.0).unwrap();
+        assert_eq!(until, t0 + VISIT_SECS);
+        assert_eq!(shared_activity(&store, until).map(|x| x.0), Some("tea"));
+        assert!(!share_activity(&store, &cfg, "tea", t0 + 30.0) && !share_activity(&store, &cfg, "globe", t0 + 30.0));
+        assert_eq!(affinity(&store, 1, id), a);
+        assert_eq!(super::super::recent_events(&store, 20).iter().filter(|e| e.1.contains("Luna") && e.1.contains("Kylie")).count(), 1);
+        // The other save knows nothing about it; the next visit may share something again.
+        assert!(set_mode(&cfg, &store, "sandbox"));
+        assert!(visitor(&store, t0 + 30.0).is_none() && shared_activity(&store, until).is_none());
+        store.set_stat("visit:shared", &format!("{until}|globe"));
+        assert!(set_mode(&cfg, &store, "story"));
+        assert_eq!(shared_activity(&store, until).map(|x| x.0), Some("tea"));
+        let t1 = t0 + VISIT_SECS + 1.0;
+        assert!(!share_activity(&store, &cfg, "globe", t1), "the visit is over");
+        invite(&store, id, t1);
+        assert!(shared_activity(&store, t1 + VISIT_SECS).is_none());
+        assert!(share_activity(&store, &cfg, "globe", t1));
     }
 
     #[test]

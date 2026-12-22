@@ -10,7 +10,7 @@ fn c32((r, g, b): (u8, u8, u8)) -> Color32 {
 }
 
 /// Share the desktop artwork with the keyboard-accessible room preview.
-fn preview_piece(ui: &egui::Ui, kind: &str, on: bool, letter: bool) -> egui::TextureHandle {
+pub(super) fn preview_piece(ui: &egui::Ui, kind: &str, on: bool, letter: bool) -> egui::TextureHandle {
     let id = egui::Id::new(("piece", kind, on, letter));
     if let Some(texture) = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return texture;
@@ -59,6 +59,7 @@ impl LifeUi {
         }
 
         section_card(ui, |ui| self.house_preview(ui, cfg, p.id, &view));
+        self.album_card(ui, cfg, store, &p, &view);
 
         let mut change: Option<Box<dyn FnOnce(&mut House)>> = None;
         let mut placement = None;

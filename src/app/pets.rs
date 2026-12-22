@@ -64,6 +64,16 @@ impl App {
                     }
                 }
                 if refresh || respawn {
+                    let now = Local::now().timestamp() as f64;
+                    // Hidden pets (empty `want`) take their tea table with them.
+                    let piece = if want.is_empty() { None } else { visit_piece(&store, now) };
+                    self.visit_prop = piece.map(|kind| {
+                        let same = self.visit_prop.take().filter(|f| f.kind == kind);
+                        same.unwrap_or_else(|| place_visit_piece(&kind, &pet, always_on_top, crate::story::profile(&cfg)))
+                    });
+                    if self.game_notice.is_none() && !want.is_empty() {
+                        self.game_notice = visit_hint(&store, now).map(|text| (Instant::now(), text));
+                    }
                     let snap = cfg.get_bool("ui.reduced_motion", false);
                     for (i, c) in companions.iter_mut().enumerate() {
                         let (k, egg) = pet.adopted.get(i).map_or((1.0, None), |a| (a.1, a.2));
@@ -94,10 +104,14 @@ impl App {
                 bubble.tick();
                 input_bar.tick();
                 icard.tick(&mut *win_actions);
-            } else if !companions.is_empty() {
+            } else {
                 // "Hide everything" / fullscreen: companions go too; they respawn once the cat is back.
                 companions.clear();
                 companions_raw.clear();
+                self.visit_prop = None;
+            }
+            if let Some(f) = &mut self.visit_prop {
+                f.tick();
             }
             if !bed_fullscreen_hidden {
                 bed.tick();
@@ -146,6 +160,38 @@ impl App {
             photo_flash.tick();
         }
     }
+}
+
+/// Drawing of what Kylie and her guest are sharing right now.
+fn visit_piece(store: &MemoryStore, now: f64) -> Option<String> {
+    let (_, until) = crate::game::goals::visitor(store, now)?;
+    crate::game::goals::shared_activity(store, until).map(|a| format!("visit:{}", a.0))
+}
+
+/// On the floor beside Kylie. Not part of the room: it can't be dragged, saved or owned.
+fn place_visit_piece(kind: &str, pet: &PetWindow, topmost: bool, profile: String) -> crate::windows::furniture::Furniture {
+    use crate::windows::furniture::{Furniture, H, W};
+    let (x, y, size) = (pet.physics.x as i32, pet.physics.y as i32, pet.physics.window_size());
+    let (wx, wy, ww, wh) = crate::gfx::layered_window::monitor_for_point(x + size / 2, y + size / 2).work;
+    let f = Furniture::new(kind, (x - W / 2).clamp(wx, wx + (ww - W).max(0)), wy + (wh - H).max(0), topmost, profile);
+    f.win.set_click_through(true);
+    f
+}
+
+/// Tells the player once per visit where the shared activity waits.
+fn visit_hint(store: &MemoryStore, now: f64) -> Option<String> {
+    let (id, until) = crate::game::goals::visitor(store, now)?;
+    let key = until.to_string();
+    if crate::game::goals::shared_activity(store, until).is_some() || store.get_stat("visit:hinted").as_ref() == Some(&key) {
+        return None;
+    }
+    let name = crate::game::pet(store, id)?.name;
+    store.set_stat("visit:hinted", &key);
+    Some(if crate::dialogs::is_en() {
+        format!("🏡 {name} is here! In Kylie’s world ▸ Goals you can make tea or shake the snow globe together.")
+    } else {
+        format!("🏡 {name} ist da! In Kylies Welt ▸ Ziele könnt ihr zusammen Tee kochen oder die Schneekugel schütteln.")
+    })
 }
 
 /// Pet 1's life stage and energy plus the adopted companions, read from the save (every ~60 s).
