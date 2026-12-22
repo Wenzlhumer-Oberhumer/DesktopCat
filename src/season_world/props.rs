@@ -153,6 +153,14 @@ impl PropData {
             && (self.y - other.y).abs() <= tol
     }
 
+    fn accepts_ball(&self, kind: PropKind, (w, h): (i32, i32), pad: i32, x: i32, y: i32) -> bool {
+        self.kind == kind
+            && kind.is_stackable()
+            && self.stage < 3
+            && (self.x - pad..=self.x + w + pad).contains(&x)
+            && (self.y - pad..=self.y + h + pad).contains(&y)
+    }
+
     /// Advances stage by 1 (capped at 3). Returns `true` when reaching final stage 3.
     pub fn advance_merge(&mut self) -> bool {
         if self.stage < 3 {
@@ -181,6 +189,8 @@ pub struct PropManager {
     always_on_top: bool,
     last_render: Instant,
     anim_phase: f32,
+    /// Unfinished prop under a full rolling snowball, highlighted as the drop target.
+    ball_target: Option<u64>,
 }
 
 impl PropManager {
@@ -191,7 +201,37 @@ impl PropManager {
             always_on_top,
             last_render: crate::ago(Duration::from_secs(1)),
             anim_phase: 0.0,
+            ball_target: None,
         }
+    }
+
+    /// Marks (and returns) the unfinished stack under the cursor that a loose piece would join.
+    pub fn aim_ball(&mut self, kind: PropKind, at: Option<(i32, i32)>) -> bool {
+        let next = at.and_then(|(x, y)| {
+            self.props.iter().find(|p| {
+                let (w, h) = prop_dims(p.scale);
+                let pad = (24.0 * p.scale) as i32;
+                !p.hidden_for_fullscreen && p.data.accepts_ball(kind, (w, h), pad, x, y)
+            }).map(|p| p.data.id)
+        });
+        if next != self.ball_target {
+            self.ball_target = next;
+            for p in &mut self.props {
+                p.dirty = true;
+            }
+        }
+        next.is_some()
+    }
+
+    /// Puts a loose piece straight onto the stack under the cursor. `Some(true)` = stack finished.
+    pub fn add_ball_at(&mut self, kind: PropKind, x: i32, y: i32) -> Option<bool> {
+        self.aim_ball(kind, Some((x, y)));
+        let id = self.ball_target.take()?;
+        let p = self.props.iter_mut().find(|p| p.data.id == id)?;
+        p.is_starter = false;
+        p.data.pulse = 1.0;
+        p.dirty = true;
+        Some(p.data.advance_merge())
     }
 
     pub fn hwnds(&self) -> Vec<isize> {
@@ -534,7 +574,9 @@ impl PropManager {
                 p.data.pulse = (p.data.pulse - dt * 1.4).max(0.0);
                 p.dirty = true;
             }
-            let merge_hint = if let Some((ref dragged, dragged_scale)) = dragged_prop {
+            let merge_hint = if self.ball_target == Some(p.data.id) {
+                1.0
+            } else if let Some((ref dragged, dragged_scale)) = dragged_prop {
                 if dragged.id != p.data.id
                     && dragged.kind == p.data.kind
                     && p.data.kind.is_stackable()
@@ -1298,6 +1340,17 @@ mod tests {
         // Drop too far vertically (bottom = 240, dist = 60 > 42) -> must NOT snap
         let far_y = 240 - PROP_H;
         assert_eq!(snap_prop_to_ledges(prop_x, far_y, &[ledge]), None);
+    }
+
+    #[test]
+    fn full_ball_joins_only_an_unfinished_stack_under_the_cursor() {
+        let mut d = PropData::new(1, PropKind::Snowman, 100, 100);
+        let hit = |d: &PropData, kind, x, y| d.accepts_ball(kind, (PROP_W, PROP_H), 24, x, y);
+        assert!(hit(&d, PropKind::Snowman, 100 + PROP_W / 2, 110));
+        assert!(!hit(&d, PropKind::Snowman, 100 + PROP_W + 60, 110));
+        assert!(!hit(&d, PropKind::StarWishJar, 110, 110));
+        assert!(!d.advance_merge() && d.advance_merge());
+        assert!(!hit(&d, PropKind::Snowman, 110, 110), "a finished snowman takes no more balls");
     }
 
     #[test]

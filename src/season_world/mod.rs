@@ -235,6 +235,8 @@ pub enum SeasonWorldEvent {
     PatrolClearerSpawned(ActiveTheme),
     /// Player scooped snow off a window/taskbar edge. `progress` = scoops toward the next snowball (0..SCOOPS_PER_BALL); `spawned` = a snowball prop was just made.
     SnowScooped { progress: u32, spawned: bool, x: i32, y: i32 },
+    /// A full ball was let go right on a started snowman.
+    SnowballAdded,
 }
 
 pub const SCOOPS_PER_BALL: u32 = 3;
@@ -286,6 +288,8 @@ pub struct SeasonWorldEngine {
     effects_enabled: bool,
     /// Snowball being rolled with the mouse: (size 0..=1+, click-through window that draws it).
     rolling: Option<(f32, crate::gfx::layered_window::LayeredWindow)>,
+    /// Size of the last unfinished ball: the next roll continues with it.
+    kept_ball: f32,
 }
 
 impl SeasonWorldEngine {
@@ -315,6 +319,7 @@ impl SeasonWorldEngine {
             lmb_was_down: false,
             effects_enabled: cfg.effects,
             rolling: None,
+            kept_ball: 0.0,
         };
         if engine.effects_visible() && engine.props_enabled {
             engine.props.spawn_starter(engine.active_theme.prop_kind());
@@ -403,6 +408,7 @@ impl SeasonWorldEngine {
         if next != self.active_theme {
             self.active_theme = next;
             self.rolling = None;
+            self.kept_ball = 0.0;
             self.surfaces.clear_all_heights();
             self.overlay.reset_particles();
             self.props.sync_starter_theme(next.prop_kind());
@@ -460,7 +466,8 @@ impl SeasonWorldEngine {
     /// window messages. A left-click within the snow band on top of a window/taskbar edge
     /// scoops that snow; every SCOOPS_PER_BALL scoops spawn a snowball at the cursor.
     /// Snowball rolling: press on snowy edge, hold and drag along snowy ledges — the ball
-    /// picks up snow and grows. Release a full ball (100%) to drop it; stack 3 for a snowman.
+    /// picks up snow and grows. Release a full ball (100%) on a started snowman to add it, or
+    /// anywhere else to drop it; 3 balls make a snowman. An unfinished ball is kept.
     fn poll_snow_scoop(&mut self, events: &mut Vec<SeasonWorldEvent>) {
         let down = left_button_down();
         let was = std::mem::replace(&mut self.lmb_was_down, down);
@@ -469,7 +476,7 @@ impl SeasonWorldEngine {
 
         if down && !was && self.rolling.is_none() && self.snow_near(cx, cy, s) {
             let win = crate::gfx::layered_window::LayeredWindow::new("DesktopCatSnowball", true, true, true);
-            self.rolling = Some((0.0, win));
+            self.rolling = Some((std::mem::take(&mut self.kept_ball), win));
         }
         let Some((size, _)) = self.rolling.as_ref() else { return };
         let mut size = *size;
@@ -485,6 +492,7 @@ impl SeasonWorldEngine {
                 *sz = size;
                 draw_snowball(win, cx, cy, ball_radius(size, s), size.min(1.0));
             }
+            self.props.aim_ball(PropKind::Snowman, (size >= 1.0).then_some((cx, cy)));
             return;
         }
 
@@ -492,8 +500,14 @@ impl SeasonWorldEngine {
         let Some((size, mut win)) = self.rolling.take() else { return };
         win.hide();
         let done = size >= 1.0;
-        if done && self.props_enabled {
-            self.props.spawn_at(PropKind::Snowman, cx, cy);
+        if done {
+            match self.props.add_ball_at(PropKind::Snowman, cx, cy) {
+                Some(true) => return events.push(SeasonWorldEvent::PropCompleted(PropKind::Snowman)),
+                Some(false) => return events.push(SeasonWorldEvent::SnowballAdded),
+                None => self.props.spawn_at(PropKind::Snowman, cx, cy),
+            }
+        } else {
+            self.kept_ball = size;
         }
         events.push(SeasonWorldEvent::SnowScooped {
             progress: (size.min(1.0) * 100.0) as u32,

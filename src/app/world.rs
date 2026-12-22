@@ -200,20 +200,28 @@ impl App {
                     play_sound("snow_crunch", Some(&cfg));
                 }
                 SeasonWorldEvent::PatrolClearerSpawned(_) => {}
+                SeasonWorldEvent::SnowballAdded => {
+                    play_sound("pop", Some(&cfg));
+                    if !seasons_only && season_world.mode.shows_cat() && !*cat_fullscreen_hidden {
+                        let (ax, ay) = pet.physics.head_anchor();
+                        let msg = if i18n::lang() == "en" { "☃️ It fits! One more ball and he's done." } else { "☃️ Passt! Noch ein Ball, dann ist er fertig." };
+                        bubble.show(msg, ax, ay, Some(4.0));
+                    }
+                }
                 SeasonWorldEvent::SnowScooped { progress, spawned, .. } => {
                     play_sound("pop", Some(&cfg));
                     if !seasons_only && season_world.mode.shows_cat() && !*cat_fullscreen_hidden {
                         let en = i18n::lang() == "en";
                         let msg = if spawned {
                             if en {
-                                "☃️ A snowball! Roll 3 and drag them onto each other to build a snowman!".to_string()
+                                "☃️ A snowball! Let the next full one go right on top of it. 3 balls make a snowman!".to_string()
                             } else {
-                                "☃️ Ein Schneeball! Roll 3 Stück und zieh sie aufeinander für einen Schneemann!".to_string()
+                                "☃️ Ein Schneeball! Lass den nächsten vollen Ball direkt darauf los. 3 Bälle ergeben einen Schneemann!".to_string()
                             }
                         } else if en {
-                            format!("❄️ Ball only {progress}%, hold the mouse and roll it longer along snowy edges!")
+                            format!("❄️ Ball at {progress}%. I'll keep it for you, just keep rolling along snowy edges!")
                         } else {
-                            format!("❄️ Ball erst {progress}%, Maus gedrückt halten und länger über verschneite Kanten rollen!")
+                            format!("❄️ Ball bei {progress} %. Ich heb ihn dir auf, roll einfach an verschneiten Kanten weiter!")
                         };
                         let (ax, ay) = pet.physics.head_anchor();
                         bubble.show(&msg, ax, ay, Some(4.0));

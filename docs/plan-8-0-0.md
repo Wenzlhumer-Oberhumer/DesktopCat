@@ -1,0 +1,62 @@
+# Desktop Cat 8.0.0 · Plan
+
+Auftrag vom 22.12.2026. Ein großes Update, danach wieder häufig kleine. Ziel ist später Steam. Bis dahin läuft das Spiel privat, auch auf einem schwachen Laptop.
+
+## Leitlinien
+
+- **Gemütlich und entspannt.** Der schönste Moment ist, der Katze zuzusehen. Keine Strafen für Abwesenheit, kein Zeitdruck.
+- **Kylie bleibt optisch exakt das Original aus 6.8.0.** `tests/kylie.rs` ist die Grenze. Neue Posen bekommen eigene Zustände, bestehende bleiben pixelgleich.
+- **Kein Server, kein Konto, kein Steam.** Alles funktioniert offline und ohne KI. Mit KI wird es persönlicher.
+- **KI wird wichtiger.** Regeln entscheiden, wann etwas passiert, das Modell formuliert. So klappt es auch mit den leichten Modellen.
+- **Zustimmung pro Quelle.** Kalender, Programme und Bildschirm sind einzeln abschaltbar. Aktionen am PC nur nach Bestätigung.
+- **Rücksicht.** Keine Streiche und kein Ansprechen bei Vollbild, Spielen, Besprechungen, gedrückter Maustaste oder in Ruhezeiten.
+
+## Etappe 1 · Kylie lebt auf dem Desktop
+
+- [ ] Auf echten Fenstern sitzen und laufen, mitfahren, wenn das Fenster bewegt wird, sanft herunterfallen, wenn es schließt.
+- [ ] Auf der Taskleiste schlafen. Ein Spielzeug-Icon herumschieben (nie echte Desktop-Symbole).
+- [ ] Verstecken spielen hinter Fenstern. XXL-Tag. Tricks beibringen: Sitz, High-Five, Apportieren.
+- [ ] Streiche: kurz den Mauszeiger klauen, Pfotenabdrücke, Sprechblase verdrehen. Abschaltbar, Escape beendet sofort.
+- [ ] Rache: Wer frech zu Kylie ist (schütteln, werfen, beleidigen), bekommt später einen harmlosen Streich. Entschuldigen und Streicheln versöhnt.
+
+## Etappe 2 · Kylie denkt mit
+
+- [ ] Proaktiver Agent mit Auslösern, Ruhezeiten, Häufigkeitsgrenze und Verlauf „Warum hast du mich angesprochen?“.
+- [ ] Kalender: eigene Termine, `.ics`-Datei und privater `.ics`-Link (nur lesen). Erinnern, Tagesüberblick am Morgen, Lücken für Pausen erkennen.
+- [ ] Aufgabenliste, Geburtstage, Zeitkapsel (heute schreiben, später öffnen).
+- [ ] Fokus-Begleiter: 25 Minuten nebeneinander arbeiten, danach zusammen feiern. Eigene Zeiten, Wochenübersicht.
+- [ ] Wohlbefinden: Trinken, Pausen, Dehnen mit Kylie. Lernmodus mit eigenen Vokabelkarten.
+
+## Etappe 3 · Besuch, Freundschaft, eigene Tiere
+
+- [ ] Katzen-Besuch per Code ohne Server: Kylie reist mit Geschenk zur Freundin und kommt mit Postkarte zurück. Codes werden geprüft, wirken nur einmal und enthalten keine Gespräche oder Erinnerungen. Kommt kein Rückkehr-Code, kehrt sie nach einigen Tagen von selbst heim.
+- [ ] Tier-Editor: Farben, Muster, Accessoires. Kylie selbst ist nicht veränderbar.
+- [ ] Persönlichkeit entwickelt sich durch das eigene Verhalten. Freundschaft, Streit und Versöhnung zwischen Tieren.
+
+## Etappe 4 · Eine kleine Welt
+
+- [ ] Dorf mit Post, Markt, Strand und Bahnhof. Mehrere Zimmer, Etage und Balkon.
+- [ ] Garten, Angeln, Kochen mit Rezeptbuch, Café mit Stammgästen.
+- [ ] Reisen mit Souvenirs. Jahrmarkt mit Minispielen. Bandprobe. Feste im Jahreslauf.
+- [ ] Tag und Nacht am Fenster, Träume als Miniszenen, Musik passend zu Stimmung und Jahreszeit.
+- [ ] Eigene Zeichnungen für alle Möbel, die noch geliehene Bilder nutzen.
+
+## Etappe 5 · Geschichte und Rückblick
+
+- [ ] **Jahresrückblick „Unser Jahr mit Kylie“.** Schwerpunkt dieses Updates: animiertes Album mit Kapiteln, Übergängen, Zahlen, Fotos, Musik und persönlichem Schluss. Mit Pause, Zurück, reduzierter Bewegung und Export als Bilder. Zeigt nur echte Daten, auch bei wenig Daten schön.
+- [ ] Staffel 2 der Geschichte mit neuem Geheimnis, DE und EN, ohne KI vollständig spielbar.
+
+## Etappe 6 · Technik
+
+- [ ] Mods als reine Daten: Möbel, Tiere, Geschichten. Kein ausführbarer Code.
+- [ ] Spielstand exportieren und auf einem anderen PC importieren.
+- [ ] Sparmodus für schwache Laptops, Ruhemodus bei Spielen, gemessene CPU-Last.
+- [ ] Größere Schrift, Farbenblind-Modus, vollständige Tastaturbedienung.
+
+## Bewusst nicht in 8.0.0
+
+Handy-App und gemeinsame Live-Quests brauchen Server, Steam-Funktionen kommen später.
+
+## Abnahme je Etappe
+
+Build ohne Warnungen, alle Tests, Kylie-Bildtest, Gegenprüfung durch einen zweiten Agenten, Start mit frischem und mit übernommenem Spielstand. Veröffentlicht wird erst, wenn alle Etappen fertig sind.
