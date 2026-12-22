@@ -401,7 +401,7 @@ pub fn activity_line(act: &(&str, &str, &str, &str, &str), kylie: &str, guest: &
 pub fn share_activity(store: &MemoryStore, cfg: &Config, id: &str, now: f64) -> bool {
     let Some(act) = ACTIVITIES.iter().find(|a| a.0 == id) else { return false };
     let Some((guest, until)) = visitor(store, now) else { return false };
-    let (Some(k), Some(g)) = (pet(store, 1), pet(store, guest).filter(|p| p.active && !is_away(p, now))) else { return false };
+    let (Some(k), Some(g)) = (pet(store, 1), pet(store, guest)) else { return false };
     let done = store
         .with_db(|db| {
             let tx = db.transaction()?;
@@ -439,10 +439,15 @@ pub fn invite(store: &MemoryStore, pet_id: i64, now: f64) {
     store.set_stat("visit:until", &(now + VISIT_SECS).to_string());
 }
 
-/// The pet currently visiting Kylie on the desktop (shown first among the companions).
+/// The pet currently visiting Kylie on the desktop (shown first among the companions). A guest who
+/// retired or left on an expedition is gone; a clock set back does not stretch the visit.
 pub fn visitor(store: &MemoryStore, now: f64) -> Option<(i64, f64)> {
     let until = stat_f(store, "visit:until");
-    (until > now).then(|| (stat_f(store, "visit:pet") as i64, until))
+    if until <= now || until - now > VISIT_SECS + 60.0 {
+        return None;
+    }
+    let guest = pet(store, stat_f(store, "visit:pet") as i64).filter(|p| p.active && !is_away(p, now))?;
+    Some((guest.id, until))
 }
 
 // ---------- streak & achievements ----------
@@ -737,6 +742,21 @@ mod tests {
         invite(&store, id, t1);
         assert!(shared_activity(&store, t1 + VISIT_SECS).is_none());
         assert!(share_activity(&store, &cfg, "globe", t1));
+    }
+
+    #[test]
+    fn a_visit_ends_with_its_guest_and_is_not_stretched_by_the_clock() {
+        let (store, cfg, id) = setup("visit_guest");
+        let t0 = 1_800_000_000.0;
+        invite(&store, id, t0);
+        assert!(visitor(&store, t0 - 1.0).is_some(), "a small clock correction is fine");
+        assert!(visitor(&store, t0 - 86400.0).is_none(), "clock set back a day: no day-long visit");
+        let active = |on: i64| store.with_db(|db| db.execute("UPDATE pets SET active=?1 WHERE id=?2", [on, id])).unwrap();
+        active(0);
+        assert!(visitor(&store, t0).is_none(), "a retired guest is not here");
+        active(1);
+        assert!(start_expedition(&cfg, &store, id, 0, t0));
+        assert!(visitor(&store, t0 + 1.0).is_none(), "neither is one on an expedition");
     }
 
     #[test]

@@ -359,12 +359,17 @@ impl GoalsUi {
         ui.ctx().request_repaint();
     }
 
+    #[cfg(test)]
+    pub(super) fn ask_visit(&mut self, pet: i64) {
+        self.visit_confirm = (pet > 0).then_some(pet);
+    }
+
     fn visit_modal(&mut self, ctx: &egui::Context, store: &MemoryStore, pets: &[Pet], now: f64) {
         let Some(id) = self.visit_confirm else { return };
         let name = |id: i64| pets.iter().find(|p| p.id == id).map_or_else(String::new, |p| p.name.clone());
         let (mut ok, mut cancel) = (false, false);
         let resp = egui::Modal::new(egui::Id::new("visit_confirm")).show(ctx, |ui| {
-            ui.set_width(340.0);
+            ui.set_width((ctx.screen_rect().width() - 48.0).clamp(200.0, 340.0));
             ui.heading(RichText::new(bi("Besuch einladen?", "Invite for a visit?")).color(COL_ACCENT_TEXT()));
             let text = if is_en() {
                 format!("{} visits {} on your desktop for 10 minutes.", name(id), name(1))

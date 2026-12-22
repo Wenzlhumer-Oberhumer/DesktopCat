@@ -85,6 +85,9 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Report {
             let night = matches!(Local::now().format("%H").to_string().parse::<u32>().unwrap_or(12), 22..=23 | 0..=6);
             p.energy = if night || away { (p.energy + 8.0 * dt).min(100.0) } else { (p.energy - 2.0 * dt).max(0.0) };
             if away && p.hunger < HUNGRY && super::enabled(cfg, "auto_feed") {
+                // `feed` saves this with the meal: after a crash the catch-up goes on from here
+                // instead of charging for the same hours again.
+                p.care_ts = now - left * 3600.0;
                 rep.meals.push(absence_meal(store, cfg, &mut p, &mut reserve));
             }
         }
@@ -129,7 +132,7 @@ fn save_sim(store: &MemoryStore, p: &Pet) {
 }
 
 /// Stock (favourite first) → the favourite from the pet's own purse → a cheap food it doesn't
-/// mind → the same from the bank reserve → emergency ration. Never a trade: the player enabled it.
+/// mind → the same two from the bank reserve → emergency ration. Never a trade: the player enabled it.
 fn absence_meal(store: &MemoryStore, cfg: &Config, p: &mut Pet, reserve: &mut i64) -> Meal {
     let meal = |p: &Pet, food, price, paid| Meal { pet: p.id, food, price, paid };
     if let Some(food) = shop::best_food_in_stock(store, p) {
@@ -150,7 +153,7 @@ fn absence_meal(store: &MemoryStore, cfg: &Config, p: &mut Pet, reserve: &mut i6
             return meal(p, Some(it.id), cost, Paid::Cash);
         }
     }
-    if let Some(it) = cheap {
+    for it in [favorite, cheap].into_iter().flatten() {
         let cost = shop::price(cfg, it);
         if *reserve >= cost && shop::auto_buy(store, "bank", &own, it, cost, &format!("Futter für {} (Reserve)", p.name)) && shop::feed(store, p, it.id).is_some() {
             *reserve -= cost;
@@ -282,6 +285,34 @@ mod tests {
         let line = rep.lines.iter().find(|l| l.starts_with("🍽 Luna")).expect("summary line");
         assert!(line.contains(&format!("{}× 🥣", rep.meals.len())), "{line}");
         assert_eq!(money::balance(&store, &format!("cash:{id}")), 25, "stock costs nothing");
+    }
+
+    #[test]
+    fn a_crash_between_two_meals_never_charges_them_again() {
+        let (store, cfg, id, t0) = luna("sim_crash");
+        store.with_db(|db| db.execute("UPDATE inventory SET qty=0", [])).unwrap();
+        store.with_db(|db| db.execute("UPDATE accounts SET balance=500", [])).unwrap();
+        // The catch-up pays its meals, but dies before the final write of the pet.
+        store.with_db(|db| db.execute_batch("CREATE TRIGGER crash BEFORE UPDATE OF last_active_day ON pets
+            WHEN NEW.last_active_day IS NOT OLD.last_active_day BEGIN SELECT RAISE(ABORT, 'crash'); END")).unwrap();
+        let back = t0 + 24.0 * 3600.0;
+        let first = tick(&store, &cfg, back).meals.len();
+        assert!(first > 1);
+        store.with_db(|db| db.execute_batch("DROP TRIGGER crash")).unwrap();
+        let again = tick(&store, &cfg, back).meals.len();
+        assert!(again == 0, "{again} more meals for the same day, after {first}");
+        assert_eq!(pet(&store, id).unwrap().care_ts, back);
+    }
+
+    #[test]
+    fn the_bank_reserve_buys_the_favourite_while_it_can() {
+        let (store, cfg, id, t0) = luna("sim_reserve");
+        store.with_db(|db| db.execute("UPDATE inventory SET qty=0", [])).unwrap();
+        store.with_db(|db| db.execute("UPDATE accounts SET balance=0 WHERE id!='bank'", [])).unwrap();
+        store.with_db(|db| db.execute(r#"UPDATE pets SET prefs='{"favorite":"food:milk"}' WHERE id=?1"#, [id])).unwrap();
+        let meals = tick(&store, &cfg, t0 + 24.0 * 3600.0).meals;
+        assert_eq!((meals[0].food, meals[0].paid), (Some("food:milk"), Paid::Bank));
+        assert!(meals.iter().map(|m| m.price).sum::<i64>() <= BANK_RESERVE);
     }
 
     #[test]

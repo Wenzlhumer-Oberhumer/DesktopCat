@@ -121,7 +121,7 @@ impl LifeUi {
     /// One catalog line. `gate` = (buyer's stage, discoveries) for the unlock rule.
     fn item_row(&mut self, ui: &mut egui::Ui, cfg: &Config, it: &'static shop::Item, offer: bool, wish: &[String], gate: (Stage, usize)) {
         ui.push_id(("item", it.id, offer), |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let starred = wish.iter().any(|w| w == it.id);
                 let star = RichText::new(if starred { "★" } else { "☆" }).color(if starred { COL_ACCENT() } else { COL_MUTED() });
                 if ui.add(egui::Button::new(star).frame(false)).on_hover_text(bi("Wunschliste", "Wishlist")).clicked() {
@@ -234,7 +234,7 @@ impl LifeUi {
                 ui.label(RichText::new(self.owner_label(owner)).strong().color(COL_TEXT()));
                 for (it, n) in goods {
                     ui.push_id((owner.as_str(), it.id), |ui| {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.add_sized([210.0, 20.0], egui::Label::new(format!("{} {} ×{n}", it.icon, it.name())));
                             if ui.button(format!("{} ({}🍪)", bi("Verkaufen", "Sell"), (shop::price(cfg, it) / 2).max(1))).clicked() {
                                 self.pending = Some(Pending::Sell { account: self.buyer.clone(), owner: owner.clone(), item: it.id });
