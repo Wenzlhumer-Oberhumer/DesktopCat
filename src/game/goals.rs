@@ -530,7 +530,7 @@ pub fn check_achievements(store: &MemoryStore, cfg: &Config) -> Vec<String> {
 }
 
 /// Yesterday without any play makes Kylie a little lazier, a playful one livelier.
-fn lazy_day(store: &MemoryStore, now: f64) {
+pub(crate) fn lazy_day(store: &MemoryStore, now: f64) {
     let today = local_day(now);
     let last = store.get_stat("lazy_day").and_then(|d| d.parse::<NaiveDate>().ok());
     if last == Some(today) {

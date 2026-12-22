@@ -9,6 +9,8 @@ impl App {
         for act in win_actions.drain(..) {
             match act {
                 WindowAction::OpenContextMenu { .. } => {}
+                // Only her suitcase is here: it can't be petted, and shaking it offends nobody.
+                WindowAction::Petted | WindowAction::Shaken | WindowAction::Thrown if pet.physics.away => {}
                 WindowAction::Petted => {
                     let stats = pet_pet(&cfg);
                     pet.physics.care_avg = ((stats.hunger + stats.happiness) as f32) * 0.5;

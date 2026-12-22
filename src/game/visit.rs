@@ -87,9 +87,15 @@ struct Letter {
     did: Vec<String>,
 }
 
-/// Names travel between PCs: no control or text-direction characters, 1 to 24 characters.
+/// Names travel between PCs: no control or text-direction characters, 1 to 24 characters and at
+/// most 64 bytes, so the longest code always fits its length byte.
 fn clean_name(name: &str) -> String {
-    let s: String = name.chars().filter(|c| !c.is_control() && !matches!(*c as u32, 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0xFEFF)).take(24).collect();
+    let s: String = name.chars().filter(|c| !c.is_control() && !matches!(*c as u32, 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0xFEFF)).take(24)
+        .scan(0, |bytes, c| {
+            *bytes += c.len_utf8();
+            (*bytes <= 64).then_some(c)
+        })
+        .collect();
     let s = s.trim();
     if s.is_empty() { "Kylie".into() } else { s.into() }
 }
@@ -106,6 +112,7 @@ fn is_id(id: &str) -> bool {
 fn encode(l: &Letter) -> String {
     let kind = if l.back { "back" } else { "trip" };
     let text = ["1", kind, &l.id, &l.day.to_string(), &l.gift, &l.greet.to_string(), &l.species, &l.name, &l.did.join(".")].join("\n");
+    debug_assert!(text.len() < 256, "{} bytes", text.len());
     let mut bytes = vec![text.len() as u8];
     bytes.extend(text.as_bytes());
     let sum = Sha256::digest(&bytes);
@@ -126,14 +133,24 @@ fn encode(l: &Letter) -> String {
     format!("{PREFIX}{}", groups.join("-"))
 }
 
-/// Finds and checks a code inside any pasted message; case, spaces and line breaks don't matter.
+/// Finds a code inside any pasted message, also after words like "Kylie-Code von mir:".
 fn decode(text: &str) -> Result<Letter, &'static str> {
-    let none = || bi("Darin steckt kein Kylie-Code. Er beginnt mit KYLIE-.", "There is no Kylie code in this. It starts with KYLIE-.");
-    let broken = || bi("Der Code ist unvollständig oder hat einen Tippfehler. Kopier ihn am besten noch einmal ganz.", "The code is incomplete or has a typo. Best copy all of it again.");
     let upper = text.to_ascii_uppercase();
-    let start = upper.match_indices(PREFIX).find(|(i, _)| upper[i + PREFIX.len()..].chars().filter(|c| !c.is_whitespace()).take(8).all(|c| c.is_ascii_alphanumeric())).ok_or_else(none)?.0;
+    let mut found = Err(bi("Darin steckt kein Kylie-Code. Er beginnt mit KYLIE-.", "There is no Kylie code in this. It starts with KYLIE-."));
+    for (i, _) in upper.match_indices(PREFIX) {
+        found = decode_at(&upper[i + PREFIX.len()..]);
+        if found.is_ok() {
+            break;
+        }
+    }
+    found
+}
+
+/// Checks one code; case, spaces and line breaks don't matter.
+fn decode_at(code: &str) -> Result<Letter, &'static str> {
+    let broken = || bi("Der Code ist unvollständig oder hat einen Tippfehler. Kopier ihn am besten noch einmal ganz.", "The code is incomplete or has a typo. Best copy all of it again.");
     let (mut bytes, mut acc, mut bits) = (Vec::<u8>::new(), 0u32, 0);
-    for c in upper[start + PREFIX.len()..].chars().filter(|c| !c.is_whitespace() && *c != '-') {
+    for c in code.chars().filter(|c| !c.is_whitespace() && *c != '-') {
         let c = match c {
             'O' => '0',
             'I' | 'L' => '1',
@@ -344,10 +361,9 @@ pub fn guest(store: &MemoryStore) -> Option<Guest> {
     serde_json::from_str(&store.get_stat("guest")?).ok()
 }
 
-/// The way home of the last guest, to copy again: (guest's name, code).
-pub fn return_code(store: &MemoryStore) -> Option<(String, String)> {
-    let v = store.get_stat("guest:code")?;
-    v.split_once('\n').map(|(n, c)| (n.to_string(), c.to_string()))
+/// The way home of the last three guests, newest first, to copy again: (guest's name, code).
+pub fn return_codes(store: &MemoryStore) -> Vec<(String, String)> {
+    store.get_stat("guest:codes").and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
 }
 
 /// Something small together, once each per visit. Returns the line to show.
@@ -388,7 +404,10 @@ pub fn send_home(store: &MemoryStore, cfg: &Config, gift: &str, greet: usize, no
         }
         let code = encode(&Letter { back: true, id: g.id, day: day_of(now), gift: gift.into(), greet, species: species_of(&k), name: clean_name(&k.name), did: g.did });
         tx.execute("DELETE FROM stats WHERE key='guest'", [])?;
-        put(&tx, "guest:code", &format!("{}\n{code}", g.name))?;
+        let mut codes: Vec<(String, String)> = get(&tx, "guest:codes")?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        codes.insert(0, (g.name.clone(), code.clone()));
+        codes.truncate(3);
+        put(&tx, "guest:codes", &json(&codes))?;
         tx.commit()?;
         Ok(Ok((g.name, code)))
     });
@@ -512,7 +531,7 @@ mod tests {
         assert_eq!(trip_code(&a).as_ref(), Some(&code), "the code can be copied again");
         assert!(open(&a, &ca, &code, T).is_err(), "not her own visitor");
         // Through a messenger: other case, wrapped, with words around it.
-        let msg = format!("Hey, hier kommt sie:\n{} \nviel Spaß! KYLIE-Fan", code.to_lowercase().replace("-", "-\n").replacen("kylie-\n", "kylie-", 1));
+        let msg = format!("Kylie-Code von mir, Kylie-Katze reist an! Hey, hier kommt sie:\n{} \nviel Spaß! KYLIE-Fan", code.to_lowercase().replace("-", "-\n").replacen("kylie-\n", "kylie-", 1));
         open(&b, &cb, &msg, T + H).unwrap();
         let g = guest(&b).unwrap();
         assert_eq!((g.name.as_str(), g.species.as_str(), g.greet, kibble(&b)), ("Kylie", "cat_mochi", 1, 7));
@@ -521,7 +540,7 @@ mod tests {
         assert!(have_fun(&b, &cb, "tea", T + H).is_some() && have_fun(&b, &cb, "tea", T + H).is_none() && have_fun(&b, &cb, "war", T).is_none());
         let back = send_home(&b, &cb, "food:kibble", 0, T + 2.0 * H).unwrap();
         assert!(guest(&b).is_none() && send_home(&b, &cb, "", 0, T).is_err());
-        assert_eq!(return_code(&b).unwrap().1, back);
+        assert_eq!(return_codes(&b)[0].1, back);
         assert!(open(&b, &cb, &code, T + 3.0 * H).is_err() && open(&b, &cb, &back, T + 3.0 * H).is_err(), "neither works at the host's");
         open(&a, &ca, &back, T + 4.0 * H).unwrap();
         assert!(trip(&a).is_none() && !pet(&a, 1).unwrap().visiting);
@@ -540,7 +559,7 @@ mod tests {
         assert!(tick(&a, &ca, T + 74.0 * H).is_empty() && trip(&a).is_none() && guest(&b).is_none());
         // She already set off again: the old postcard arrives, the new trip goes on.
         start_trip(&a, &ca, "", 0, T + 80.0 * H).unwrap();
-        open(&a, &ca, &return_code(&b).unwrap().1, T + 81.0 * H).unwrap();
+        open(&a, &ca, &return_codes(&b)[0].1, T + 81.0 * H).unwrap();
         assert!(trip(&a).is_some() && postcards(&a).len() == 1);
         // Clock set back by a week, or called home: she is there.
         assert_eq!(tick(&a, &ca, T - 90.0 * H).len(), 1);
@@ -555,8 +574,16 @@ mod tests {
     fn forged_and_damaged_codes_are_refused() {
         let good = Letter { back: false, id: "0123456789ab".into(), day: day_of(T), gift: "toy:ball".into(), greet: 2, species: "cat_mochi".into(), name: "Mia ♥".into(), did: vec![] };
         assert_eq!(decode(&encode(&good)), Ok(good.clone()));
-        let own = Letter { species: custom::CustomChar { worn: vec!["beanie".into(), "cozy_scarf".into(), "angel_wings".into(), "teacup".into()], pattern: "stripes".into(), ..custom::CustomChar::preset("cat") }.id(), name: "Ä".repeat(24), did: FUN.iter().map(|f| f.0.to_string()).collect(), ..good.clone() };
-        assert_eq!(decode(&encode(&own)), Ok(own), "the longest possible code fits its length byte");
+        let own = Letter { species: custom::CustomChar { worn: vec!["beanie".into(), "cozy_scarf".into(), "angel_wings".into(), "teacup".into()], pattern: "stripes".into(), ..custom::CustomChar::preset("cat") }.id(), name: clean_name(&"🐱".repeat(24)), did: FUN.iter().map(|f| f.0.to_string()).collect(), ..good.clone() };
+        assert_eq!(decode(&encode(&own)), Ok(own.clone()));
+        // The longest possible code fits its length byte: longest pieces of clothing, gift and name.
+        let body = custom::CustomChar::preset("cat").id();
+        let mut long: Vec<&str> = crate::accessories::ACCESSORY_NAMES.iter().copied().filter(|a| crate::accessories::is_accessory_allowed(custom::body_id(&body), a)).collect();
+        long.sort_by_key(|a| std::cmp::Reverse(a.len()));
+        let gift = shop::CATALOG.iter().map(|i| i.id).filter(|i| is_gift(i)).max_by_key(|i| i.len()).unwrap();
+        let worn = long.iter().take(custom::MAX_WORN).map(|a| a.to_string()).collect();
+        let longest = Letter { back: true, gift: gift.into(), species: custom::CustomChar { worn, pattern: "stripes".into(), ..custom::CustomChar::preset("cat") }.id(), ..own };
+        assert_eq!(decode(&encode(&longest)), Ok(longest));
         let bad = [
             Letter { id: "../../etc/xx".into(), ..good.clone() }, Letter { gift: "home:bed".into(), ..good.clone() }, Letter { gift: "bank:999".into(), ..good.clone() },
             Letter { greet: 99, ..good.clone() }, Letter { species: "cat_nobody".into(), ..good.clone() }, Letter { species: "custom~cat".into(), ..good.clone() },

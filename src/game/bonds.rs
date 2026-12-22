@@ -27,14 +27,15 @@ pub fn learn(store: &MemoryStore, pet_id: i64, key: &str, delta: i64, day: Naive
             let used = get(&count)?.and_then(|v| v.strip_prefix(&format!("{day}|")).and_then(|n| n.parse::<i64>().ok())).unwrap_or(0);
             let old = get(&drift)?.and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
             let new = (old + delta.signum()).clamp(-MAX_DRIFT, MAX_DRIFT);
-            if used >= PER_DAY || new == old {
+            if used >= PER_DAY {
                 return Ok(false);
             }
+            // The day counts even at the limit: `lazy_day` reads from it whether there was any play.
             for (k, v) in [(&count, format!("{day}|{}", used + 1)), (&drift, new.to_string())] {
                 tx.execute("INSERT INTO stats(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![k, v])?;
             }
             tx.commit()?;
-            Ok(true)
+            Ok(new != old)
         })
         .unwrap_or(false)
 }
@@ -209,6 +210,17 @@ mod tests {
         assert_eq!(k.drift("lazy"), 0);
         assert_eq!(character(&k), Some(bi("Verspielt", "Playful")));
         assert!(!learn(&store, 1, "evil", 1, day(50)));
+        for key in ["playful", "curious", "cuddly", "lazy", "brave", "thrifty"] {
+            assert!(crate::game::TRAITS.iter().any(|t| t.0 == key), "{key} is taught somewhere");
+        }
+        // As playful as can be and still playing every day: that never makes her lazier.
+        let noon = |n: u64| day(n).and_hms_opt(12, 0, 0).unwrap().and_local_timezone(chrono::Local).unwrap().timestamp() as f64;
+        goals::lazy_day(&store, noon(60));
+        assert!(!learn(&store, 1, "playful", 1, day(60)));
+        goals::lazy_day(&store, noon(61));
+        assert_eq!(pet(&store, 1).unwrap().drift("lazy"), -1);
+        goals::lazy_day(&store, noon(62));
+        assert_eq!(pet(&store, 1).unwrap().drift("lazy"), 0, "a day without play");
     }
 
     #[test]

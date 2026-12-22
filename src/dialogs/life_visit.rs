@@ -11,7 +11,7 @@ pub(super) struct VisitUi {
     /// "Send Kylie off" / "call her home" waiting for the player's OK.
     ask: Option<Ask>,
     fresh: Option<(String, Instant)>,
-    copied: Option<Instant>,
+    copied: Option<(String, Instant)>,
     guest_tex: Option<PreviewTexture>,
     cards: HashMap<String, egui::TextureHandle>,
 }
@@ -134,7 +134,7 @@ impl LifeUi {
             self.trip_card(ui, cfg, store, &name, now);
         }
         self.open_card(ui, cfg, store, now);
-        if let Some((guest, code)) = visit::return_code(store) {
+        for (guest, code) in visit::return_codes(store) {
             card(ui, |ui| {
                 let t = if is_en() { format!("💌 The way home for {guest}") } else { format!("💌 Der Heimweg für {guest}") };
                 ui.label(RichText::new(t).strong().size(16.0).color(COL_ACCENT_TEXT()));
@@ -151,9 +151,9 @@ impl LifeUi {
         ui.horizontal_wrapped(|ui| {
             if accent_button(ui, bi("📋 Code kopieren", "📋 Copy code")).clicked() {
                 ui.ctx().copy_text(code.to_string());
-                self.visit.copied = Some(Instant::now());
+                self.visit.copied = Some((code.to_string(), Instant::now()));
             }
-            if self.visit.copied.is_some_and(|t| t.elapsed() < Duration::from_secs(4)) {
+            if self.visit.copied.as_ref().is_some_and(|(c, t)| c == code && t.elapsed() < Duration::from_secs(4)) {
                 ui.label(RichText::new(bi("✔ Kopiert", "✔ Copied")).color(COL_OK()));
                 ui.ctx().request_repaint_after(Duration::from_secs(1));
             }

@@ -88,7 +88,6 @@ pub struct LifeUi {
     adopt_traits: [i64; 6],
     /// The look being designed for a new own animal, and edits to adopted ones.
     own: crate::sprites::custom::CustomChar,
-    own_tex: PreviewTexture,
     looks: HashMap<i64, crate::sprites::custom::CustomChar>,
     visit: life_visit::VisitUi,
     // shop
@@ -131,7 +130,6 @@ impl LifeUi {
             adopt_stage: Stage::Kitten,
             adopt_traits: [50; 6],
             own: crate::sprites::custom::CustomChar::preset("cat"),
-            own_tex: PreviewTexture::new(),
             looks: HashMap::new(),
             visit: Default::default(),
             qty: HashMap::new(),
@@ -622,7 +620,11 @@ impl LifeUi {
                 });
             });
             ui.add_space(4.0);
-            self.feed_row(ui, store, tx, p);
+            if p.visiting {
+                ui.label(RichText::new(bi("🧳 Gerade zu Besuch, dort wird sie bestens versorgt. Mehr dazu unter „Reisen“.", "🧳 On a visit right now and very well looked after. More under “Travel”.")).color(COL_ACCENT_TEXT()));
+            } else {
+                self.feed_row(ui, store, tx, p);
+            }
             egui::CollapsingHeader::new(bi("🎭 Persönlichkeit", "🎭 Personality")).id_salt(("traits", p.id)).show(ui, |ui| {
                 for (key, de, en) in TRAITS {
                     let mut v = self.trait_buf.get(&(p.id, key)).copied().unwrap_or_else(|| p.trait_set(key));
@@ -653,7 +655,8 @@ impl LifeUi {
                 egui::CollapsingHeader::new(bi("🎨 Aussehen ändern", "🎨 Change the look")).id_salt(("look", p.id)).show(ui, |ui| {
                     let now = crate::sprites::custom::look(&p.species);
                     let look = self.looks.entry(p.id).or_insert_with(|| now.clone());
-                    super::animal_editor::show(ui, look, &mut self.own_tex);
+                    // Portraits use the pet ids; the editors next to them the negative ones, the shelter 0.
+                    super::animal_editor::show(ui, look, self.portraits.entry(-p.id).or_insert_with(PreviewTexture::new));
                     let changed = *look != now;
                     let id = look.id();
                     ui.horizontal_wrapped(|ui| {
@@ -807,7 +810,7 @@ impl LifeUi {
                 }
             });
             if self.adopt_species == "custom" {
-                super::animal_editor::show(ui, &mut self.own, &mut self.own_tex);
+                super::animal_editor::show(ui, &mut self.own, self.portraits.entry(0).or_insert_with(PreviewTexture::new));
             }
             let name = self.adopt_name.trim().to_string();
             if ui.add_enabled(!name.is_empty(), egui::Button::new(RichText::new(bi("💕 Adoptieren", "💕 Adopt")).strong().color(Color32::from_rgb(24, 24, 30))).fill(COL_ACCENT())).clicked() {
