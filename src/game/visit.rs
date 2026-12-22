@@ -102,7 +102,7 @@ fn clean_name(name: &str) -> String {
 
 /// Things that fit into a suitcase. Furniture stays home.
 pub fn is_gift(id: &str) -> bool {
-    id.is_empty() || shop::item(id).is_some_and(|i| matches!(i.kind, shop::Kind::Food | shop::Kind::Toy))
+    id.is_empty() || shop::CATALOG.iter().find(|i| i.id == id).is_some_and(|i| matches!(i.kind, shop::Kind::Food | shop::Kind::Toy))
 }
 
 fn is_id(id: &str) -> bool {

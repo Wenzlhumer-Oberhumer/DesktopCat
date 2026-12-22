@@ -21,6 +21,8 @@ pub const CATALOG: &[(&str, &str, &str, i64)] = &[
 pub struct Furniture {
     pub kind: String,
     pub profile: String,
+    /// The room it stands in (index into `house::ROOMS`).
+    pub room: usize,
     pub win: LayeredWindow,
     pub x: i32,
     pub y: i32,
@@ -41,7 +43,7 @@ impl Furniture {
         let mut win = LayeredWindow::new("DesktopCatFurniture", topmost, false, true);
         win.set_cursor(CursorShape::Hand);
         win.show();
-        Self { kind: kind.to_string(), profile, win, x, y, drag: None, press: None, dirty: true, clicked: false, on: false, letter: false }
+        Self { kind: kind.to_string(), profile, room: 0, win, x, y, drag: None, press: None, dirty: true, clicked: false, on: false, letter: false }
     }
 
     pub fn set_on(&mut self, on: bool) {
@@ -267,6 +269,9 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
     let outline = Pen::round(Color::from_rgba8(60, 40, 40, 200), 1.4);
     // floor shadow
     c.draw_ellipse_center(48.0, 114.0, 34.0, 5.0, Some(&Brush::Solid(Color::from_rgba8(10, 12, 18, 80))), None);
+    if super::furniture_art::draw(c, kind, on) {
+        return;
+    }
     match kind {
         "fruehstueckstisch" | "lieferkorb" | "leuchtende_fensterbank" | "t02_taktgeber" |
         "t02_blumentopf" | "t09_nachrichtenschal" | "t09_neunte_naht" | "g20_matte" => story_drawing(c, kind, on),
@@ -316,7 +321,6 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
         }
         // ponytail: decoration rewards borrow the nearest existing drawing (signs, cones and the
         // ticket pocket fall back to the lamp below); give them their own once someone draws them.
-        "g11_korb" => story_drawing(c, "lieferkorb", false),
         "scratch_post" | "home:tree" => {
             c.draw_rounded_rect(RectF::new(16.0, 104.0, 64.0, 12.0), 4.0, 4.0, Some(&solid(196, 160, 120)), Some(outline.clone()));
             c.draw_rounded_rect(RectF::new(40.0, 30.0, 16.0, 76.0), 3.0, 3.0, Some(&solid(222, 196, 150)), Some(outline.clone()));
@@ -328,7 +332,7 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
             c.draw_ellipse_center(70.0, 40.0, 5.0, 5.0, Some(&solid(255, 210, 90)), None); // dangling ball
             c.draw_line(70.0, 32.0, 70.0, 35.0, Pen::round(rgb(120, 90, 60), 1.0));
         }
-        "plant" | "home:plant" | "t10_topf" | "t12_toepfe" | "g05_vase" => {
+        "plant" | "home:plant" => {
             c.draw_rounded_rect(RectF::new(30.0, 84.0, 36.0, 30.0), 6.0, 6.0, Some(&solid(214, 120, 90)), Some(outline.clone()));
             for (cx, cy, rx, ry) in [(48.0, 50.0, 14.0, 26.0), (32.0, 62.0, 12.0, 18.0), (64.0, 60.0, 12.0, 20.0)] {
                 c.draw_ellipse_center(cx, cy, rx, ry, Some(&solid(96, 176, 110)), Some(Pen::round(rgb(52, 120, 70), 1.2)));
@@ -339,7 +343,7 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
             c.draw_ellipse_center(48.0, 96.0, 32.0, 9.0, Some(&solid(250, 220, 230)), None);
             c.draw_ellipse_center(30.0, 92.0, 10.0, 5.0, Some(&solid(255, 245, 250)), None); // pillow
         }
-        "home:rug" | "t01_decke" | "t01_deckenburg" | "t04_picknickdecke" | "g06_teppich" => {
+        "home:rug" => {
             c.draw_ellipse_center(48.0, 110.0, 44.0, 8.0, Some(&solid(196, 120, 96)), Some(outline.clone()));
             c.draw_ellipse_center(48.0, 110.0, 32.0, 5.0, None, Some(Pen::round(rgb(240, 200, 150), 1.5)));
         }
@@ -431,6 +435,24 @@ pub fn parse_items(raw: &str) -> Vec<(String, Option<(i32, i32)>)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_piece_has_its_own_picture() {
+        use crate::windows::{furniture_art::VILLAGE_PIECES, house::{STORY_DECOR, STORY_PIECES}};
+        let mut ids: Vec<&str> = STORY_PIECES.iter().chain(&STORY_DECOR).chain(&VILLAGE_PIECES).map(|p| p.0).collect();
+        // The treat shop and the shop sell the same post, plant and lamp; each pair shares one picture on purpose.
+        ids.extend(["home:bed", "home:plant", "home:lamp", "home:rug", "home:tree", "toy_box"]);
+        let mut seen = std::collections::HashMap::new();
+        for id in &ids {
+            let pm = super::render(id, false, false);
+            if let Ok(dir) = std::env::var("DESKTOPCAT_SHEET") {
+                let _ = std::fs::write(format!("{dir}/{}.png", id.replace(':', "_")), pm.encode_png().unwrap());
+            }
+            if let Some(twin) = seen.insert(pm.data().to_vec(), *id) {
+                panic!("{id} and {twin} share a picture");
+            }
+        }
+    }
+
     #[test]
     fn small_jitter_is_still_a_click() {
         assert!(super::still_click(Some((100, 100)), 101, 102));

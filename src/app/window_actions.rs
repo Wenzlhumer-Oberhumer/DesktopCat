@@ -123,6 +123,20 @@ impl App {
                         }
                         continue;
                     }
+                    // "geh in die Küche" / "go upstairs" … walks into that room.
+                    if let Some(r) = crate::windows::house::parse_room(&user_msg) {
+                        if crate::windows::house::enter(&cfg, &store, 1, r) {
+                            crate::windows::house::go(&cfg, true);
+                            let name = crate::windows::house::ROOMS[r];
+                            let reply = format!("{} {}", crate::dialogs::bi(name.1, name.2), crate::dialogs::bi("– bin schon da!", "– here I am!"));
+                            dialogs.push_chat_reply(&reply);
+                            if !cat_fullscreen_hidden {
+                                let (ax, ay) = pet.physics.head_anchor();
+                                bubble.show(&reply, ax, ay, Some(5.0));
+                            }
+                            continue;
+                        }
+                    }
                     // Calendar, tasks and stretching answer at once and without the AI.
                     let stretch = super::mind::wants_stretch(&user_msg) && !cat_fullscreen_hidden;
                     if stretch {

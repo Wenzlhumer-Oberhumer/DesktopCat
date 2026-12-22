@@ -18,6 +18,7 @@ fn kind_label(k: shop::Kind) -> &'static str {
         shop::Kind::Toy => bi("🧶 Spielzeug", "🧶 Toys"),
         shop::Kind::Furniture => bi("🛋 Einrichtung", "🛋 Furniture"),
         shop::Kind::Wear => bi("🎀 Kleidung", "🎀 Clothes"),
+        shop::Kind::Ware => bi("🧺 Zutaten", "🧺 Ingredients"),
     }
 }
 

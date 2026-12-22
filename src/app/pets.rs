@@ -178,6 +178,7 @@ impl App {
                     for (i, p) in crate::windows::house::desktop_room(&cfg, &store).into_iter().enumerate() {
                         let (x, y) = p.pos.unwrap_or_else(|| crate::windows::furniture::Furniture::default_pos(i));
                         let mut f = crate::windows::furniture::Furniture::new(&p.kind, x, y, top, crate::story::profile(&cfg));
+                        f.room = p.room;
                         f.on = crate::windows::house::piece_on(&cfg, &store, &p.kind);
                         f.letter = p.kind == "porto" && crate::windows::house::porto_keeps_letter(&cfg, &store);
                         room.push(f);

@@ -2,7 +2,7 @@
 //! makes overdrafts impossible, and each change writes exactly one ledger row per account.
 
 use crate::memory_store::MemoryStore;
-use rusqlite::{params, Transaction};
+use rusqlite::{params, Connection};
 
 /// Proof that the player confirmed this trade/loan in the UI. Created only by a confirm click
 /// (`Consent::confirmed()`); automatic systems (absence feeding, wages) use `Consent::automatic`,
@@ -65,7 +65,7 @@ pub fn balance(store: &MemoryStore, account: &str) -> i64 {
 }
 
 /// Adds `delta` to one account inside an open transaction and writes its ledger row.
-pub(crate) fn book(tx: &Transaction, account: &str, delta: i64, memo: &str, reference: Option<&str>) -> Result<(), MoneyError> {
+pub(crate) fn book(tx: &Connection, account: &str, delta: i64, memo: &str, reference: Option<&str>) -> Result<(), MoneyError> {
     if delta == 0 {
         return Ok(());
     }
@@ -155,7 +155,7 @@ pub fn items(store: &MemoryStore, owner: &str) -> Vec<(String, i64)> {
         .unwrap_or_default()
 }
 
-pub(crate) fn add_item(tx: &Transaction, owner: &str, item: &str, n: i64) -> Result<(), MoneyError> {
+pub(crate) fn add_item(tx: &Connection, owner: &str, item: &str, n: i64) -> Result<(), MoneyError> {
     tx.execute(
         "INSERT INTO inventory(owner, item, qty) VALUES (?1, ?2, ?3) ON CONFLICT(owner, item) DO UPDATE SET qty = qty + ?3",
         params![owner, item, n],

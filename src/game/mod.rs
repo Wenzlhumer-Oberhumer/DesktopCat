@@ -9,6 +9,7 @@ pub mod market;
 pub mod money;
 pub mod shop;
 pub mod sim;
+pub mod village;
 pub mod visit;
 
 use crate::config::Config;

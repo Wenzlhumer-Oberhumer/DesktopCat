@@ -12,6 +12,8 @@ pub enum Kind {
     Toy,
     Furniture,
     Wear,
+    /// Ingredients and fish from the village: cooked, not eaten raw.
+    Ware,
 }
 
 pub struct Item {
@@ -54,7 +56,7 @@ pub const CATALOG: &[Item] = &[
 ];
 
 pub fn item(id: &str) -> Option<&'static Item> {
-    CATALOG.iter().find(|i| i.id == id)
+    CATALOG.iter().find(|i| i.id == id).or_else(|| super::village::good(id))
 }
 
 fn day_seed() -> u64 {
@@ -134,7 +136,9 @@ pub fn buyer_stage(pets: &[Pet], speed: Speed, account: &str) -> Stage {
 pub fn buy(store: &MemoryStore, cfg: &Config, account: &str, owner: &str, id: &str, n: i64, consent: Consent) -> Result<i64, MoneyError> {
     let it = item(id).ok_or(MoneyError::Invalid)?;
     let stage = buyer_stage(&super::pets(store), Speed::from_cfg(cfg), account);
-    if n <= 0 || !unlocked(it, stage, super::discoveries(store)) {
+    // Grown, caught and cooked goods can't be bought; the market sells staples only.
+    let grown = super::village::good(id).is_some() && !super::village::MARKET.contains(&id);
+    if n <= 0 || grown || !unlocked(it, stage, super::discoveries(store)) {
         return Err(MoneyError::Invalid);
     }
     if !consent.by_player() {

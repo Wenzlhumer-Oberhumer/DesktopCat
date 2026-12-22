@@ -191,6 +191,7 @@ impl LifeUi {
                 let own: HashMap<String, i64> = money::items(store, &p.id.to_string()).into_iter().collect();
                 let stock = shop::CATALOG
                     .iter()
+                    .chain(game::village::GOODS)
                     .filter(|i| i.kind == shop::Kind::Food)
                     .map(|i| (i, own.get(i.id).copied().unwrap_or(0) + shared.get(i.id).copied().unwrap_or(0)))
                     .filter(|(_, n)| *n > 0)

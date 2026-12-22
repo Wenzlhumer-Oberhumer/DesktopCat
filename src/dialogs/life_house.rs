@@ -5,10 +5,6 @@ use super::*;
 use crate::windows::house::{self, House, FLOORS, WALLPAPERS};
 use crate::windows::furniture;
 
-fn c32((r, g, b): (u8, u8, u8)) -> Color32 {
-    Color32::from_rgb(r, g, b)
-}
-
 /// Share the desktop artwork with the keyboard-accessible room preview.
 pub(super) fn preview_piece(ui: &egui::Ui, kind: &str, on: bool, letter: bool) -> egui::TextureHandle {
     let id = egui::Id::new(("piece", kind, on, letter));
@@ -58,33 +54,52 @@ impl LifeUi {
             ui.add_space(4.0);
         }
 
-        section_card(ui, |ui| self.house_preview(ui, cfg, p.id, &view));
+        let mut enter = None;
+        section_card(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (i, (_, de, en)) in house::ROOMS.iter().enumerate() {
+                    if tab_pill(ui, h.room == i, bi(de, en)) && h.room != i {
+                        enter = Some(i);
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            self.house_preview(ui, cfg, &p, &view);
+        });
+        if let Some(room) = enter {
+            if !house::enter(cfg, store, p.id, room) {
+                self.say(bi("Zimmer nicht gespeichert. Bitte erneut versuchen.", "Room not saved. Please try again."), false);
+            }
+            return;
+        }
         self.album_card(ui, cfg, store, &p, &view);
 
         let mut change: Option<Box<dyn FnOnce(&mut House)>> = None;
         let mut placement = None;
         section_card(ui, |ui| {
-            ui.label(RichText::new(bi("🎨 Tapete", "🎨 Wallpaper")).strong().size(16.0).color(COL_ACCENT_TEXT()));
-            ui.horizontal_wrapped(|ui| {
-                for (id, de, en) in WALLPAPERS {
-                    if tab_pill(ui, h.wallpaper == id, bi(de, en)) && h.wallpaper != id {
-                        change = Some(Box::new(move |h: &mut House| h.wallpaper = id.to_string()));
+            if h.room != house::BALCONY {
+                ui.label(RichText::new(bi("🎨 Tapete", "🎨 Wallpaper")).strong().size(16.0).color(COL_ACCENT_TEXT()));
+                ui.horizontal_wrapped(|ui| {
+                    for (id, de, en) in WALLPAPERS {
+                        if tab_pill(ui, h.style().wallpaper == id, bi(de, en)) && h.style().wallpaper != id {
+                            change = Some(Box::new(move |h: &mut House| h.style_mut().wallpaper = id.to_string()));
+                        }
                     }
-                }
-            });
-            ui.add_space(6.0);
+                });
+                ui.add_space(6.0);
+            }
             ui.label(RichText::new(bi("🪵 Boden", "🪵 Floor")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             ui.horizontal_wrapped(|ui| {
                 for (id, de, en) in FLOORS {
-                    if tab_pill(ui, h.floor == id, bi(de, en)) && h.floor != id {
-                        change = Some(Box::new(move |h: &mut House| h.floor = id.to_string()));
+                    if tab_pill(ui, h.style().floor == id, bi(de, en)) && h.style().floor != id {
+                        change = Some(Box::new(move |h: &mut House| h.style_mut().floor = id.to_string()));
                     }
                 }
             });
             ui.add_space(6.0);
-            let mut lamp = h.lamp;
+            let mut lamp = h.style().lamp;
             if ui.checkbox(&mut lamp, bi("💡 Lampe an – warmes Licht, abends besonders gemütlich", "💡 Lamp on – warm light, extra cozy in the evening")).changed() {
-                change = Some(Box::new(move |h: &mut House| h.lamp = lamp));
+                change = Some(Box::new(move |h: &mut House| h.style_mut().lamp = lamp));
             }
         });
 
@@ -102,8 +117,15 @@ impl LifeUi {
                 for (kind, n) in owned {
                     let placed = h.placed(kind);
                     ui.label(house::label(kind));
-                    ui.label(RichText::new(format!("{placed}/{n} {}", bi("aufgestellt", "placed"))).color(COL_MUTED()));
-                    if ui.add_enabled(placed < *n, egui::Button::new(bi("➕ Aufstellen", "➕ Place"))).clicked() {
+                    // Where it stands, if not here.
+                    let other = h.furniture.iter().find(|f| f.kind == *kind && f.room != h.room).map(|f| house::ROOMS[f.room]);
+                    let status = match other {
+                        Some(r) if placed == 1 => bi(r.1, r.2).to_string(),
+                        _ => format!("{placed}/{n} {}", bi("aufgestellt", "placed")),
+                    };
+                    ui.label(RichText::new(status).color(COL_MUTED()));
+                    let fetch = placed >= *n && other.is_some();
+                    if ui.add_enabled(placed < *n || fetch, egui::Button::new(if fetch { bi("↔ Hierher holen", "↔ Bring here") } else { bi("➕ Aufstellen", "➕ Place") })).clicked() {
                         placement = Some((kind, true));
                     }
                     if ui.add_enabled(placed > 0, egui::Button::new(bi("➖ Wegräumen", "➖ Put away"))).clicked() {
@@ -196,82 +218,21 @@ impl LifeUi {
         }
     }
 
-    /// Little egui painting of the room: wallpaper, floor, window, lamp glow and furniture icons.
-    fn house_preview(&self, ui: &mut egui::Ui, cfg: &Config, pet_id: i64, view: &house::RoomView) {
-        let h = &view.room;
-        let w = ui.available_width().max(200.0);
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 150.0), egui::Sense::hover());
-        let painter = ui.painter_at(rect);
-        let (wall, pat) = house::wall_rgb(&h.wallpaper);
-        let (fl, line) = house::floor_rgb(&h.floor);
-        let floor_y = rect.bottom() - 36.0;
-        painter.rect_filled(rect, CornerRadius { nw: 14, ne: 14, sw: 6, se: 6 }, c32(wall));
-        let pat = c32(pat).gamma_multiply(0.6);
-        let step = |a: f32, b: f32, s: f32| (0..).map(move |i| a + i as f32 * s).take_while(move |v| *v < b);
-        match h.wallpaper.as_str() {
-            "dots" => {
-                for (row, y) in step(rect.top() + 14.0, floor_y - 12.0, 18.0).enumerate() {
-                    for x in step(rect.left() + (row % 2) as f32 * 9.0, rect.right(), 18.0) {
-                        painter.circle_filled(egui::pos2(x, y), 2.5, pat);
-                    }
-                }
-            }
-            "gingham" => {
-                for x in step(rect.left(), rect.right(), 16.0) {
-                    painter.rect_filled(egui::Rect::from_min_max(egui::pos2(x, rect.top() + 6.0), egui::pos2(x + 8.0, floor_y)), 0.0, pat.gamma_multiply(0.4));
-                }
-                for y in step(rect.top() + 6.0, floor_y, 16.0) {
-                    painter.rect_filled(egui::Rect::from_min_max(egui::pos2(rect.left(), y), egui::pos2(rect.right(), y + 8.0)), 0.0, pat.gamma_multiply(0.4));
-                }
-            }
-            "diamonds" => {
-                for (row, y) in step(rect.top() + 16.0, floor_y - 8.0, 22.0).enumerate() {
-                    for x in step(rect.left() + (row % 2) as f32 * 12.0, rect.right(), 24.0) {
-                        let pts = vec![egui::pos2(x, y - 6.0), egui::pos2(x + 4.5, y), egui::pos2(x, y + 6.0), egui::pos2(x - 4.5, y)];
-                        painter.add(egui::Shape::convex_polygon(pts, pat, Stroke::NONE));
-                    }
-                }
-            }
-            "stars" => {
-                for (row, y) in step(rect.top() + 16.0, floor_y - 8.0, 24.0).enumerate() {
-                    for x in step(rect.left() + (row % 2) as f32 * 14.0, rect.right(), 28.0) {
-                        painter.text(egui::pos2(x, y), egui::Align2::CENTER_CENTER, "✦", egui::FontId::proportional(9.0), pat);
-                    }
-                }
-            }
-            "plain" => {}
+    /// The room as it looks on the desktop, with the sky of this very hour.
+    fn house_preview(&self, ui: &mut egui::Ui, cfg: &Config, p: &Pet, view: &house::RoomView) {
+        let key = format!("{:?}{:?}{}{:?}{}{}{:.0}", view.room, view.switches, view.letter, p.stage(Speed::from_cfg(cfg)).0, p.species,
+            cfg.get_str("fun.worn", ""), chrono::Local::now().timestamp() / 600);
+        let id = egui::Id::new(("room_preview", p.id));
+        let old = ui.data(|d| d.get_temp::<(String, egui::TextureHandle)>(id));
+        let tex = match old {
+            Some((k, tex)) if k == key => tex,
             _ => {
-                for x in step(rect.left() + 4.0, rect.right(), 18.0) {
-                    painter.rect_filled(egui::Rect::from_min_max(egui::pos2(x, rect.top() + 6.0), egui::pos2(x + 7.0, floor_y)), 0.0, pat);
-                }
+                let Some(pm) = life_album::room_picture(cfg, p, view) else { return };
+                let tex = ui.ctx().load_texture("room_preview", pixmap_to_color_image(&pm), egui::TextureOptions::LINEAR);
+                ui.data_mut(|d| d.insert_temp(id, (key, tex.clone())));
+                tex
             }
-        }
-        painter.rect_filled(egui::Rect::from_min_max(egui::pos2(rect.left(), floor_y), rect.max), CornerRadius { nw: 0, ne: 0, sw: 6, se: 6 }, c32(fl));
-        for y in step(floor_y + 9.0, rect.bottom(), 9.0) {
-            painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], Stroke::new(1.0, c32(line).gamma_multiply(0.6)));
-        }
-        painter.rect_filled(egui::Rect::from_min_max(egui::pos2(rect.left(), floor_y - 6.0), egui::pos2(rect.right(), floor_y)), 0.0, Color32::from_rgb(252, 244, 232));
-        // Window to the outside.
-        let win = egui::Rect::from_min_size(egui::pos2(rect.left() + w * 0.70, rect.top() + 18.0), Vec2::new(70.0, 50.0));
-        painter.rect_filled(win, 5.0, Color32::from_rgb(176, 124, 84));
-        painter.rect_filled(win.shrink(5.0), 3.0, Color32::from_rgb(170, 205, 235));
-        // Lamp with a gently fading glow.
-        let lx = rect.left() + w * 0.28;
-        let glow = smooth(ui.ctx(), cfg, ("house_lamp", pet_id), if h.lamp { 1.0 } else { 0.0 }, 0.4);
-        painter.line_segment([egui::pos2(lx, rect.top()), egui::pos2(lx, rect.top() + 22.0)], Stroke::new(1.5, Color32::from_rgb(90, 80, 80)));
-        if glow > 0.01 {
-            painter.circle_filled(egui::pos2(lx, rect.top() + 34.0), 46.0, Color32::from_rgba_unmultiplied(255, 214, 140, (60.0 * glow) as u8));
-        }
-        let shade = vec![egui::pos2(lx - 7.0, rect.top() + 22.0), egui::pos2(lx + 7.0, rect.top() + 22.0), egui::pos2(lx + 15.0, rect.top() + 32.0), egui::pos2(lx - 15.0, rect.top() + 32.0)];
-        painter.add(egui::Shape::convex_polygon(shade, Color32::from_rgb(240, 180, 120), Stroke::NONE));
-        // Furniture on the floor, mapped from desktop positions onto the preview.
-        let work = crate::gfx::layered_window::primary_monitor().work;
-        for (i, f) in h.furniture.iter().enumerate() {
-            let frac = f.pos.map_or((i as f32 + 0.5) / h.furniture.len() as f32, |(x, _)| (x - work.0) as f32 / work.2.max(1) as f32);
-            let center = egui::pos2(rect.left() + (frac * w).clamp(26.0, w - 26.0), floor_y - 21.0);
-            let tex = preview_piece(ui, &f.kind, view.switches.contains(&f.kind), f.kind == "porto" && view.letter);
-            let dst = egui::Rect::from_center_size(center, Vec2::new(52.0, 65.0));
-            painter.image(tex.id(), dst, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
-        }
+        };
+        ui.add(egui::Image::new(&tex).max_width(ui.available_width()).corner_radius(CornerRadius::same(12)));
     }
 }

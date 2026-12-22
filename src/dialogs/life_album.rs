@@ -86,6 +86,14 @@ fn date_label(path: &Path) -> String {
     stamp.map_or_else(|| stem.to_string(), |d| d.format(bi("%d.%m.%Y %H:%M", "%Y-%m-%d %H:%M")).to_string())
 }
 
+/// The room with its pet, as it looks right now.
+pub(super) fn room_picture(cfg: &Config, p: &Pet, view: &RoomView) -> Option<Pixmap> {
+    let worn = if p.id == 1 { cfg.get_str("fun.worn", "") } else { String::new() };
+    let (stage, pct) = p.stage(Speed::from_cfg(cfg));
+    let theme = crate::season_world::SeasonTheme::from_str(&cfg.get_str("season_world.theme", "auto")).resolve_now();
+    house::picture(view, &p.species, &worn, stage.scale(), (stage == Stage::Egg).then_some(pct as f32), theme)
+}
+
 impl LifeUi {
     pub(super) fn album_card(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, p: &Pet, view: &RoomView) {
         let dir = folder(store);
@@ -103,9 +111,7 @@ impl LifeUi {
             } else if pictures.len() >= MAX_PICTURES {
                 ui.label(RichText::new(bi("Das Album ist voll. Lösche ein Bild, dann ist wieder Platz.", "The album is full. Delete a picture to make room.")).color(COL_WARN()));
             } else if accent_button(ui, bi("📷 Zimmer fotografieren", "📷 Take a room picture")).clicked() {
-                let worn = if p.id == 1 { cfg.get_str("fun.worn", "") } else { String::new() };
-                let (stage, pct) = p.stage(Speed::from_cfg(cfg));
-                if let Some(pm) = house::picture(view, &p.species, &worn, stage.scale(), (stage == Stage::Egg).then_some(pct as f32)) {
+                if let Some(pm) = room_picture(cfg, p, view) {
                     let tex = ui.ctx().load_texture("album_preview", pixmap_to_color_image(&pm), egui::TextureOptions::LINEAR);
                     self.album.preview = Some((pm, tex, dir.clone()));
                 }
@@ -162,7 +168,7 @@ impl LifeUi {
     #[cfg(test)]
     pub(super) fn album_probe(&mut self, cfg: &Config, store: &MemoryStore, saved: bool) {
         let view = house::view(cfg, store, 1).unwrap();
-        let pm = house::picture(&view, "cat_mochi", "", 1.0, None).unwrap();
+        let pm = house::picture(&view, "cat_mochi", "", 1.0, None, crate::season_world::ActiveTheme::Spring).unwrap();
         if saved {
             self.album.preview = None;
             self.album.delete = save(&folder(store), &pm).unwrap();
@@ -213,8 +219,8 @@ mod tests {
             assert!(house::set_placed(&cfg, &store, 1, piece, true));
         }
         let view = house::view(&cfg, &store, 1).unwrap();
-        let pm = house::picture(&view, "cat_mochi", "", 1.0, None).unwrap();
-        assert_ne!(pm.data(), house::picture(&view, "cat_mochi", "", 1.0, Some(0.5)).unwrap().data(), "an egg is drawn as an egg");
+        let pm = house::picture(&view, "cat_mochi", "", 1.0, None, crate::season_world::ActiveTheme::Spring).unwrap();
+        assert_ne!(pm.data(), house::picture(&view, "cat_mochi", "", 1.0, Some(0.5), crate::season_world::ActiveTheme::Spring).unwrap().data(), "an egg is drawn as an egg");
         let first = save(&main, &pm).unwrap().unwrap();
         assert!(thumbnail(&first).is_some());
         // Same second: a new name, never an overwritten picture. No temp file stays behind.
