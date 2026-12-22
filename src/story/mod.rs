@@ -718,15 +718,22 @@ impl<'a> Story<'a> {
         if self.replaying() {
             return None;
         }
+        // A clock set back a day (or a flight west) is not a new day. Anything further off or
+        // damaged is a wrong clock: she speaks rather than staying silent until that date.
+        let date = |d: &str| d.parse::<chrono::NaiveDate>().ok();
+        let later = |then: &str| match (date(then), date(day)) {
+            (Some(a), Some(b)) => !(-1..=0).contains(&(b - a).num_days()),
+            _ => true,
+        };
         book().decisions().find_map(|(s, key, opts)| {
             if self.get(&format!("claim:echo:{key}")).is_some() {
                 return None;
             }
             let pick = self.get(key)?;
             let due = match self.get(&format!("decided:{key}")) {
-                Some(d) => d != day,
+                Some(d) => later(&d),
                 // Skipping the introduction fills in a default gesture: nobody decided that.
-                None => !(key == "h01_geste" && self.get("intro_skipped").is_some()) && self.get("echo_day").as_deref() != Some(day),
+                None => !(key == "h01_geste" && self.get("intro_skipped").is_some()) && self.get("echo_day").is_none_or(|d| later(&d)),
             };
             let line = opts.iter().find(|o| o.v == pick)?.echo.as_ref()?;
             (due && self.done(&s.id)).then_some((key, line))
@@ -858,10 +865,13 @@ impl<'a> Story<'a> {
     }
 
     /// The puzzle played last and its scene. Saves from before this was noted: the newest solve
-    /// (`keys_with_prefix` is in writing order).
+    /// (`keys_with_prefix` is in writing order). H10A to H10C sit in two scenes: the one that is
+    /// waiting at the puzzle wins.
     pub fn last_puzzle(&self) -> Option<(&'static Puzzle, &'static Scene)> {
-        let id = self.get("last_puzzle").or_else(|| self.keys_with_prefix("solved:").pop().map(|(k, _)| k["solved:".len()..].to_string()))?;
-        let scene = book().scenes.iter().find(|s| s.steps.iter().any(|x| matches!(&x.kind, StepKind::Puzzle { id: p } if *p == id)))?;
+        let id = self.get("last_puzzle").filter(|id| book().puzzle(id).is_some()).or_else(|| self.keys_with_prefix("solved:").pop().map(|(k, _)| k["solved:".len()..].to_string()))?;
+        let has = |s: &&Scene| s.steps.iter().any(|x| matches!(&x.kind, StepKind::Puzzle { id: p } if *p == id));
+        let scenes = || book().scenes.iter().filter(has);
+        let scene = scenes().find(|s| self.started(&s.id) && !self.done(&s.id)).or_else(|| scenes().next())?;
         Some((book().puzzle(&id)?, scene))
     }
 

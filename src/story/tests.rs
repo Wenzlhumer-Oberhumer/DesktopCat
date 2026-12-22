@@ -1405,6 +1405,9 @@ fn a_decision_comes_back_once_on_a_later_day() {
     let st = Story::new(&s, "main");
     assert!(play(&st, "H01", &[("h01_geste", "nase")], None));
     assert!(st.echo().is_none(), "never on the same day");
+    st.set("decided:h01_geste", "2026-03-01");
+    assert!(st.echo_on("2026-02-28").is_none(), "a clock set back or a flight west is not a later day");
+    assert!(st.echo_on("2026-03-02").is_some() && st.echo_on("2020-01-01").is_some(), "a wrong future date never blocks her");
     st.set("decided:h01_geste", "2020-01-01");
     let (key, line) = st.echo().expect("due on a later day");
     assert!(key == "h01_geste" && line.de.contains("Nase"));
