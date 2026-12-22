@@ -363,4 +363,52 @@ mod tests {
         cfg.set_str("pet.giant_day", "2020-01-01");
         assert_eq!((size_now(&cfg), cfg.get_f64("pet.scale", 0.0)), (1.0, 1.0));
     }
+
+    /// Hides behind whatever window is open, peeks out over it and comes back to the front.
+    #[test]
+    #[cfg(target_os = "windows")]
+    #[ignore = "Kylie hides behind an open window for about six seconds"]
+    fn she_really_hides_behind_a_window() {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        crate::gfx::layered_window::enable_dpi_awareness();
+        let m = crate::gfx::layered_window::primary_monitor().work;
+        let win = unsafe {
+            CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOPMOST, windows::core::w!("STATIC"), windows::core::w!("DesktopCat QA"), WS_POPUP | WS_VISIBLE,
+                m.0 + 300, m.1 + m.3 / 2, 700, 300, None, None, None, None).unwrap()
+        };
+        let store = crate::game::test_store("hide_live");
+        let sprites = crate::sprites::SpriteLibrary::load(store.path.parent().unwrap(), None);
+        let mut pet = PetWindow::new("cat_mochi", 1.0, 1.0, true, true, false, Some((m.0 + 200, m.1 + 200)), sprites);
+        let mut yarn = YarnBallWindow::new(false);
+        let mut play = Play::new(false);
+        let mut actions = Vec::new();
+        play.start_hiding(&pet);
+        let end = Instant::now() + Duration::from_millis(5500);
+        while Instant::now() < end {
+            let said = play.tick(&mut pet, &mut yarn, false, true, &store);
+            assert!(said.is_none(), "{said:?}");
+            pet.tick(false, &mut actions);
+            std::thread::sleep(Duration::from_millis(12));
+        }
+        let Some(Hide::Behind { hwnd, .. }) = play.hide else { panic!("not hidden") };
+        // Walk down the stack from the window: she has to come later.
+        let below = |top: isize, id: isize| {
+            let mut h = HWND(top as _);
+            while let Ok(next) = unsafe { GetWindow(h, GW_HWNDNEXT) } {
+                if next.0 as isize == id { return true }
+                h = next;
+            }
+            false
+        };
+        let topmost = |id: isize| unsafe { GetWindowLongW(HWND(id as _), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 };
+        assert!(below(hwnd, pet.win.id()), "she is in front of the window");
+        let r = window_rect(hwnd).unwrap();
+        assert!((pet.physics.y + PEEK * pet.physics.effective_scale() - r.1 as f32).abs() < 2.0);
+        pet.physics.state = PetState::Dragged; // the player grabbed her ears
+        assert!(play.tick(&mut pet, &mut yarn, false, true, &store).is_some());
+        assert!(!play.hiding() && !pet.physics.hold && topmost(pet.win.id()), "back in front");
+        assert_eq!(store.get_stat("hide_found").as_deref(), Some("1"));
+        unsafe { let _ = DestroyWindow(win); }
+    }
 }

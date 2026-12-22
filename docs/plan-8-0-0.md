@@ -13,19 +13,21 @@ Auftrag vom 22.12.2026. Ein großes Update, danach wieder häufig kleine. Ziel i
 
 ## Etappe 1 · Kylie lebt auf dem Desktop
 
-- [ ] Auf echten Fenstern sitzen und laufen, mitfahren, wenn das Fenster bewegt wird, sanft herunterfallen, wenn es schließt.
-- [ ] Auf der Taskleiste schlafen. Ein Spielzeug-Icon herumschieben (nie echte Desktop-Symbole).
-- [ ] Verstecken spielen hinter Fenstern. XXL-Tag. Tricks beibringen: Sitz, High-Five, Apportieren.
-- [ ] Streiche: kurz den Mauszeiger klauen, Pfotenabdrücke, Sprechblase verdrehen. Abschaltbar, Escape beendet sofort.
-- [ ] Rache: Wer frech zu Kylie ist (schütteln, werfen, beleidigen), bekommt später einen harmlosen Streich. Entschuldigen und Streicheln versöhnt.
+- [x] Auf echten Fenstern sitzen und laufen, mitfahren, wenn das Fenster bewegt wird, sanft herunterfallen, wenn es schließt.
+- [x] Auf der Taskleiste schlafen. Ein Spielzeug-Icon herumschieben (nie echte Desktop-Symbole).
+- [x] Verstecken spielen hinter Fenstern. XXL-Tag. Tricks beibringen: Sitz, High-Five, Apportieren.
+- [x] Streiche: kurz den Mauszeiger klauen, Pfotenabdrücke, Sprechblase verdrehen. Abschaltbar, Escape beendet sofort.
+- [x] Rache: Wer frech zu Kylie ist (schütteln, werfen, beleidigen), bekommt später einen harmlosen Streich. Entschuldigen und Streicheln versöhnt.
 
 ## Etappe 2 · Kylie denkt mit
 
-- [ ] Proaktiver Agent mit Auslösern, Ruhezeiten, Häufigkeitsgrenze und Verlauf „Warum hast du mich angesprochen?“.
-- [ ] Kalender: eigene Termine, `.ics`-Datei und privater `.ics`-Link (nur lesen). Erinnern, Tagesüberblick am Morgen, Lücken für Pausen erkennen.
-- [ ] Aufgabenliste, Geburtstage, Zeitkapsel (heute schreiben, später öffnen).
-- [ ] Fokus-Begleiter: 25 Minuten nebeneinander arbeiten, danach zusammen feiern. Eigene Zeiten, Wochenübersicht.
-- [ ] Wohlbefinden: Trinken, Pausen, Dehnen mit Kylie. Lernmodus mit eigenen Vokabelkarten.
+- [x] Proaktiver Agent mit Auslösern, Ruhezeiten, Häufigkeitsgrenze und Verlauf „Warum hast du mich angesprochen?“.
+- [x] Kalender: eigene Termine, `.ics`-Datei und privater `.ics`-Link (nur lesen). Erinnern, Tagesüberblick am Morgen, Lücken für Pausen erkennen.
+- [x] Aufgabenliste, Geburtstage, Zeitkapsel (heute schreiben, später öffnen).
+- [x] Fokus-Begleiter: 25 Minuten nebeneinander arbeiten, danach zusammen feiern. Eigene Zeiten, Wochenübersicht.
+- [x] Wohlbefinden: Trinken, Pausen, Dehnen mit Kylie. Lernmodus mit eigenen Vokabelkarten.
+
+Stand 22.12.2026, Etappe 1 und 2: alle Tests auf Deutsch und Englisch, Kylie-Bildtest, Übernahme eines Spielstands aus 7.3.0. Springen, Mitfahren, Herunterfallen und Verstecken sind mit echten Fenstern geprüft (`she_lives_on_a_real_window`, `she_really_hides_behind_a_window`, beide mit `--ignored`). Offen vor der Veröffentlichung: Mauszeiger-Streich von Hand ausprobieren, einen echten Kalender-Link verbinden, eigene KI-Gedanken mit einem leichten Modell ansehen, Gegenprüfung durch einen zweiten Agenten.
 
 ## Etappe 3 · Besuch, Freundschaft, eigene Tiere
 

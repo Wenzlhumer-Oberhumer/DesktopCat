@@ -271,4 +271,71 @@ mod tests {
         e.leave(&mut p);
         assert!(p.state == PetState::Falling && p.floor.is_none() && !e.is_up());
     }
+
+    /// The whole way with a real window: jump up, ride along, sit still, fall when it closes.
+    #[test]
+    #[cfg(target_os = "windows")]
+    #[ignore = "shows a small window and Kylie for about ten seconds"]
+    fn she_lives_on_a_real_window() {
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        // Real pixels, as in the app.
+        crate::gfx::layered_window::enable_dpi_awareness();
+        let m = crate::gfx::layered_window::primary_monitor();
+        let (x, y) = (m.work.0 + m.work.2 / 2 - 300, m.work.1 + m.work.3 - 420);
+        let win = unsafe {
+            CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, w!("STATIC"), w!("DesktopCat QA"), WS_POPUP | WS_VISIBLE,
+                x, y, 600, 300, None, None, None, None).unwrap()
+        };
+        let id = win.0 as isize;
+        let sprites = crate::sprites::SpriteLibrary::load(crate::game::test_store("explore_live").path.parent().unwrap(), None);
+        let mut pet = crate::windows::PetWindow::new("cat_mochi", 1.0, 1.0, true, true, false, Some((x - 250, y)), sprites);
+        let mut e = Explore::new();
+        let mut actions = Vec::new();
+        let mut run = |pet: &mut crate::windows::PetWindow, e: &mut Explore, secs: f32, each: &mut dyn FnMut(&mut crate::windows::PetWindow, &Explore) -> bool| {
+            let end = Instant::now() + Duration::from_secs_f32(secs);
+            while Instant::now() < end {
+                unsafe {
+                    let mut msg = MSG::default();
+                    while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&msg); }
+                }
+                e.tick(&mut pet.physics, true, false);
+                pet.tick(false, &mut actions);
+                if each(pet, e) { return true }
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            false
+        };
+        let on = |e: &Explore| e.on.as_ref().map(|s| s.hwnd) == Some(id);
+        assert!(run(&mut pet, &mut e, 5.0, &mut |p, _| p.physics.state != PetState::Falling), "never reached the floor");
+
+        // The same jump the app makes, but always to this window.
+        let shelf = windows_now().into_iter().find(|s| s.hwnd == id).expect("own window not found");
+        (pet.physics.vx, pet.physics.vy) = reach(&shelf, &pet.physics, 0.3).unwrap_or_else(|| panic!("out of reach: {shelf:?}, middle {}, feet {}, scale {}, screen {:?}", middle(&pet.physics), pet.physics.y + feet(&pet.physics), pet.physics.effective_scale(), m.work));
+        pet.physics.state = PetState::Falling;
+        assert!(run(&mut pet, &mut e, 5.0, &mut |p, e| on(e) && p.physics.state != PetState::Falling), "did not land on the window");
+        let top = |p: &PetPhysics| p.y + feet(p);
+        assert!((top(&pet.physics) - y as f32).abs() < 2.0, "feet {} window {y}", top(&pet.physics));
+
+        // Drag it 200 px to the right and 50 up: she stays on the same spot of it.
+        let spot = middle(&pet.physics) - x;
+        let (mut n, mut worst) = (0, 0);
+        run(&mut pet, &mut e, 2.0, &mut |p, e| {
+            if n > 0 && on(e) { worst = worst.max((middle(&p.physics) - (x + 4 * n) - spot).abs()); }
+            n += 1;
+            unsafe { let _ = SetWindowPos(win, None, x + 4 * n, y - n, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
+            n >= 50
+        });
+        run(&mut pet, &mut e, 0.5, &mut |_, _| false);
+        assert!(on(&e) && worst <= 1, "slipped by {worst}");
+        assert!((middle(&pet.physics) - x - 200 - spot).abs() <= 1 && (top(&pet.physics) - (y - 50) as f32).abs() < 2.0);
+
+        unsafe { DestroyWindow(win).unwrap(); }
+        let mut fell = false;
+        assert!(run(&mut pet, &mut e, 5.0, &mut |p, e| {
+            fell |= p.physics.state == PetState::Falling;
+            fell && !on(e) && p.physics.state != PetState::Falling
+        }), "still in the air after the window closed");
+        assert!(top(&pet.physics) > y as f32, "she did not come down");
+    }
 }
