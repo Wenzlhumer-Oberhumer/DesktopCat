@@ -26,7 +26,7 @@ impl LifeUi {
     pub(super) fn tab_house(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
         let inside = house::indoors(cfg);
         section_card(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let (text, hint) = if inside {
                     (bi("🌤  Nach draußen gehen", "🌤  Go outside"), bi("Gerade gemütlich drinnen.", "Cozy inside right now."))
                 } else {
