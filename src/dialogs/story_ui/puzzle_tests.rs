@@ -469,6 +469,7 @@ fn album_finds_the_last_puzzle_with_its_hints() {
     assert!(!p.u.play.as_ref().unwrap().replay && p.visible(&hint("P01")));
     p.check_hard("P01");
     p.reopen();
+    Story::new(&p.store, "main").set("scene:H04", "done"); // practice only opens once the scene is over
     p.click("📒 Album");
     assert!(p.visible(&hint("P01")));
     let before = snapshot(&p.store);
@@ -477,4 +478,63 @@ fn album_finds_the_last_puzzle_with_its_hints() {
     let e = story::book().puzzle("P01").unwrap().easy.as_ref().unwrap();
     p.click(e.opts[e.answer].get(is_en()));
     assert_eq!(snapshot(&p.store), before, "practice from the album saves nothing");
+}
+
+/// H10B sits in H10 and H12: a party changed at the start of H12 leads back to H12.
+#[test]
+fn last_puzzle_opens_the_scene_that_waits_for_it() {
+    let mut p = Post::new("puzzle_last_h12", false);
+    let st = Story::new(&p.store, "main");
+    for n in 1..=11 {
+        st.set(&format!("scene:H{n:02}"), "done");
+    }
+    st.set("solved:H10A", "hard");
+    st.set("h10_fest", "B");
+    st.set("last_puzzle", "H10B");
+    st.set("scene:H12", "2");
+    p.click("📒 Album");
+    p.click(bi("▶ Weiterrätseln", "▶ Keep puzzling"));
+    p.frame(vec![]);
+    let play = p.u.play.as_ref().unwrap();
+    assert!(play.scene.id == "H12" && !play.replay && p.u.pz.id == "H10B");
+}
+
+/// Solved in the middle of a scene that is not finished: go on for real. A practice replay
+/// would walk into lines the player has not reached.
+#[test]
+fn last_puzzle_of_an_unfinished_scene_never_replays_ahead() {
+    let (mut p, _motion) = Post::puzzle_game("puzzle_last_open_scene");
+    Story::new(&p.store, "main").set("scene:H03", "done");
+    p.resume_puzzle("P01");
+    p.check_hard("P01");
+    p.reopen();
+    p.click("📒 Album");
+    assert!(!p.visible(bi("🧩 Noch einmal üben", "🧩 Practise it again")));
+    p.click(bi("▶ Weiterlesen", "▶ Continue reading"));
+    assert!(!p.u.play.as_ref().unwrap().replay);
+}
+
+/// The door riddle is played in the album: its card names neither H13 nor skips the door.
+/// A damaged entry falls back to the newest solve.
+#[test]
+fn last_puzzle_at_the_door_and_damaged() {
+    let mut p = Post::new("puzzle_last_door", false);
+    let st = Story::new(&p.store, "main");
+    st.set("solved:P01", "hard");
+    st.set("last_puzzle", "weg");
+    assert_eq!(st.last_puzzle().map(|(x, _)| x.id.as_str()), Some("P01"));
+    st.set("scene:H12", "done");
+    for i in 1..=17 {
+        st.set(&format!("stamp:T{i:02}"), "1");
+    }
+    for i in 1..=7 {
+        st.set(&format!("stamp:S{i}"), "1");
+    }
+    st.set("last_puzzle", "H13CODE");
+    p.click("📒 Album");
+    let title = story::book().scene("H13").unwrap().title.get(is_en());
+    assert!(!p.frame(vec![]).iter().any(|(t, _)| t.contains(title)));
+    p.click(bi("▶ Weiterrätseln", "▶ Keep puzzling"));
+    p.frame(vec![]);
+    assert!(p.u.play.is_none() && p.u.door && p.u.pz.id == "H13CODE");
 }

@@ -406,3 +406,63 @@ fn post_input_encounter_after_each_bonus_ending() {
         }
     }
 }
+
+/// Two reactions are due on the same day. The second click of a double click, or a held Enter
+/// key, must not thank Kylie for a line nobody has read.
+#[test]
+fn post_input_double_click_reads_one_reaction() {
+    let mut p = Post::new("post_echo_double", false);
+    let thanks = bi("💛 Danke, Kylie", "💛 Thank you, Kylie");
+    let st = Story::new(&p.store, "main");
+    for (n, scene) in [("t01_wahl", "T01.3"), ("t02_wahl", "T02.3"), ("t03_wahl", "T03.3")] {
+        st.set(&format!("scene:{scene}"), "done");
+        let v = choice_opts(scene, n)[0].v.clone();
+        assert!(st.choose(n, &v));
+        st.set(&format!("decided:{n}"), "2020-01-01");
+    }
+    let pos = p.frame(vec![]).iter().find(|(t, _)| t == thanks).unwrap().1;
+    for pressed in [true, false, true, false] {
+        let button = egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        p.frame(vec![egui::Event::PointerMoved(pos), button]);
+    }
+    assert_eq!(Story::new(&p.store, "main").echo().map(|e| e.0), Some("t02_wahl"));
+    p.tab_to(thanks, 0, false);
+    for repeat in [false, true, true] {
+        p.frame(vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat, modifiers: Default::default() }]);
+    }
+    assert_eq!(Story::new(&p.store, "main").echo().map(|e| e.0), Some("t03_wahl"));
+}
+
+/// The new cards stay inside a 360 pixel wide window.
+#[test]
+fn new_cards_fit_a_narrow_window() {
+    let mut p = Post::new("post_narrow", false);
+    let st = Story::new(&p.store, "main");
+    for s in ["T01.3", "H13", "SF18.5", "H03"] {
+        st.set(&format!("scene:{s}"), "done");
+    }
+    assert!(st.choose("t01_wahl", "burg"));
+    st.set("decided:t01_wahl", "2020-01-01");
+    st.set("last_puzzle", "P01");
+    st.set("hint:P01", "2");
+    p.click("📒 Album");
+    p.click(bi("💭 Vager Hinweis", "💭 Vague hint"));
+    let echo = choice_opts("T01.3", "t01_wahl")[1].echo.clone().unwrap();
+    let mine = [echo.get(is_en()), "🧩 ", "💭 ", "💡 ", "👋 ", "🐾 ", "💛 ", "▶ "];
+    let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(360.0, 9000.0))), ..Default::default() };
+    for _ in 0..2 {
+        let out = p.ctx.run(input.clone(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| p.u.show_post(ui, &p.cfg, &p.store));
+        });
+        let mut seen = 0;
+        for s in out.shapes {
+            let egui::Shape::Text(t) = s.shape else { continue };
+            let text = t.galley.text();
+            if mine.iter().any(|m| text.starts_with(m)) {
+                seen += 1;
+                assert!(t.pos.x + t.galley.size().x <= 360.0, "{text}: ends at {}", t.pos.x + t.galley.size().x);
+            }
+        }
+        assert!(seen >= 9, "{seen}");
+    }
+}

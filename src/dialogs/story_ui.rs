@@ -437,12 +437,15 @@ impl StoryUi {
                         .corner_radius(CornerRadius::same(14))
                         .inner_margin(Margin::symmetric(12, 8))
                         .show(ui, |ui| {
-                            ui.set_max_width(460.0);
-                            ui.label(RichText::new(&shown).strong().color(COL_ACCENT_TEXT()));
-                            ui.label(RichText::new(&body).size(15.5).color(COL_TEXT()));
-                            if ai.is_some() {
-                                ui.label(RichText::new(bi("(Variante der lokalen KI)", "(local AI variant)")).size(11.5).color(COL_MUTED()));
-                            }
+                            ui.set_max_width(ui.available_width().min(460.0));
+                            // A horizontal layout never wraps labels: long lines ran out of the window.
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&shown).strong().color(COL_ACCENT_TEXT()));
+                                ui.label(RichText::new(&body).size(15.5).color(COL_TEXT()));
+                                if ai.is_some() {
+                                    ui.label(RichText::new(bi("(Variante der lokalen KI)", "(local AI variant)")).size(11.5).color(COL_MUTED()));
+                                }
+                            });
                         });
                 });
                 if let Some(c) = caption {
@@ -1503,7 +1506,10 @@ impl StoryUi {
             Self::heading(ui, bi("🐾 Kylie hat noch einmal nachgedacht", "🐾 Kylie has been thinking"));
             let line = Step { kind: StepKind::Say { who: "kylie".into(), name: None, text: text.clone() }, when: None, companion: false };
             self.line(ui, cfg, &line, None);
-            if ui.button(bi("💛 Danke, Kylie", "💛 Thank you, Kylie")).clicked() {
+            // The next line may appear under the pointer or the focus: its own id stops a held key,
+            // and the second click of a double click does not count.
+            let r = ui.push_id(key, |ui| ui.button(bi("💛 Danke, Kylie", "💛 Thank you, Kylie"))).inner;
+            if r.clicked() && !r.double_clicked() && !r.triple_clicked() {
                 st.echo_heard(key);
             }
         });
@@ -1846,16 +1852,23 @@ impl StoryUi {
         });
     }
 
-    /// The puzzle played last, with the hints already read. An open one goes on where it was; a
-    /// solved one opens as practice in a replay, which saves nothing.
+    /// The puzzle played last, with the hints already read. An open one goes on where it was, and so
+    /// does an unfinished scene. After that it opens as practice in a replay, which saves nothing.
     fn last_puzzle(&mut self, ui: &mut egui::Ui, st: &Story) {
         let Some((p, s)) = st.last_puzzle() else { return };
         let solved = st.solved(&p.id);
+        // The riddle at the yellow door is played further down in the album; H13 stays unnamed.
+        let door = p.id == "H13CODE" && !solved;
+        let title = if door { bi("Die kleine gelbe Tür", "The little yellow door") } else { s.title.get(is_en()) };
         section_card(ui, |ui| {
             Self::heading(ui, bi("🧩 Letztes Rätsel", "🧩 Last puzzle"));
-            ui.label(RichText::new(format!("{} · {}", s.title.get(is_en()), if solved { bi("gelöst", "solved") } else { bi("noch offen", "still open") })).color(COL_TEXT()));
+            ui.label(RichText::new(format!("{title} · {}", if solved { bi("gelöst", "solved") } else { bi("noch offen", "still open") })).color(COL_TEXT()));
             Self::read_hints(ui, p, st.num(&format!("hint:{}", p.id)).max(0) as usize);
-            if solved {
+            if door {
+                if !self.door && ui.button(bi("▶ Weiterrätseln", "▶ Keep puzzling")).clicked() {
+                    self.door = true;
+                }
+            } else if solved && st.done(&s.id) {
                 if ui.button(bi("🧩 Noch einmal üben", "🧩 Practise it again")).clicked() {
                     self.start(st, s, true, Vec::new(), None);
                     let at = s.steps.iter().position(|x| matches!(&x.kind, StepKind::Puzzle { id } if *id == p.id));
@@ -1865,7 +1878,7 @@ impl StoryUi {
                     }
                     self.pz = Pz { id: p.id.clone(), hard: p.easy.is_none(), practice: true, ..Default::default() };
                 }
-            } else if st.available(s) && ui.button(bi("▶ Weiterrätseln", "▶ Keep puzzling")).clicked() {
+            } else if st.available(s) && ui.button(if solved { bi("▶ Weiterlesen", "▶ Continue reading") } else { bi("▶ Weiterrätseln", "▶ Keep puzzling") }).clicked() {
                 self.start(st, s, false, Vec::new(), None);
             }
         });
