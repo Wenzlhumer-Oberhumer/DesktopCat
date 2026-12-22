@@ -5,6 +5,7 @@ use crate::sprites::effects::{
     black_fur, draw_effects, draw_eye, draw_laptop, draw_paw, draw_shadow, mouth, nose, orange,
     outline, pen, pink, stripe, tabby, whisker, white_fur, white_shade,
 };
+use crate::sprites::patterns::{draw_mark, Mark};
 use crate::sprites::{mark_head, Pose, FLOOR};
 
 // ======================================================================================
@@ -427,14 +428,14 @@ pub fn draw_cat(c: &mut Canvas<'_>, pose: &mut Pose) {
 //  2) Katze Luna (cat_luna)
 // ======================================================================================
 
-fn luna_paw(c: &mut Canvas<'_>, cx: f32, cy: f32, rot: f32) {
+fn luna_paw(c: &mut Canvas<'_>, k: &CatColors, cx: f32, cy: f32, rot: f32) {
     c.save();
     c.translate(cx, cy);
     c.rotate_deg(rot);
     c.draw_ellipse(
         RectF::new(-8.5, -6.5, 17.0, 13.0),
-        Some(&Brush::Solid(hex("#F8F9FA"))),
-        Some(pen(hex("#121318"), 2.2)),
+        Some(&Brush::Solid(k.white)),
+        Some(pen(k.out, 2.2)),
     );
     let pad = Brush::Solid(hex("#FDA7DF"));
     c.draw_ellipse(RectF::new(-3.0, -0.5, 6.0, 4.5), Some(&pad), None);
@@ -445,10 +446,8 @@ fn luna_paw(c: &mut Canvas<'_>, cx: f32, cy: f32, rot: f32) {
     c.restore();
 }
 
-fn draw_luna_eye(c: &mut Canvas<'_>, cx: f32, cy: f32, mode: &str, look: (f32, f32), side: i32) {
-    let top = hex("#10AC84");
-    let bot = hex("#2ED573");
-    let out = hex("#121318");
+fn draw_luna_eye(c: &mut Canvas<'_>, k: &CatColors, cx: f32, cy: f32, mode: &str, look: (f32, f32), side: i32) {
+    let (top, bot, out) = (k.eye.0, k.eye.1, k.out);
     let (lx, ly) = look;
     match mode {
         "open" | "wide" | "sad" | "work" => {
@@ -525,11 +524,8 @@ fn draw_luna_eye(c: &mut Canvas<'_>, cx: f32, cy: f32, mode: &str, look: (f32, f
     }
 }
 
-fn draw_luna_head(c: &mut Canvas<'_>, pose: &mut Pose) {
-    let black = hex("#22242D");
-    let light = hex("#363A48");
-    let out = hex("#121318");
-    let white = hex("#F8F9FA");
+fn draw_luna_head(c: &mut Canvas<'_>, pose: &mut Pose, k: &CatColors) {
+    let CatColors { black, light, out, white, .. } = *k;
 
     c.save();
     c.translate(80.0 + pose.head_dx, 76.0 + pose.head_dy + 37.0);
@@ -550,7 +546,7 @@ fn draw_luna_head(c: &mut Canvas<'_>, pose: &mut Pose) {
         );
         c.draw_polygon(
             &[(sign * 37.0, -17.0), (sign * 34.5, -42.0), (sign * 17.0, -29.0)],
-            Some(&Brush::Solid(hex("#484B5B"))),
+            Some(&Brush::Solid(k.ear)),
             None,
         );
         c.restore();
@@ -567,6 +563,7 @@ fn draw_luna_head(c: &mut Canvas<'_>, pose: &mut Pose) {
         Some(&grad),
         Some(pen(out, 2.6)),
     );
+    draw_mark(c, k.mark, RectF::new(-46.0, -37.0, 92.0, 74.0), true, pen(out, 2.6));
     c.draw_ellipse(RectF::new(-14.0, 7.0, 28.0, 18.0), Some(&Brush::Solid(white)), None);
 
     if pose.blush > 0.0 {
@@ -588,7 +585,7 @@ fn draw_luna_head(c: &mut Canvas<'_>, pose: &mut Pose) {
     }
 
     for s in [-1i32, 1] {
-        draw_luna_eye(c, s as f32 * 19.0, 4.0, pose.eyes, pose.look, s);
+        draw_luna_eye(c, k, s as f32 * 19.0, 4.0, pose.eyes, pose.look, s);
     }
 
     if pose.glasses {
@@ -673,11 +670,35 @@ fn draw_luna_head(c: &mut Canvas<'_>, pose: &mut Pose) {
     c.restore();
 }
 
+/// Everything that can differ on this cat's body; Luna's own colours or an own animal's.
+#[derive(Clone, Copy)]
+pub struct CatColors {
+    pub black: Color,
+    pub light: Color,
+    pub out: Color,
+    pub white: Color,
+    pub ear: Color,
+    pub eye: (Color, Color),
+    pub ribbon: Color,
+    pub mark: Mark,
+}
+
 pub fn draw_cat_luna(c: &mut Canvas<'_>, pose: &mut Pose) {
-    let black = hex("#22242D");
-    let out = hex("#121318");
-    let white = hex("#F8F9FA");
-    let ribbon = hex("#6C5CE7");
+    let luna = CatColors {
+        black: hex("#22242D"),
+        light: hex("#363A48"),
+        out: hex("#121318"),
+        white: hex("#F8F9FA"),
+        ear: hex("#484B5B"),
+        eye: (hex("#10AC84"), hex("#2ED573")),
+        ribbon: hex("#6C5CE7"),
+        mark: None,
+    };
+    draw_cat_body(c, pose, &luna);
+}
+
+pub fn draw_cat_body(c: &mut Canvas<'_>, pose: &mut Pose, k: &CatColors) {
+    let CatColors { black, out, white, ribbon, .. } = *k;
     let moon_col = hex("#E0F2FE");
 
     draw_shadow(c, pose, 0.0, 74.0);
@@ -712,6 +733,7 @@ pub fn draw_cat_luna(c: &mut Canvas<'_>, pose: &mut Pose) {
         Some(&Brush::Solid(black)),
         Some(pen(out, 2.6)),
     );
+    draw_mark(c, k.mark, RectF::new(47.0, 100.0, 66.0, 47.5), false, pen(out, 2.6));
     let mut tux = CurvePath::from_point(66.0, 105.0);
     tux.line_to(94.0, 105.0);
     tux.quad_to(92.0, 135.0, 80.0, 142.0);
@@ -720,11 +742,11 @@ pub fn draw_cat_luna(c: &mut Canvas<'_>, pose: &mut Pose) {
 
     if !pose.laptop {
         if pose.paws_up {
-            luna_paw(c, 44.0, 100.0, -35.0);
-            luna_paw(c, 116.0, 100.0, 35.0);
+            luna_paw(c, k, 44.0, 100.0, -35.0);
+            luna_paw(c, k, 116.0, 100.0, 35.0);
         } else {
-            luna_paw(c, 65.0, 143.0 - pose.paw_l, 0.0);
-            luna_paw(c, 95.0, 143.0 - pose.paw_r, 0.0);
+            luna_paw(c, k, 65.0, 143.0 - pose.paw_l, 0.0);
+            luna_paw(c, k, 95.0, 143.0 - pose.paw_r, 0.0);
         }
     }
 
@@ -737,8 +759,8 @@ pub fn draw_cat_luna(c: &mut Canvas<'_>, pose: &mut Pose) {
     let crescent = crescent_moon_path(bx, 123.5, 5.5, bx + 1.25, 121.75, 4.75);
     c.draw_path(&crescent, Some(&Brush::Solid(moon_col)), Some(pen(out, 1.4)));
 
-    draw_luna_head(c, pose);
-    draw_laptop(c, pose, luna_paw);
+    draw_luna_head(c, pose, k);
+    draw_laptop(c, pose, |c, x, y, r| luna_paw(c, k, x, y, r));
     c.restore();
     draw_effects(c, pose);
 }
@@ -747,9 +769,8 @@ pub fn draw_cat_luna(c: &mut Canvas<'_>, pose: &mut Pose) {
 //  3) Hund Hachi (dog_shiba)
 // ======================================================================================
 
-fn shiba_paw(c: &mut Canvas<'_>, cx: f32, cy: f32, rot: f32) {
-    let out = hex("#6B3E26");
-    let cream = hex("#FFF5EB");
+fn shiba_paw(c: &mut Canvas<'_>, k: &DogColors, cx: f32, cy: f32, rot: f32) {
+    let DogColors { out, cream, .. } = *k;
     c.save();
     c.translate(cx, cy);
     c.rotate_deg(rot);
@@ -763,11 +784,8 @@ fn shiba_paw(c: &mut Canvas<'_>, cx: f32, cy: f32, rot: f32) {
     c.restore();
 }
 
-fn draw_shiba_head(c: &mut Canvas<'_>, pose: &mut Pose) {
-    let fur = hex("#E59850");
-    let light = hex("#F8B878");
-    let out = hex("#6B3E26");
-    let cream = hex("#FFF5EB");
+fn draw_shiba_head(c: &mut Canvas<'_>, pose: &mut Pose, k: &DogColors) {
+    let DogColors { fur, light, out, cream, .. } = *k;
 
     c.save();
     c.translate(80.0 + pose.head_dx, 76.0 + pose.head_dy + 37.0);
@@ -801,6 +819,7 @@ fn draw_shiba_head(c: &mut Canvas<'_>, pose: &mut Pose) {
         stops: vec![(0.0, light), (1.0, fur)],
     };
     c.draw_ellipse(RectF::new(-47.0, -37.0, 94.0, 75.0), Some(&grad), Some(pen(out, 2.6)));
+    draw_mark(c, k.mark, RectF::new(-47.0, -37.0, 94.0, 75.0), true, pen(out, 2.6));
 
     for s in [-1.0f32, 1.0] {
         c.draw_ellipse(RectF::new(s * 25.0 - 14.0, 2.0, 28.0, 25.0), Some(&Brush::Solid(cream)), None);
@@ -866,11 +885,24 @@ fn draw_shiba_head(c: &mut Canvas<'_>, pose: &mut Pose) {
     c.restore();
 }
 
+/// Hachi's own colours or an own animal's.
+#[derive(Clone, Copy)]
+pub struct DogColors {
+    pub fur: Color,
+    pub light: Color,
+    pub out: Color,
+    pub cream: Color,
+    pub bandana: Color,
+    pub mark: Mark,
+}
+
 pub fn draw_dog_shiba(c: &mut Canvas<'_>, pose: &mut Pose) {
-    let fur = hex("#E59850");
-    let out = hex("#6B3E26");
-    let cream = hex("#FFF5EB");
-    let bandana = hex("#EB4D4B");
+    let hachi = DogColors { fur: hex("#E59850"), light: hex("#F8B878"), out: hex("#6B3E26"), cream: hex("#FFF5EB"), bandana: hex("#EB4D4B"), mark: None };
+    draw_dog_body(c, pose, &hachi);
+}
+
+pub fn draw_dog_body(c: &mut Canvas<'_>, pose: &mut Pose, k: &DogColors) {
+    let DogColors { fur, out, cream, bandana, .. } = *k;
 
     draw_shadow(c, pose, 0.0, 74.0);
     c.save();
@@ -898,15 +930,16 @@ pub fn draw_dog_shiba(c: &mut Canvas<'_>, pose: &mut Pose) {
         Some(&Brush::Solid(fur)),
         Some(pen(out, 2.6)),
     );
+    draw_mark(c, k.mark, RectF::new(47.0, 100.0, 66.0, 47.5), false, pen(out, 2.6));
     c.draw_ellipse(RectF::new(60.0, 113.0, 40.0, 31.0), Some(&Brush::Solid(cream)), None);
 
     if !pose.laptop {
         if pose.paws_up {
-            shiba_paw(c, 44.0, 100.0, -35.0);
-            shiba_paw(c, 116.0, 100.0, 35.0);
+            shiba_paw(c, k, 44.0, 100.0, -35.0);
+            shiba_paw(c, k, 116.0, 100.0, 35.0);
         } else {
-            shiba_paw(c, 65.0, 143.0 - pose.paw_l, 0.0);
-            shiba_paw(c, 95.0, 143.0 - pose.paw_r, 0.0);
+            shiba_paw(c, k, 65.0, 143.0 - pose.paw_l, 0.0);
+            shiba_paw(c, k, 95.0, 143.0 - pose.paw_r, 0.0);
         }
     }
 
@@ -921,8 +954,8 @@ pub fn draw_dog_shiba(c: &mut Canvas<'_>, pose: &mut Pose) {
     );
     c.draw_ellipse_center(80.0, 125.0, 2.2, 2.2, Some(&Brush::Solid(cream)), None);
 
-    draw_shiba_head(c, pose);
-    draw_laptop(c, pose, shiba_paw);
+    draw_shiba_head(c, pose, k);
+    draw_laptop(c, pose, |c, x, y, r| shiba_paw(c, k, x, y, r));
     c.restore();
     draw_effects(c, pose);
 }

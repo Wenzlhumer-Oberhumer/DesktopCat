@@ -89,14 +89,7 @@ pub fn is_accessory_allowed(char_id: &str, acc: &str) -> bool {
     if !ACCESSORY_NAMES.contains(&acc) {
         return false;
     }
-    let base;
-    let char_id = if char_id == "custom" {
-        base = if crate::sprites::custom::current().base == "bunny" { "animal_bunny" } else { "animal_fox" };
-        base
-    } else {
-        char_id
-    };
-    match char_id {
+    match crate::sprites::custom::body_id(char_id) {
         "dog_shiba" => !matches!(acc, "tail_bow" | "bandana" | "bow" | "bell_collar"),
         "fantasy_drago" => !matches!(
             acc,

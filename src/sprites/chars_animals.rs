@@ -2,6 +2,7 @@ use tiny_skia::Color;
 
 use crate::gfx::{hex, rgba, Brush, Canvas, CurvePath, RectF};
 use crate::sprites::effects::{draw_effects, draw_eye, draw_laptop, draw_shadow, pen};
+use crate::sprites::patterns::{draw_mark, Mark};
 use crate::sprites::{mark_head, Pose};
 
 // ======================================================================================
@@ -164,7 +165,7 @@ pub fn draw_animal_penguin(c: &mut Canvas<'_>, pose: &mut Pose) {
 //  10 & 17) Mimi & Kakao (animal_bunny / animal_cocoa_bunny)
 // ======================================================================================
 
-pub fn draw_animal_bunny(c: &mut Canvas<'_>, pose: &mut Pose, palette: (&str, &str, &str)) {
+pub fn draw_animal_bunny(c: &mut Canvas<'_>, pose: &mut Pose, palette: (&str, &str, &str), mark: Mark) {
     draw_shadow(c, pose, 0.0, 76.0);
     c.save();
     c.translate(pose.dx, pose.dy);
@@ -182,6 +183,7 @@ pub fn draw_animal_bunny(c: &mut Canvas<'_>, pose: &mut Pose, palette: (&str, &s
     c.draw_ellipse(RectF::new(62.0, 142.0 - pose.paw_l, 16.0, 10.0), Some(&Brush::Solid(white)), Some(pen(out, 2.0)));
     c.draw_ellipse(RectF::new(86.0, 142.0 - pose.paw_r, 16.0, 10.0), Some(&Brush::Solid(white)), Some(pen(out, 2.0)));
     c.draw_ellipse(RectF::new(52.0, 92.0, 58.0, 52.0), Some(&Brush::Solid(white)), Some(pen(out, 2.4)));
+    draw_mark(c, mark, RectF::new(52.0, 92.0, 58.0, 52.0), false, pen(out, 2.4));
 
     c.save();
     c.translate(88.0, 120.0);
@@ -204,6 +206,7 @@ pub fn draw_animal_bunny(c: &mut Canvas<'_>, pose: &mut Pose, palette: (&str, &s
     c.translate(pose.head_dx, pose.head_dy);
     mark_head(c, pose, 0.0, 0.0);
     c.draw_ellipse(RectF::new(54.0, 52.0, 54.0, 48.0), Some(&Brush::Solid(white)), Some(pen(out, 2.2)));
+    draw_mark(c, mark, RectF::new(54.0, 52.0, 54.0, 48.0), true, pen(out, 2.2));
 
     let sway = (pose.t * 3.5).sin() * 4.0;
     for (ox, side) in [(56.0f32, -1.0f32), (104.0, 1.0)] {
@@ -254,6 +257,7 @@ pub fn draw_animal_fox(
     c: &mut Canvas<'_>,
     pose: &mut Pose,
     palette: (&str, &str, &str, &str, &str),
+    mark: Mark,
 ) {
     draw_shadow(c, pose, 0.0, 80.0);
     c.save();
@@ -283,6 +287,7 @@ pub fn draw_animal_fox(
     c.draw_ellipse(RectF::new(88.0, 142.0 - pose.paw_r, 14.0, 9.0), Some(&Brush::Solid(dark)), Some(pen(out, 2.0)));
 
     c.draw_ellipse(RectF::new(54.0, 94.0, 54.0, 50.0), Some(&Brush::Solid(fur)), Some(pen(out, 2.4)));
+    draw_mark(c, mark, RectF::new(54.0, 94.0, 54.0, 50.0), false, pen(out, 2.4));
     c.draw_ellipse(RectF::new(62.0, 102.0, 36.0, 34.0), Some(&Brush::Solid(white)), None);
 
     c.save();
@@ -302,6 +307,7 @@ pub fn draw_animal_fox(
     }
 
     c.draw_ellipse(RectF::new(54.0, 54.0, 52.0, 46.0), Some(&Brush::Solid(fur)), Some(pen(out, 2.4)));
+    draw_mark(c, mark, RectF::new(54.0, 54.0, 52.0, 46.0), true, pen(out, 2.4));
     c.draw_ellipse(RectF::new(52.0, 70.0, 24.0, 26.0), Some(&Brush::Solid(white)), None);
     c.draw_ellipse(RectF::new(84.0, 70.0, 24.0, 26.0), Some(&Brush::Solid(white)), None);
     c.draw_ellipse(RectF::new(68.0, 76.0, 24.0, 20.0), Some(&Brush::Solid(white)), None);

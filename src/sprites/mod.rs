@@ -4,6 +4,7 @@ pub mod chars_animals;
 pub mod chars_cats_dogs;
 pub mod chars_fantasy;
 pub mod effects;
+pub mod patterns;
 
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
@@ -503,11 +504,7 @@ pub static CHARACTERS: &[CharacterInfo] = &[
 
 pub fn get_character_info(char_id: &str) -> &'static CharacterInfo {
     // The custom character shares anchors/sounds with the body it's built on.
-    let char_id = if char_id == "custom" {
-        if custom::current().base == "bunny" { "animal_bunny" } else { "animal_fox" }
-    } else {
-        char_id
-    };
+    let char_id = custom::body_id(char_id);
     CHARACTERS
         .iter()
         .find(|c| c.id == char_id)
@@ -1237,7 +1234,10 @@ pub fn apply_stage_scale(canvas: &mut Canvas<'_>, k: f32) {
 
 /// Main fur colour, used for the spots on a species' egg.
 // ponytail: hand-picked per id, CharacterInfo has no colour field; add one if more UI needs it.
-pub fn main_color(char_id: &str) -> &'static str {
+pub fn main_color(char_id: &str) -> String {
+    if is_custom(char_id) {
+        return custom::look(char_id).colors[1].clone();
+    }
     match char_id {
         "cat_luna" => "#3A3550",
         "dog_shiba" => "#E8A05A",
@@ -1249,7 +1249,7 @@ pub fn main_color(char_id: &str) -> &'static str {
         "animal_penguin" => "#3B4252",
         "animal_bunny" => "#D9C9BC",
         "animal_cocoa_bunny" => "#B88061",
-        "animal_fox" | "custom" => "#E65100",
+        "animal_fox" => "#E65100",
         "animal_arctic_fox" => "#9DB8CF",
         "animal_panda" => "#2B2B2B",
         "animal_hamster" => "#E8B46A",
@@ -1257,12 +1257,23 @@ pub fn main_color(char_id: &str) -> &'static str {
         "animal_frog" => "#7CC36E",
         _ => "#F4A259",
     }
+    .to_string()
+}
+
+pub fn is_custom(char_id: &str) -> bool {
+    char_id == "custom" || char_id.starts_with("custom~")
 }
 
 pub fn draw_character(canvas: &mut Canvas<'_>, pose: &mut Pose, char_id: &str) {
     // ponytail: only the two cats have a real yawn mouth; everyone else yawns with "o".
-    if pose.mouth == "yawn" && !matches!(char_id, "cat_mochi" | "cat_luna") {
+    if pose.mouth == "yawn" && !matches!(custom::body_id(char_id), "cat_mochi" | "cat_luna") {
         pose.mouth = "o";
+    }
+    let own = is_custom(char_id).then(|| custom::look(char_id));
+    for acc in own.iter().flat_map(|o| &o.worn) {
+        if !pose.accessories.contains(acc) {
+            pose.accessories.push(acc.clone());
+        }
     }
     accessories_draw::draw_accessories(canvas, pose, char_id, "under");
     match char_id {
@@ -1274,23 +1285,15 @@ pub fn draw_character(canvas: &mut Canvas<'_>, pose: &mut Pose, char_id: &str) {
         "fantasy_spooky" => chars_fantasy::draw_fantasy_spooky(canvas, pose),
         "fantasy_axolotl" => chars_fantasy::draw_fantasy_axolotl(canvas, pose),
         "animal_penguin" => chars_animals::draw_animal_penguin(canvas, pose),
-        "animal_bunny" => chars_animals::draw_animal_bunny(canvas, pose, ("#403028", "#FCFAF7", "#FFA8BA")),
-        "animal_cocoa_bunny" => chars_animals::draw_animal_bunny(canvas, pose, ("#4C302A", "#B88061", "#F2B1AF")),
-        "animal_fox" => chars_animals::draw_animal_fox(canvas, pose, ("#2D1808", "#E65100", "#FFFDF8", "#21140E", "#D97706")),
-        "animal_arctic_fox" => chars_animals::draw_animal_fox(canvas, pose, ("#48546B", "#DCE8F2", "#FFFEFB", "#63748D", "#70B6D5")),
+        "animal_bunny" => chars_animals::draw_animal_bunny(canvas, pose, ("#403028", "#FCFAF7", "#FFA8BA"), None),
+        "animal_cocoa_bunny" => chars_animals::draw_animal_bunny(canvas, pose, ("#4C302A", "#B88061", "#F2B1AF"), None),
+        "animal_fox" => chars_animals::draw_animal_fox(canvas, pose, ("#2D1808", "#E65100", "#FFFDF8", "#21140E", "#D97706"), None),
+        "animal_arctic_fox" => chars_animals::draw_animal_fox(canvas, pose, ("#48546B", "#DCE8F2", "#FFFEFB", "#63748D", "#70B6D5"), None),
         "animal_panda" => chars_animals::draw_animal_panda(canvas, pose),
         "animal_hamster" => chars_animals::draw_animal_hamster(canvas, pose),
         "animal_raccoon" => chars_animals::draw_animal_raccoon(canvas, pose),
         "animal_frog" => chars_animals::draw_animal_frog(canvas, pose),
-        "custom" => {
-            let cc = custom::current();
-            let k = |i: usize| cc.colors.get(i).map(String::as_str).unwrap_or("#888888");
-            if cc.base == "bunny" {
-                chars_animals::draw_animal_bunny(canvas, pose, (k(0), k(1), k(2)));
-            } else {
-                chars_animals::draw_animal_fox(canvas, pose, (k(0), k(1), k(2), k(3), k(4)));
-            }
-        }
+        _ if own.is_some() => patterns::draw_own(canvas, pose, own.as_ref().unwrap()),
         _ => chars_cats_dogs::draw_cat(canvas, pose),
     }
 
