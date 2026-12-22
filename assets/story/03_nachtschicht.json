@@ -35,9 +35,9 @@
         {"t": "choice", "key": "t06_wahl",
          "prompt": {"de": "Du kannst die Socke mit einem Stern besticken oder sie in der Klappe verstauen.", "en": "You can embroider a star on the sock or stow it away in the hatch."},
          "opts": [
-           {"v": "stern", "de": "Die Socke mit einem Stern besticken", "en": "Embroider a star on the sock",
+           {"v": "stern", "echo": {"de": "Auf Bytes Socke ist jetzt ein Stern. Ich hab nichts gefragt. Nur geguckt. Ziemlich lange.", "en": "There's a star on Byte's sock now. I didn't ask anything. I just looked. For quite a while."}, "de": "Die Socke mit einem Stern besticken", "en": "Embroider a star on the sock",
             "reply": [{"t": "dir", "de": "Du stickst einen kleinen Stern auf die Socke.", "en": "You stitch a small star onto the sock."}]},
-           {"v": "klappe", "de": "Sie in der Klappe verstauen", "en": "Stow it in the hatch",
+           {"v": "klappe", "echo": {"de": "Byte hat seine Socke gut verstaut. Manche Sachen muss man nur haben. Zeigen muss man sie nicht.", "en": "Byte's sock is safely tucked away. Some things you only need to have. You don't need to show them."}, "de": "Sie in der Klappe verstauen", "en": "Stow it in the hatch",
             "reply": [{"t": "dir", "de": "Du verstaust die Socke in der Klappe.", "en": "You stow the sock away in the hatch."}]}
          ]},
         {"t": "dir", "de": "Byte entscheidet sich diesmal für einen anderen Umgang mit dem alten Schild. Er dreht es um und beschriftet die Rückseite mit „Privatbesitz von mir“.", "en": "This time Byte chooses a different way of dealing with the old label. He turns it over and writes on the back: “Private property of me”."},
@@ -94,8 +94,8 @@
         {"t": "choice", "key": "t07_wahl",
          "prompt": {"de": "Wähle Gruseloper oder Komödie.", "en": "Choose a horror opera or a comedy."},
          "opts": [
-           {"v": "gruseloper", "de": "Gruseloper", "en": "Horror opera"},
-           {"v": "komoedie", "de": "Komödie", "en": "Comedy"}
+           {"v": "gruseloper", "echo": {"de": "Seit Spookys Gruseloper übe ich auch einen Schrei. Er kommt als Gähnen heraus.", "en": "Ever since Spooky's spooky opera I've been practising a scream. It comes out as a yawn."}, "de": "Gruseloper", "en": "Horror opera"},
+           {"v": "komoedie", "echo": {"de": "Bei Spookys Komödie hat sogar der Hut mitgespielt. Ich hätte auch eine Rolle. Ich rolle ganz gut.", "en": "Even the hat had a part in Spooky's comedy. I could take a role too. I roll quite well."}, "de": "Komödie", "en": "Comedy"}
          ]},
         {"t": "dir", "de": "Spooky hebt den Hut, im Hut ist ein kleinerer Hut, im kleineren Hut steht auf einem Zettel „BUH“.", "en": "Spooky raises his hat; inside the hat is a smaller hat, and inside the smaller hat is a slip of paper that says “BOO”."},
         {"t": "dir", "de": "Die Souffleuse lacht, bevor er ihn umdreht.", "en": "The prompter laughs before he even turns it around."},
@@ -146,9 +146,9 @@
         {"t": "choice", "key": "t08_wahl",
          "prompt": {"de": "Wähle eine Antwortmuschel oder einen schwimmenden Brief.", "en": "Choose a reply shell or a floating letter."},
          "opts": [
-           {"v": "muschel", "de": "Eine Antwortmuschel", "en": "A reply shell",
+           {"v": "muschel", "echo": {"de": "Ich hab an einer Muschel gehorcht wie Lotti. Es hat gerauscht. Vielleicht war das auch mein Bauch.", "en": "I listened to a shell the way Lotti does. It rushed. That may have been my tummy."}, "de": "Eine Antwortmuschel", "en": "A reply shell",
             "reply": [{"t": "dir", "de": "Du legst die Antwortmuschel an den Steg.", "en": "You place the reply shell at the jetty."}]},
-           {"v": "brief", "de": "Einen schwimmenden Brief", "en": "A floating letter",
+           {"v": "brief", "echo": {"de": "Lottis Brief kann schwimmen. Ich nicht so gern. Ich hab ihm vom Rand aus zugenickt.", "en": "Lotti's letter can swim. I'd rather not. I nodded to it from the edge."}, "de": "Einen schwimmenden Brief", "en": "A floating letter",
             "reply": [{"t": "dir", "de": "Du setzt den schwimmenden Brief aufs Wasser.", "en": "You set the floating letter on the water."}]}
          ]},
         {"t": "action", "id": "t08_besuch", "de": "Den Steg wieder besuchen", "en": "Visit the jetty again"},
@@ -194,9 +194,9 @@
         {"t": "choice", "key": "t09_wahl",
          "prompt": {"de": "Du kannst acht kleine Nachrichten an den Schal hängen oder eine neunte Naht für den nächsten Gast setzen.", "en": "You can hang eight little messages on the scarf or sew a ninth seam for the next guest."},
          "opts": [
-           {"v": "nachrichten", "de": "Acht kleine Nachrichten an den Schal hängen", "en": "Hang eight little messages on the scarf",
+           {"v": "nachrichten", "echo": {"de": "An Pips Schal hängen acht kleine Zettel. Ich hab keinen gefressen. Das wollte ich nur mal gesagt haben.", "en": "There are eight little notes on Pip's scarf. I didn't eat any of them. I just wanted that on record."}, "de": "Acht kleine Nachrichten an den Schal hängen", "en": "Hang eight little messages on the scarf",
             "reply": [{"t": "dir", "de": "Du hängst acht kleine Nachrichten an den Schal.", "en": "You hang eight little messages on the scarf."}]},
-           {"v": "naht", "de": "Eine neunte Naht für den nächsten Gast setzen", "en": "Sew a ninth seam for the next guest",
+           {"v": "naht", "echo": {"de": "Pips Schal hat eine Naht zu viel, für den Nächsten. Ich lasse beim Futter auch immer etwas übrig. Fast immer.", "en": "Pip's scarf has one seam to spare, for whoever comes next. I always leave some food over too. Almost always."}, "de": "Eine neunte Naht für den nächsten Gast setzen", "en": "Sew a ninth seam for the next guest",
             "reply": [{"t": "dir", "de": "Du setzt eine neunte Naht für den nächsten Gast.", "en": "You sew a ninth seam for the next guest."}]}
          ]},
         {"t": "dir", "de": "Pip wickelt den freien Teil über eine Sitzbank. Eine Katze setzt sich darauf. Eine zweite kommt dazu.", "en": "Pip drapes the loose end over a bench. A cat sits down on it. A second one joins her."},

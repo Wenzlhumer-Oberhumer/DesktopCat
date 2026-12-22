@@ -610,7 +610,7 @@
      },
      "opts": [
       {
-       "v": "pfote",
+       "v": "pfote", "echo": {"de": "Auf der goldenen Marke ist jetzt deine Pfote. Meine passt genau daneben. Ich hab nachgemessen.", "en": "Your paw is on the golden stamp now. Mine fits exactly beside it. I measured."},
        "de": "Eine Pfote stempeln",
        "en": "Stamp a paw",
        "reply": [
@@ -622,7 +622,7 @@
        ]
       },
       {
-       "v": "stern",
+       "v": "stern", "echo": {"de": "Dein Stern auf der goldenen Marke ist ein bisschen schief. Meiner war es auch. So erkennt man uns.", "en": "Your star on the golden stamp is a little crooked. So was mine. That's how people recognise us."},
        "de": "Einen Stern malen",
        "en": "Draw a star",
        "reply": [
@@ -634,7 +634,7 @@
        ]
       },
       {
-       "v": "punkt",
+       "v": "punkt", "echo": {"de": "Du hast nur einen Punkt gemacht. Ich hab ihn sofort gefunden. Du bist gar nicht so klein, wie du denkst.", "en": "You only made a dot. I found it straight away. You're not nearly as small as you think."},
        "de": "Einfach einen Punkt setzen",
        "en": "Just make a dot",
        "reply": [
@@ -681,6 +681,32 @@
      "v": "1"
     }
    ]
+  },
+  {
+   "id": "N13", "thread": "n13", "unlock": "done:H13",
+   "title": {"de": "Winken mit Brille", "en": "Waving with Glasses On"},
+   "steps": [
+    {"t": "dir", "de": "Ein Morgen, an dem im Wartesaal schon gelüftet ist. Die weißen Handschuhe liegen nicht mehr in der Schublade. Herr Zimt hat sie an.", "en": "One morning, the waiting room has already been aired. The white gloves are no longer in the drawer. Mr Zimt is wearing them."},
+    {"t": "say", "who": "zimt", "de": "Ich wollte nur nachsehen, ob die andere Straßenseite noch da ist. Diesmal mit Brille.", "en": "I only wanted to check that the other side of the street is still there. With my glasses on, this time."},
+    {"t": "dir", "de": "Er steigt auf einen umgedrehten Eimer. Daran klebt ein Zettel in Millas Amtsschrift.", "en": "He climbs onto an upturned bucket. A note in Milla's official handwriting is stuck to it."},
+    {"t": "note", "de": "Dienstpodest. Nicht zum Wischen.", "en": "Official platform. Not for mopping."},
+    {"t": "dir", "de": "An seiner Schürze steckt die goldene Marke. Sie ist bis zum Mittag ausgeliehen.", "en": "The golden stamp is pinned to his apron. It is on loan until noon."},
+    {"t": "dir", "when": "h13_zeichen=pfote", "de": "Deine kleine Pfote sitzt genau über dem obersten Knopf.", "en": "Your little paw print sits right above the top button."},
+    {"t": "dir", "when": "h13_zeichen=stern", "de": "Dein schiefer Stern sitzt genau über dem obersten Knopf.", "en": "Your crooked star sits right above the top button."},
+    {"t": "dir", "when": "h13_zeichen=punkt", "de": "Dein Punkt sieht dort aus wie ein sehr kleiner zusätzlicher Knopf.", "en": "Up there, your dot looks like one very small extra button."},
+    {"t": "say", "who": "zimt", "de": "Damit sie drüben sehen, wer noch dazugehört.", "en": "So they can see over there who else belongs with us."},
+    {"t": "choice", "key": "n13_winken", "prompt": {"de": "Herr Zimt hebt eine Hand. Sie bleibt auf halber Höhe stehen.", "en": "Mr Zimt raises one hand. It stops halfway."}, "opts": [{"v": "mitwinken", "de": "Mitwinken", "en": "Wave along", "reply": [{"t": "dir", "de": "Du winkst. Zimt sieht kurz nach, wie man das macht. Dann macht er es genauso, nur mit mehr Mehl.", "en": "You wave. Zimt checks how it's done. Then he does it just the same, only with more flour."}]}, {"v": "eimer", "de": "Den Eimer festhalten", "en": "Hold the bucket steady", "reply": [{"t": "dir", "de": "Du hältst den Eimer fest. Oben wackelt es trotzdem weiter. Das ist die Aufregung.", "en": "You hold the bucket steady. Up top, the wobbling goes on. That's the excitement."}]}]},
+    {"t": "dir", "de": "Gegenüber geht ein Vorhang auf. Dann noch einer. Eine Hand winkt. Eine Pfote. Etwas, das vermutlich ein Geschirrtuch ist.", "en": "Across the way, a curtain opens. Then another. A hand waves. A paw. Something that is probably a tea towel."},
+    {"t": "say", "who": "zimt", "de": "Das sind ja richtig viele. Waren die damals auch schon da?", "en": "There are so many of them. Were they there back then, too?"},
+    {"t": "say", "who": "luna", "de": "Damals haben sie zwei wackelnde Sterne gesehen. Heute sehen sie dich.", "en": "Back then they saw two wobbly stars. Today they see you."},
+    {"t": "dir", "de": "Unten am Teewagen reckt sich eine sehr kleine Hand über die Kante. Sie winkt am längsten.", "en": "Down at the tea trolley, a very small hand stretches over the edge. It waves the longest."},
+    {"t": "say", "who": "milla", "de": "Fürs Protokoll. Ich war auch diesmal die Erste.", "en": "For the record. I was first this time, too."},
+    {"t": "say", "who": "kylie", "de": "Hier links ist noch ein Stück Fenster frei. Ich hab es schon angewärmt.", "en": "There's still a bit of window free here on the left. I've warmed it up already."},
+    {"t": "dir", "de": "Kylie rückt eine Pfotenbreite zur Seite. Ihr passt alle ans Fenster, solange keiner lacht. Es lacht sofort jemand.", "en": "Kylie shifts over by one paw's width. You all fit at the window as long as nobody laughs. Somebody laughs at once."},
+    {"t": "say", "who": "zimt", "de": "Morgen wieder? Nur kurz. Ich bringe den Eimer mit.", "en": "Same again tomorrow? Just briefly. I'll bring the bucket."},
+    {"t": "say", "who": "milla", "de": "Das Dienstpodest.", "en": "The official platform."},
+    {"t": "say", "who": "zimt", "de": "Das Dienstpodest.", "en": "The official platform."}
+   ]
   }
  ],
  "puzzles": [
@@ -723,6 +749,10 @@
      ]
     }
    },
+   "hints": [
+    {"de": "Zähle, was zur Bank hinführt und was zurückkommt. Wie viele Spuren sind dazugekommen?", "en": "Count what leads to the bench and what comes back. How many tracks were added?"},
+    {"de": "Pappsohlen drücken sich nicht rund ab. Vergleiche die Form der Abdrücke.", "en": "Cardboard soles don't leave round prints. Compare the shapes."}
+   ],
    "solution": {
     "de": "Vier Spuren führen zur Bank, sechs zurück. Zwei sind also dazugekommen.\nDie beiden zusätzlichen Spuren sind die schmalen Abdrücke 2 und 5.\nGenau dort passen die beiden Papp-Sohlen.",
     "en": "Four tracks lead to the bench and six lead back, so two were added.\nThe two extra tracks are the narrow prints, 2 and 5.\nThat's exactly where the two cardboard soles fit."
@@ -760,6 +790,10 @@
      ]
     }
    },
+   "hints": [
+    {"de": "Bevor sich jemand setzen kann, muss etwas da sein.", "en": "Before anyone can sit down, something has to be there."},
+    {"de": "Der Schatten fällt erst auf den Brief, wenn niemand mehr im Weg sitzt. Was passiert also zuletzt?", "en": "The shadow only reaches the letter once nobody is sitting in the way. So what happens last?"}
+   ],
    "solution": {
     "de": "Zuerst kommt die kleine Papierbank unter den Baum.\nDann einmal kurz sitzen.\nBeim Aufstehen fällt der Schatten des Blatts auf den Brief.",
     "en": "First the little paper bench goes under the tree.\nThen sit for a moment.\nAs you stand up, the leaf's shadow falls on the letter."
@@ -797,6 +831,10 @@
      ]
     }
    },
+   "hints": [
+    {"de": "Das Licht ist schon da. Such zuerst die Stelle, an der es von allein liegt.", "en": "The light is already there. First find the place where it lies by itself."},
+    {"de": "Am Ende muss es ganz oben im Turm ankommen. Was liegt auf halber Höhe?", "en": "In the end it has to arrive at the very top of the tower. What lies halfway up?"}
+   ],
    "solution": {
     "de": "Das Mondlicht liegt schon auf dem Wasser.\nDer erste Spiegel wirft es hinauf zur Dachrinne.\nDer zweite Spiegel lenkt es von dort in die Linse.",
     "en": "The moonlight is already lying on the water.\nThe first mirror throws it up to the gutter.\nThe second mirror steers it from there into the lens."
@@ -834,6 +872,10 @@
      ]
     }
    },
+   "hints": [
+    {"de": "Lass dich von der Größe nicht täuschen. Auf jedem Etikett steht etwas Genaueres.", "en": "Don't let the size fool you. Each label tells you something more exact."},
+    {"de": "Such zuerst das Blatt mit den wenigsten Adern. Die Größe zählt dabei nicht.", "en": "First find the leaf with the fewest veins. Its size doesn't count."}
+   ],
    "solution": {
     "de": "Nach Größe gelesen fehlt die Unterschrift.\nDas mittlere Blatt hat zwei Adern, das große drei, das kleine fünf.\nIn dieser Reihenfolge ergibt sich ein ganzer Brief mit Unterschrift.",
     "en": "Read by size, the signature is missing.\nThe medium leaf has two veins, the big one three, the small one five.\nIn that order they make a whole letter, signature included."
@@ -864,6 +906,10 @@
      ]
     }
    },
+   "hints": [
+    {"de": "Jeder Mund hat dem Laken etwas zu sagen. Lass keinen auf dem Boden liegen.", "en": "Each mouth has something to say for the sheet. Don't leave any on the ground."},
+    {"de": "Überleg dir, mit welchem Gesicht das Laken aufs Erinnerungsbild soll. Das setzt du zum Schluss auf.", "en": "Think about which face the sheet should wear in the memory picture. Put that one on last."}
+   ],
    "solution": {
     "de": "Jede Reihenfolge ist richtig.\nProbiere alle drei Münder einmal aus.\nJeder Mund bringt das Laken zu einem anderen Satz.",
     "en": "Any order is right.\nTry each of the three mouths once.\nEach mouth gets the sheet to say something different."
@@ -899,6 +945,10 @@
      ]
     }
    },
+   "hints": [
+    {"de": "Der halbe Stern hat keine Eile. Lies alle drei Sätze in Ruhe.", "en": "The half-finished star is in no hurry. Read all three sentences calmly."},
+    {"de": "Welcher Satz klingt heute am freundlichsten? Niemand sieht dir dabei zu.", "en": "Which sentence sounds kindest today? Nobody is watching you choose."}
+   ],
    "solution": {
     "de": "Alle drei Fortsetzungen sind richtig.\nDer halbe Papierstern wartet geduldig, egal welche du wählst.",
     "en": "All three continuations are right.\nThe half-finished paper star waits patiently, whichever one you choose."
@@ -936,6 +986,10 @@
      ]
     }
    },
+   "hints": [
+    {"de": "Fang dort an, wo sich schon vier Sterne gefunden haben.", "en": "Start where four stars have already found each other."},
+    {"de": "Der Rückweg führt nach unten. Welcher Halt liegt dazwischen?", "en": "The way back leads down. Which stop lies in between?"}
+   ],
    "solution": {
     "de": "Zuerst der Rand der Tasse.\nDann der einzelne Stern.\nZuletzt die Linie hinunter zur Tischkante: Das ist der Rückweg.",
     "en": "First the rim of the cup.\nThen the lone star.\nLast, the line down to the edge of the table: that's the way back."
@@ -998,6 +1052,7 @@
   {
    "id": "G01",
    "when": "done:H01",
+   "vague": {"de": "Etwas vom allerersten Tag würde gern noch einmal begrüßt werden.", "en": "Something from the very first day would love to be greeted again."},
    "hint": {
     "de": "Ein Echo ist schlecht im Zählen.",
     "en": "An echo is bad at counting."
@@ -1017,6 +1072,7 @@
   {
    "id": "G02",
    "when": "done:H02",
+   "vague": {"de": "Manche Fragen stellt man lieber dort, wo keiner nachsieht.", "en": "Some questions are asked where nobody is likely to check."},
    "hint": {
     "de": "Die Post hat zwei Seiten.",
     "en": "The post has two sides."
@@ -1046,6 +1102,7 @@
   {
    "id": "G03",
    "when": "done:H02",
+   "vague": {"de": "Nicht alles, was glänzt, ist nur zur Zierde da.", "en": "Not everything shiny is only there for show."},
    "hint": {
     "de": "Der linke Bildrand hat Durst.",
     "en": "The left edge of the picture is thirsty."
@@ -1072,6 +1129,7 @@
   {
    "id": "G04",
    "when": "done:H03",
+   "vague": {"de": "Wer beim Gehen doch noch umkehrt, hört manchmal mehr.", "en": "Change your mind while leaving and you sometimes hear more."},
    "hint": {
     "de": "Drei Schritte sind zu viel.",
     "en": "Three steps are too many."
@@ -1097,6 +1155,7 @@
   {
    "id": "G05",
    "when": "done:H03",
+   "vague": {"de": "Ein kleiner Schaden kann auch ein Talent sein.", "en": "A small flaw can also be a talent."},
    "hint": {
     "de": "Der Henkel hat heute frei.",
     "en": "The handle has the day off."
@@ -1123,6 +1182,7 @@
   {
    "id": "G06",
    "when": "done:H04 & stamp:T10",
+   "vague": {"de": "Zwei Andenken, die sich noch nicht kennen, würden sich gut verstehen.", "en": "Two keepsakes that haven't met yet would get along well."},
    "hint": {
     "de": "Ein kleines Stück vom Ganzen.",
     "en": "A small piece of the whole."
@@ -1149,6 +1209,7 @@
   {
    "id": "G07",
    "when": "done:H05",
+   "vague": {"de": "Etwas bewegt sich, obwohl gar nichts zu hören ist.", "en": "Something moves although there is nothing to hear."},
    "hint": {
     "de": "Man hört es auch mit den Augen.",
     "en": "You can hear it with your eyes, too."
@@ -1168,6 +1229,7 @@
   {
    "id": "G08",
    "when": "done:H06",
+   "vague": {"de": "Eine Kleinigkeit wurde sehr ordentlich verwechselt. Nachhaken kostet nichts.", "en": "A tiny thing was mixed up in a very orderly way. Asking is free."},
    "hint": {
     "de": "Für eine Schraube ziemlich weich.",
     "en": "Rather soft for a screw."
@@ -1194,6 +1256,7 @@
   {
    "id": "G09",
    "when": "done:H09",
+   "vague": {"de": "Nebeneinander ist manchmal nicht nah genug.", "en": "Side by side is sometimes not close enough."},
    "hint": {
     "de": "Zwei Briefe, eine Büroklammer.",
     "en": "Two letters, one paper clip."
@@ -1213,6 +1276,7 @@
   {
    "id": "G10",
    "when": "done:H12",
+   "vague": {"de": "Es lohnt sich, die Blickrichtung zu wechseln.", "en": "It pays to change your point of view."},
    "hint": {
     "de": "Achtzehn kleine Schatten.",
     "en": "Eighteen little shadows."
@@ -1232,6 +1296,7 @@
   {
    "id": "G11",
    "when": "done:H12 & h10_fest=B",
+   "vague": {"de": "Höflichkeit lohnt sich, auch bei Dingen.", "en": "Good manners pay off, even with things."},
    "hint": {
     "de": "Fast pünktlich.",
     "en": "Almost on time."
@@ -1269,6 +1334,7 @@
   {
    "id": "G12",
    "when": "done:H12 & h10_fest=A",
+   "vague": {"de": "Es fehlt noch jemand, den man leicht übersieht.", "en": "Someone is still missing who is easily overlooked."},
    "hint": {
     "de": "Es ist noch ein bisschen Platz am Rand.",
     "en": "There's still a little room at the edge."
@@ -1288,6 +1354,7 @@
   {
    "id": "G13",
    "when": "done:H12 & h10_fest=C",
+   "vague": {"de": "Wer etwas Kleines hinterlässt, bekommt vielleicht Antwort.", "en": "Leave something small behind and you may get an answer."},
    "hint": {
     "de": "Die Fensterscheibe ist eine Leinwand.",
     "en": "The windowpane is a canvas."
@@ -1307,6 +1374,7 @@
   {
    "id": "G14",
    "when": "done:T11.3 & night",
+   "vague": {"de": "Für manche fängt der Feierabend erst an, wenn es dunkel ist.", "en": "For some, the evening off only starts once it is dark."},
    "hint": {
     "de": "Ein Laden, der gar nichts kostet.",
     "en": "A shop that costs nothing at all."
@@ -1326,6 +1394,7 @@
   {
    "id": "G15",
    "when": "done:T12.3 & done:T15.3",
+   "vague": {"de": "Zwei, die nie zusammen geübt haben, finden denselben Takt.", "en": "Two who never practised as a pair find the same beat."},
    "hint": {
     "de": "Zwei aus der Küche.",
     "en": "Two from the kitchen."
@@ -1345,6 +1414,7 @@
   {
    "id": "G16",
    "when": "stamp:T03 & stamp:T08",
+   "vague": {"de": "Zwei Erinnerungen haben denselben Weg hinter sich.", "en": "Two memories have travelled the same way."},
    "hint": {
     "de": "Wer hat den Brief getragen?",
     "en": "Who carried the letter?"
@@ -1364,6 +1434,7 @@
   {
    "id": "G17",
    "when": "done:T13.3",
+   "vague": {"de": "Wer gründlich vorsorgt, sorgt auch für die Vorsorge vor.", "en": "Those who plan ahead properly also plan for the plan."},
    "hint": {
     "de": "Die Reserve unter der Reserve.",
     "en": "The reserve beneath the reserve."
@@ -1383,6 +1454,7 @@
   {
    "id": "G18",
    "when": "stamp:T06 & stamp:T07",
+   "vague": {"de": "Manchmal genügt eine sehr kurze Pause zu zweit.", "en": "Sometimes a very short break for two is enough."},
    "hint": {
     "de": "Eine Minute aus Papier.",
     "en": "A minute made of paper."
@@ -1402,6 +1474,7 @@
   {
    "id": "G19",
    "when": "done:H12",
+   "vague": {"de": "Ganz am Anfang wurde etwas Winziges überlesen.", "en": "Right at the beginning, something tiny was overlooked."},
    "hint": {
     "de": "An den Absender zurück.",
     "en": "Return to sender."
@@ -1433,6 +1506,7 @@
   {
    "id": "G20",
    "when": "done:H12",
+   "vague": {"de": "Wer etwas kurz weglegt, merkt, wer daran hängt.", "en": "Lay something aside for a moment and you'll notice who is attached to it."},
    "hint": {
     "de": "Das gehört zum Haus.",
     "en": "That belongs to the house."

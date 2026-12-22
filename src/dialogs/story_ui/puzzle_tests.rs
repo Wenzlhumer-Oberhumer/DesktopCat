@@ -305,8 +305,7 @@ fn puzzle_input_hints_and_together() {
         if puzzle.easy.is_some() {
             p.click(bi("Knifflig", "Tricky"));
         }
-        let season = id.starts_with('S') && id.len() == 2;
-        assert_eq!(puzzle.hints.len(), if season { 0 } else { 2 }, "{id}");
+        assert_eq!(puzzle.hints.len(), 2, "{id}");
         for (i, h) in puzzle.hints.iter().enumerate() {
             assert!(!p.visible(together));
             let caption = format!("💡 {} {}", bi("Hinweis", "Hint"), i+1);
@@ -448,4 +447,34 @@ fn puzzle_input_replay_practice_writes_nothing_and_can_be_left() {
     let (st, s) = (Story::new(&p.store, "main"), p.u.play.clone().unwrap().scene);
     p.u.start(&st, &s, true, Vec::new(), None);
     assert!(!p.u.pz.practice);
+}
+
+/// The album leads back to the last puzzle, open or solved, and keeps the hints after a restart.
+#[test]
+fn album_finds_the_last_puzzle_with_its_hints() {
+    let (mut p, _motion) = Post::puzzle_game("puzzle_last");
+    let heading = bi("🧩 Letztes Rätsel", "🧩 Last puzzle");
+    let hint = |id: &str| format!("💡 {} 1: {}", bi("Hinweis", "Hint"), story::book().puzzle(id).unwrap().hints[0].get(is_en()));
+    p.click("📒 Album");
+    assert!(!p.visible(heading));
+    p.resume_puzzle("T02");
+    p.resume_puzzle("P01");
+    Story::new(&p.store, "main").set("scene:H03", "done"); // P01 sits in H04
+    p.click(&format!("💡 {} 1", bi("Hinweis", "Hint")));
+    p.reopen();
+    p.click("📒 Album");
+    assert!(p.visible(heading) && p.visible(&hint("P01")));
+    p.click(bi("▶ Weiterrätseln", "▶ Keep puzzling"));
+    assert!(p.u.pz.id == "P01" || p.visible(&hint("P01")));
+    assert!(!p.u.play.as_ref().unwrap().replay && p.visible(&hint("P01")));
+    p.check_hard("P01");
+    p.reopen();
+    p.click("📒 Album");
+    assert!(p.visible(&hint("P01")));
+    let before = snapshot(&p.store);
+    p.click(bi("🧩 Noch einmal üben", "🧩 Practise it again"));
+    assert!(p.u.play.as_ref().unwrap().replay && p.u.pz.practice && p.visible(&hint("P01")));
+    let e = story::book().puzzle("P01").unwrap().easy.as_ref().unwrap();
+    p.click(e.opts[e.answer].get(is_en()));
+    assert_eq!(snapshot(&p.store), before, "practice from the album saves nothing");
 }

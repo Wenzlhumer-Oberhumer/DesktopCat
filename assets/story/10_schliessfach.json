@@ -116,7 +116,7 @@
           "prompt": { "de": "Was soll der Hund lernen?", "en": "What should the dog learn?" },
           "opts": [
             {
-              "v": "abgeben",
+              "v": "abgeben", "echo": {"de": "Porto gibt jetzt alles wieder her. Ich hab ihm meine Maus hingelegt. Er gibt sie her. Ich lege sie hin. Wir haben zu tun.", "en": "Porto gives everything back now. I put my mouse in front of him. He gives it back. I put it there again. We're busy."},
               "de": "Bring ihm bei, Briefe abzugeben",
               "en": "Teach him to hand letters over",
               "reply": [
@@ -124,7 +124,7 @@
               ]
             },
             {
-              "v": "behalten",
+              "v": "behalten", "echo": {"de": "Porto behält seinen Brief. Ich verstehe das. Ich hab unter dem Kissen auch etwas, das nur mir gehört.", "en": "Porto is keeping his letter. I understand. I've got something under the cushion that's only mine, too."},
               "de": "Er darf erst mal einen behalten",
               "en": "He can keep one for now",
               "reply": [
@@ -138,6 +138,33 @@
         { "t": "dir", "de": "Der kleine Spielzeughund bekommt einen Namen: „Porto“. Balu legt sich bei einem erlaubten Besuch manchmal so neben Porto, dass beide Ohrenpaare in dieselbe Richtung zeigen.", "en": "The little toy dog gets a name: “Porto”. On a permitted visit, Balu sometimes lies down next to Porto so that both pairs of ears point the same way." },
         { "t": "reward", "id": "porto", "kind": "furniture", "de": "Porto, der Spielzeughund", "en": "Porto, the toy dog" }
       ]
+    },
+    {
+     "id": "N18", "thread": "n18", "unlock": "done:SF18.5",
+     "title": {"de": "Die erste Runde mit Kollege", "en": "The First Round with a Colleague"},
+     "steps": [
+      {"t": "dir", "de": "Vor der Poststation spannt sich eine kleine Zugleine mit Schleife über den Weg. An einem Ende steht Porto. Am anderen steht Milla sehr gerade.", "en": "Outside the post station, a little pull cord with a bow stretches across the path. Porto stands at one end. At the other stands Milla, very straight."},
+      {"t": "say", "who": "milla", "de": "Dienstgang. Wir üben heute das Vorbeigehen. An einem Hund ohne Räder.", "en": "Official round. Today we are practising walking past. Past a dog without wheels."},
+      {"t": "say", "who": "milla", "de": "Balu kenne ich im Sitzen. Hachi kommt immer gerannt.", "en": "I know Balu sitting down. Hachi always comes running."},
+      {"t": "dir", "de": "Am Ende der Gasse biegt ein rotes Tuch um die Ecke. Dann zwei Ohren. Dann alles andere auf einmal.", "en": "At the end of the lane, a red scarf comes round the corner. Then two ears. Then everything else at once."},
+      {"t": "say", "who": "hachi", "de": "Wuff! Guten Morgen! Ich hab gar keinen Brief, ich wollte nur … oh. Der hat ja Räder.", "en": "Woof! Good morning! I haven't even got a letter, I only wanted … oh. That one has wheels."},
+      {"t": "dir", "de": "Milla macht einen Schritt hinter Porto. Er reicht ihr ungefähr bis zum Knie. Es ist kein besonders gutes Versteck.", "en": "Milla takes one step behind Porto. He comes up to about her knee. It isn't a very good hiding place."},
+      {"t": "choice", "key": "n18_hilfe", "prompt": {"de": "Milla sieht zu dir.", "en": "Milla looks at you."}, "opts": [{"v": "daneben", "de": "Dich neben Milla hocken", "en": "Crouch down next to Milla", "reply": [{"t": "dir", "de": "Du hockst dich neben sie. Jetzt ist Hachi für euch beide gleich groß.", "en": "You crouch down beside her. Now Hachi is the same size for both of you."}]}, {"v": "sitzen", "de": "Hachi bitten, sich hinzusetzen", "en": "Ask Hachi to sit down", "reply": [{"t": "dir", "de": "Hachi sitzt sofort. Nur dem Schwanz hat es keiner gesagt. Er fegt die halbe Gasse.", "en": "Hachi sits at once. Only nobody told his tail. It sweeps half the lane."}]}]},
+      {"t": "action", "id": "n18_stempel", "de": "Portos Stempel drücken", "en": "Press Porto's stamp"},
+      {"t": "dir", "when": "sf18_ende=abgeben", "de": "Wuff, sagt Porto. Sein Maul klappt auf. Er hält Hachi eine Postkarte hin.", "en": "Woof, says Porto. His mouth flips open. He holds out a postcard to Hachi."},
+      {"t": "say", "who": "hachi", "when": "sf18_ende=abgeben", "de": "Für mich? Sonst bin ich immer der mit der Tasche.", "en": "For me? I'm usually the one with the bag."},
+      {"t": "dir", "when": "sf18_ende=behalten", "de": "Wuff, sagt Porto. Aus seinem Maul schaut eine Ecke Papier. Mehr gibt er nicht her.", "en": "Woof, says Porto. A corner of paper peeks out of his mouth. That's all he's giving away."},
+      {"t": "say", "who": "hachi", "when": "sf18_ende=behalten", "de": "Der passt aber gut auf. Ich lauf auch gleich langsamer. Also … gleich.", "en": "He's guarding that really well. I'll slow down too, in a minute. Well … in a minute."},
+      {"t": "dir", "de": "Milla zieht einen Umschlag aus der Tasche und hält ihn Hachi hin. Ihre Hand zittert. Der Umschlag macht mit. Hachi nimmt ihn so vorsichtig, als wäre er ein warmes Brötchen.", "en": "Milla takes an envelope from her bag and holds it out to Hachi. Her hand is trembling. The envelope joins in. Hachi takes it as gently as if it were a warm bread roll."},
+      {"t": "dir", "de": "Dann legt er ihn ihr wieder in die Hand. Eine Ecke ist nass.", "en": "Then he lays it back in her hand. One corner is wet."},
+      {"t": "say", "who": "hachi", "de": "Zugestellt!", "en": "Delivered!"},
+      {"t": "say", "who": "milla", "de": "Er hat ihn wiedergegeben. Beide Kollegen haben sich vorschriftsmäßig verhalten.", "en": "He gave it back. Both colleagues have acted in accordance with the regulations."},
+      {"t": "dir", "de": "Sie sieht auf ihre Hand. Sie zittert nicht mehr.", "en": "She looks at her hand. It has stopped trembling."},
+      {"t": "say", "who": "milla", "de": "In dem Brief stand, ich soll einfach weitermachen. Das trage ich heute in den Dienstplan ein.", "en": "The letter said I should just carry on. I'm putting that on today's rota."},
+      {"t": "say", "who": "kylie", "de": "Er ist viel größer als Porto. Aber beide gucken, als gäbe es gleich Frühstück.", "en": "He's much bigger than Porto. But they both look as if breakfast was coming any minute."},
+      {"t": "dir", "de": "Am Abend steht wieder die kleine Visitenkarte an der Tür. Jemand hat mit blauer Tinte einen einzigen Buchstaben ergänzt.", "en": "That evening, the little business card is propped against the door again. Someone has added a single letter in blue ink."},
+      {"t": "note", "de": "Fensterbankpost\nMilla und Kollegen\nBeißen nur in Papier", "en": "Windowsill Post\nMilla and Colleagues\nWe only bite paper"}
+     ]
     }
   ],
   "puzzles": [

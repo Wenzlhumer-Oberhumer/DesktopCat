@@ -34,15 +34,15 @@
         {"t": "choice", "key": "h01_geste",
           "prompt": {"de": "Deine erste Geste. Sie wird für das letzte Kapitel gespeichert.", "en": "Your first gesture. It will be remembered for the last chapter."},
           "opts": [
-            {"v": "pfote", "de": "Pfötchen geben", "en": "Give a paw",
+            {"v": "pfote", "echo": {"de": "Ich hab meine Pfoten nachgezählt. Die eine, die du gehalten hast, ist immer noch die wärmste.", "en": "I counted my paws again. The one you held is still the warmest."}, "de": "Pfötchen geben", "en": "Give a paw",
               "reply": [
                 {"t": "dir", "de": "Kylie legt ihre winzige Pfote in deine Hand. Sie ist noch ein bisschen eierwarm.", "en": "Kylie puts her tiny paw in your hand. It's still a little egg-warm."}
               ]},
-            {"v": "nase", "de": "Nase an Nase", "en": "Nose to nose",
+            {"v": "nase", "echo": {"de": "Meine Nase hat deine gesucht und die Fensterscheibe gefunden. Du bist weicher.", "en": "My nose went looking for yours and found the windowpane. You're softer."}, "de": "Nase an Nase", "en": "Nose to nose",
               "reply": [
                 {"t": "dir", "de": "Kylie streckt sich und stupst ihre Nase gegen deine.", "en": "Kylie stretches up and boops her nose against yours."}
               ]},
-            {"v": "platz", "de": "Ein Stück Platz lassen", "en": "Leave a bit of room",
+            {"v": "platz", "echo": {"de": "Du hast mir am ersten Tag Platz gelassen. Ich hab mich probehalber ganz hineingelegt. Es ist noch genug für dich da.", "en": "You left me room on the first day. I've tried lying in all of it. There's still enough left for you."}, "de": "Ein Stück Platz lassen", "en": "Leave a bit of room",
               "reply": [
                 {"t": "dir", "de": "Du lässt ihr ein Stück Platz. Nach einer Weile setzt sich Kylie von selbst neben dich.", "en": "You leave her a bit of room. After a while Kylie sits down beside you all on her own."}
               ]}
@@ -118,11 +118,11 @@
         {"t": "choice", "key": "h03_weg",
           "prompt": {"de": "Du kannst den Schlüssel ausleihen oder Zimt bitten, den Saal für euch aufzuschließen. Beide Wege kosten nichts.", "en": "You can borrow the key or ask Zimt to unlock the hall for you. Neither way costs anything."},
           "opts": [
-            {"v": "schluessel", "de": "Den Schlüssel ausleihen", "en": "Borrow the key",
+            {"v": "schluessel", "echo": {"de": "Wir haben uns den Schlüssel ja selbst geliehen. Am Band habe ich nur einmal geleckt. Zucker.", "en": "We did borrow the key ourselves. I only licked the ribbon once. Sugar."}, "de": "Den Schlüssel ausleihen", "en": "Borrow the key",
               "reply": [
                 {"t": "dir", "companion": true, "de": "Zimt knotet eine Zuckerschnur an den Schlüssel. Daraus wird ein Schlüsselband für Kylie.", "en": "Zimt knots a sugar string to the key. It becomes a key lanyard for Kylie."}
               ]},
-            {"v": "begleitung", "de": "Zimt bitten, den Saal aufzuschließen", "en": "Ask Zimt to unlock the hall",
+            {"v": "begleitung", "echo": {"de": "Gut, dass du Herrn Zimt gefragt hast. Er schließt sehr freundlich auf. Mein linkes Ohr riecht noch nach Mehl.", "en": "I'm glad you asked Mr Zimt. He unlocks doors very kindly. My left ear still smells of flour."}, "de": "Zimt bitten, den Saal aufzuschließen", "en": "Ask Zimt to unlock the hall",
               "reply": [
                 {"t": "say", "who": "zimt", "de": "Dann komm ich mit. Wenn's drauf ankommt, halt ich euch die Tür auf.", "en": "Then I'll come along. When it matters, I'll hold the door for you."}
               ]}
@@ -202,15 +202,15 @@
         {"t": "say", "who": "luna", "de": "Hast du schon mal sehr lange so getan, als würdest du gleich anfangen, ein Buch zu lesen?", "en": "Have you ever spent a very long time pretending you were just about to start reading a book?"},
         {"t": "choice", "key": "h05_antwort",
           "opts": [
-            {"v": "platz", "de": "Soll ich mich kurz links von dir hinsetzen?", "en": "Shall I sit down on your left for a bit?",
+            {"v": "platz", "echo": {"de": "Du wolltest dich bei Luna links hinsetzen. Links ist ein guter Platz. Ich hab ihn geprüft.", "en": "You offered to sit on Luna's left. Left is a good place. I've tested it."}, "de": "Soll ich mich kurz links von dir hinsetzen?", "en": "Shall I sit down on your left for a bit?",
               "reply": [
                 {"t": "dir", "de": "Luna schiebt den Blumentopf zur Seite.", "en": "Luna pushes the flowerpot aside."}
               ]},
-            {"v": "seil", "de": "Darf ich das Seil sehen?", "en": "May I see the rope?",
+            {"v": "seil", "echo": {"de": "Lunas Seilfaser liegt noch da. Ich hab nicht damit gespielt. Also, nicht mit beiden Enden.", "en": "Luna's bit of rope is still there. I didn't play with it. Well, not with both ends."}, "de": "Darf ich das Seil sehen?", "en": "May I see the rope?",
               "reply": [
                 {"t": "dir", "de": "Luna gibt dir eine gestreifte Seilfaser.", "en": "Luna gives you a striped fibre from the rope."}
               ]},
-            {"v": "buch", "de": "Wir müssen heute gar nichts klären.", "en": "We don't have to sort anything out today.",
+            {"v": "buch", "echo": {"de": "Du hast zu Luna gesagt, ihr müsst heute gar nichts klären. Das hab ich mir gemerkt. Fürs Aufräumen.", "en": "You told Luna nothing had to be sorted out today. I've made a note of that. For tidying up."}, "de": "Wir müssen heute gar nichts klären.", "en": "We don't have to sort anything out today.",
               "reply": [
                 {"t": "dir", "de": "Luna schließt das Fenster und öffnet es noch einmal.", "en": "Luna closes the window and opens it once more."},
                 {"t": "say", "who": "luna", "de": "Würdest du dann das Buch hierlassen?", "en": "Would you leave the book here, then?"}
@@ -244,11 +244,11 @@
         {"t": "choice", "key": "h06_fund",
           "prompt": {"de": "Was machst du mit dem Fäustling?", "en": "What do you do with the mitten?"},
           "opts": [
-            {"v": "foto", "de": "Den Fäustling zunächst fotografieren", "en": "Photograph the mitten first",
+            {"v": "foto", "echo": {"de": "Auf deinem Foto vom Fäustling ist unten rechts ein Ohr. Das ist kein Fehler. Das bin ich.", "en": "There's an ear at the bottom right of your mitten photo. That's not a mistake. That's me."}, "de": "Den Fäustling zunächst fotografieren", "en": "Photograph the mitten first",
               "reply": [
                 {"t": "dir", "de": "Du fotografierst den Fäustling, ohne ihn zu berühren.", "en": "You photograph the mitten without touching it."}
               ]},
-            {"v": "loeffel", "de": "Den Fäustling vorsichtig über einen Holzlöffel stülpen", "en": "Carefully slip the mitten over a wooden spoon",
+            {"v": "loeffel", "echo": {"de": "Der Fäustling hat auf dem Holzlöffel ausgesehen, als würde er winken. Ich hab lieber zurückgewinkt.", "en": "On the wooden spoon, the mitten looked as if it was waving. I waved back, just in case."}, "de": "Den Fäustling vorsichtig über einen Holzlöffel stülpen", "en": "Carefully slip the mitten over a wooden spoon",
               "reply": [
                 {"t": "dir", "de": "Du stülpst den Fäustling vorsichtig über einen Holzlöffel. Er hängt daran wie eine sehr müde Handpuppe.", "en": "You carefully slip the mitten over a wooden spoon. It hangs there like a very tired hand puppet."}
               ]}
@@ -282,15 +282,15 @@
         {"t": "say", "who": "narrator", "de": "Der Stoff wurde später für viele neue Kissen verwendet. Kylie war zu diesem Zeitpunkt noch nicht geschlüpft.", "en": "The fabric was later used for lots of new cushions. Kylie hadn't hatched yet at that time."},
         {"t": "choice", "key": "h07_beistand",
           "opts": [
-            {"v": "bleiben", "de": "Ich kann bei dir bleiben", "en": "I can stay with you",
+            {"v": "bleiben", "echo": {"de": "Du hast zu Milla gesagt, dass du bleiben kannst. Ich übe das auch gerade. Auf deinem Fuß.", "en": "You told Milla you could stay. I'm practising that too. On your foot."}, "de": "Ich kann bei dir bleiben", "en": "I can stay with you",
               "reply": [
                 {"t": "dir", "de": "Milla rückt ein Stück, damit du neben ihr Platz hast.", "en": "Milla shifts over a little so there's room for you beside her."}
               ]},
-            {"v": "aufschreiben", "de": "Wir schreiben es zusammen auf", "en": "Let's write it down together",
+            {"v": "aufschreiben", "echo": {"de": "Du wolltest es mit Milla zusammen aufschreiben. Falls mal ein Strich fehlt, mein Schwanz kann Striche.", "en": "You offered to write it down with Milla. If you're ever short of a line, my tail does lines."}, "de": "Wir schreiben es zusammen auf", "en": "Let's write it down together",
               "reply": [
                 {"t": "dir", "de": "Milla nimmt einen Stift aus der Tasche und hält ihn sehr fest.", "en": "Milla takes a pencil out of her bag and holds it very tightly."}
               ]},
-            {"v": "selbst", "de": "Möchtest du es Luna selbst erzählen?", "en": "Would you like to tell Luna yourself?",
+            {"v": "selbst", "echo": {"de": "Du hast Milla gefragt, ob sie es selbst erzählen möchte. Ich hätte es sofort herausgemaunzt. Gut, dass du zuerst dran warst.", "en": "You asked Milla if she wanted to tell it herself. I'd have meowed it right out. Good thing you went first."}, "de": "Möchtest du es Luna selbst erzählen?", "en": "Would you like to tell Luna yourself?",
               "reply": [
                 {"t": "dir", "de": "Milla nickt, bevor du ganz ausgeredet hast.", "en": "Milla nods before you've even finished."}
               ]}
@@ -317,15 +317,15 @@
         {"t": "choice", "key": "h08_weg",
           "prompt": {"de": "Drei gleichwertige Wege bestimmen den weiteren Verlauf.", "en": "Three equally good ways decide what happens next."},
           "opts": [
-            {"v": "milla", "de": "Milla zuerst", "en": "Milla first",
+            {"v": "milla", "echo": {"de": "Milla hat ihren eigenen Satz durchgestrichen. Ich hab danach auch einen gestrichen. „Nicht auf den Tisch.“", "en": "Milla crossed out her own sentence. So I crossed one out too. “Not on the table.”"}, "de": "Milla zuerst", "en": "Milla first",
               "reply": [
                 {"t": "dir", "de": "Milla streicht ihre eigene Bedingung. Sie trägt den Brief selbst zum Fenster.", "en": "Milla crosses out her own condition. She carries the letter to the window herself."}
               ]},
-            {"v": "luna", "de": "Luna zuerst", "en": "Luna first",
+            {"v": "luna", "echo": {"de": "Luna hat ihren Strich mit der Zugmarke ganz gerade gezogen. Meiner wird immer eine Kurve. Ich nenne sie Schwanz.", "en": "Luna used the bell pull to draw her line perfectly straight. Mine always turns into a curve. I call it a tail."}, "de": "Luna zuerst", "en": "Luna first",
               "reply": [
                 {"t": "dir", "de": "Du erklärst Luna nur den Mechanismus. Luna zieht die Zugmarke wie ein Lineal über ihren eigenen Vermerk und streicht ihn.", "en": "You only explain the mechanism to Luna. Luna draws the pull tag across her own note like a ruler and crosses it out."}
               ]},
-            {"v": "neu", "de": "Ein neuer Anfang", "en": "A new beginning",
+            {"v": "neu", "echo": {"de": "Ein ganz normaler Brief mit „Guten Morgen“ hat alles in Gang gebracht. Ich sage das jetzt öfter. Guten Morgen.", "en": "One ordinary letter saying “Good morning” got everything moving. I say it more often now. Good morning."}, "de": "Ein neuer Anfang", "en": "A new beginning",
               "reply": [
                 {"t": "dir", "de": "Kein alter Umschlag wird verändert. Milla fragt, ob sie einen gewöhnlichen Brief mit „Guten Morgen“ schreiben darf.", "en": "No old envelope is changed. Milla asks whether she may write an ordinary letter that says “Good morning.”"}
               ]}
@@ -355,11 +355,11 @@
         {"t": "choice", "key": "h09_vorlesen",
           "prompt": {"de": "Milla und Luna halten ihre geöffneten Briefe. Möchtest du fragen, ob sie je eine Zeile vorlesen?", "en": "Milla and Luna are holding their opened letters. Would you like to ask whether they'll each read out one line?"},
           "opts": [
-            {"v": "ja", "de": "Fragen, ob jede eine Zeile vorliest", "en": "Ask whether each will read one line",
+            {"v": "ja", "echo": {"de": "Du hast erst gefragt und dann zugehört. Ich mache es sonst andersherum. Deins ist besser.", "en": "You asked first and then listened. I usually do it the other way round. Yours is better."}, "de": "Fragen, ob jede eine Zeile vorliest", "en": "Ask whether each will read one line",
               "reply": [
                 {"t": "dir", "de": "Beide Tiere erlauben ausdrücklich, je eine Zeile vorzulesen.", "en": "Both of them expressly agree to read out one line each."}
               ]},
-            {"v": "nein", "de": "Ihnen ihre Privatsphäre lassen", "en": "Leave them their privacy",
+            {"v": "nein", "echo": {"de": "Du hast nicht wissen wollen, was in den Briefen steht. Ich auch nicht. Nur meine Ohren waren kurz anderer Meinung.", "en": "You didn't ask what was in the letters. Neither did I. My ears just briefly disagreed."}, "de": "Ihnen ihre Privatsphäre lassen", "en": "Leave them their privacy",
               "reply": [
                 {"t": "dir", "de": "Du lässt ihnen ihre Privatsphäre. Beide lesen still. Ab und zu raschelt Papier.", "en": "You leave them their privacy. Both read in silence. Now and then paper rustles."}
               ]}
@@ -378,11 +378,11 @@
         {"t": "choice", "key": "h09_besuch", "later": true,
           "prompt": {"de": "Nun darfst du einen Besuch für beide bestätigen.", "en": "Now you may confirm a visit for the two of them."},
           "opts": [
-            {"v": "besuch", "de": "Besuch für beide bestätigen", "en": "Confirm the visit for both",
+            {"v": "besuch", "echo": {"de": "Du hast den beiden den Besuch zugesagt. Ich habe dafür einen Stuhl vorgewärmt. Danach wollte ich ihn nicht mehr hergeben.", "en": "You said yes to their visit. I warmed up a chair for it. Then I didn't want to give it back."}, "de": "Besuch für beide bestätigen", "en": "Confirm the visit for both",
               "reply": [
                 {"t": "dir", "de": "Milla und Luna bleiben am selben Tisch sitzen. Zwischen ihnen liegt noch immer der Löffel.", "en": "Milla and Luna stay sitting at the same table. The spoon still lies between them."}
               ]},
-            {"v": "post", "de": "Heute lieber per Post", "en": "Rather by post today",
+            {"v": "post", "echo": {"de": "Manchmal ist per Post genau nah genug. Ich schreib dir auch was. Es ist ein Pfotenabdruck.", "en": "Sometimes by post is exactly close enough. I'll write you something too. It's a paw print."}, "de": "Heute lieber per Post", "en": "Rather by post today",
               "reply": [
                 {"t": "dir", "de": "Sie wechseln die letzten Zeilen in zwei kurzen Briefen. Die Versöhnung gehört ihnen auch dann.", "en": "They exchange the last lines in two short letters. The reconciliation is still theirs."}
               ]}
@@ -463,9 +463,9 @@
         {"t": "choice", "key": "h10_fest",
           "prompt": {"de": "Noch sitzt niemand. Bleibt es bei dieser Festart?", "en": "Nobody's sitting down yet. Are you sticking with this kind of party?"},
           "opts": [
-            {"v": "A", "de": "Langer Tisch", "en": "The long table"},
-            {"v": "B", "de": "Wanderfrühstück", "en": "Travelling breakfast"},
-            {"v": "C", "de": "Fensterfrühstück", "en": "Window breakfast"}
+            {"v": "A", "echo": {"de": "Am langen Tisch war überall noch ein bisschen Platz. Ich weiß das. Ich hab ihn ausprobiert.", "en": "There was a little room all along the big table. I know. I tried it out."}, "de": "Langer Tisch", "en": "The long table"},
+            {"v": "B", "echo": {"de": "Der Korb ist losgezogen und voller zurückgekommen. So möchte ich auch mal verreisen.", "en": "The basket set off and came back fuller. That's how I'd like to travel, too."}, "de": "Wanderfrühstück", "en": "Travelling breakfast"},
+            {"v": "C", "echo": {"de": "Hinter jedem Fenster war ein anderes Licht. An unserem ist noch mein Nasenabdruck. Bitte nicht putzen.", "en": "There was a different light in every window. Ours still has my nose print on it. Please don't wipe it off."}, "de": "Fensterfrühstück", "en": "Window breakfast"}
           ]},
         {"t": "puzzle", "id": "H10A", "when": "h10_fest=A & !solved:H10A & !replay"},
         {"t": "puzzle", "id": "H10B", "when": "h10_fest=B & !solved:H10B & !replay"},
@@ -650,7 +650,7 @@
       },
       "hints": [
         {"de": "Zimt: „Wer am kleinsten ist, braucht am meisten Höhe.“", "en": "Zimt: “Whoever is smallest needs the most height.”"},
-        {"de": "Zimt: „Das hohe Kissen für den kleinsten Gast. Der Größte kommt auch vom Boden aus an den Tisch.“", "en": "Zimt: “The high cushion for the smallest guest. The biggest can reach the table from the floor.”"}
+        {"de": "Zimt: „Frag dich zuerst, wer ganz ohne meine Hilfe an den Tisch kommt.“", "en": "Zimt: “First ask yourself who can reach the table without any help from me.”"}
       ],
       "solution": {
         "de": "Der kleinste Gast braucht den höchsten Sitz: das hohe Kissen.\nDer mittlere Gast bekommt den niedrigen Schemel.\nDer größte Gast reicht auch von der freien Bodenmatte an den Tisch.",
@@ -673,7 +673,7 @@
       },
       "hints": [
         {"de": "Zimt: „Was am meisten aushält, kommt nach unten.“", "en": "Zimt: “Whatever can take the most goes at the bottom.”"},
-        {"de": "Zimt: „Die Brotdose unten. Und Beeren mögen nichts auf dem Kopf.“", "en": "Zimt: “The lunch box at the bottom. And berries don't like anything on their heads.”"}
+        {"de": "Zimt: „Stell dir vor, der Korb macht einen Hüpfer. Wer würde sich da als Erstes beschweren?“", "en": "Zimt: “Imagine the basket gives a little hop. Who would complain first?”"}
       ],
       "solution": {
         "de": "Die geschlossene Brotdose ist am festesten. Sie kommt nach unten.\nDie weichen Servietten polstern in der Mitte.\nDie Beeren kommen obenauf. Nichts liegt auf ihnen.",
@@ -694,8 +694,8 @@
         }
       },
       "hints": [
-        {"de": "Zimt: „Hier gibt's kein Falsch. Hauptsache, man sieht alles von drüben.“", "en": "Zimt: “There's no wrong here. As long as you can see everything from across the street.”"},
-        {"de": "Zimt: „Nimm alle drei. Wo sie hängen, entscheidest du.“", "en": "Zimt: “Use all three. Where they hang is up to you.”"}
+        {"de": "Zimt: „Geh in Gedanken einmal über die Straße und guck von drüben.“", "en": "Zimt: “Cross the street in your mind and look from over there.”"},
+        {"de": "Zimt: „Mir ist nur wichtig, dass am Ende nichts mehr auf der Fensterbank herumliegt.“", "en": "Zimt: “All I care about is that nothing is left lying on the windowsill.”"}
       ],
       "solution": {
         "de": "Jede Anordnung ist richtig.\nAlle drei Zeichen kommen ins Fenster: die zwei Sterne, die Papierkatze und die Tasse.",

@@ -331,3 +331,78 @@ fn post_input_after_breakfast_notes_photo_and_local_letter() {
     p.click(bi("Änderungen verwerfen", "Discard changes"));
     assert!(p.u.future_draft.is_none());
 }
+
+#[test]
+fn post_input_kylie_comes_back_once() {
+    let mut p = Post::new("post_echo", false);
+    let thanks = bi("💛 Danke, Kylie", "💛 Thank you, Kylie");
+    let st = Story::new(&p.store, "main");
+    st.set("scene:T01.3", "done");
+    assert!(st.choose("t01_wahl", "burg"));
+    assert!(!p.visible(thanks), "not on the day of the decision");
+    Story::new(&p.store, "main").set("decided:t01_wahl", "2020-01-01");
+    p.reopen();
+    let line = choice_opts("T01.3", "t01_wahl")[1].echo.clone().unwrap();
+    assert!(p.visible(line.get(is_en())));
+    p.click(thanks);
+    assert!(!p.visible(thanks));
+    p.reopen();
+    assert!(!p.visible(thanks) && !p.visible(line.get(is_en())));
+}
+
+/// Every vague hint is reachable by asking again; before that nothing of it is painted.
+#[test]
+fn post_input_vague_hints_only_on_request() {
+    let mut p = Post::new("post_vague", false);
+    let ask = bi("💭 Vager Hinweis", "💭 Vague hint");
+    Story::new(&p.store, "main").set("found:G01", "1");
+    let hints: Vec<String> = story::book().secrets.iter().map(|s| format!("💭 {}", s.vague.get(is_en()))).collect();
+    p.click("📒 Album");
+    let before = snapshot(&p.store);
+    assert!(hints.iter().all(|h| !p.visible(h)));
+    let mut told = std::collections::HashSet::new();
+    for _ in 0..19 {
+        p.click(ask);
+        let labels = p.frame(vec![]);
+        let now: Vec<&String> = hints.iter().filter(|h| labels.iter().any(|(t, _)| t == *h)).collect();
+        assert_eq!(now.len(), 1, "one at a time");
+        told.insert(now[0].clone());
+        assert!(labels.iter().all(|(t, _)| !story::book().secrets.iter().any(|s| s.id != "G01" && (t.contains(&s.id) || t == trail_target(&s.id)))));
+    }
+    assert!(told.len() == 19 && !told.contains(&hints[0]), "found ones are not hinted at");
+    assert_eq!(snapshot(&p.store), before);
+}
+
+#[test]
+fn vague_hints_never_repeat_the_trail_object() {
+    for s in &story::book().secrets {
+        let target = trail_target(&s.id).to_lowercase();
+        let vague = s.vague.get(is_en()).to_lowercase();
+        assert!(!target.split_whitespace().any(|w| w.chars().count() >= 4 && vague.contains(w)), "{}: {vague} / {target}", s.id);
+    }
+}
+
+#[test]
+fn post_input_encounter_after_each_bonus_ending() {
+    for (after, id, key, picks) in [("H13", "N13", "h13_zeichen", vec!["pfote", "stern", "punkt"]), ("SF18.5", "N18", "sf18_ende", vec!["abgeben", "behalten"])] {
+        for (route, v) in picks.iter().enumerate() {
+            let mut p = Post::new("post_encounter", false);
+            let st = Story::new(&p.store, "main");
+            st.set(&format!("scene:{after}"), "done");
+            st.set(key, v);
+            let scene = story::book().scene(id).unwrap();
+            let open = format!("▶ {}", scene.title.get(is_en()));
+            p.click("📒 Album");
+            p.click(&open);
+            let painted = finish_book_scene(&mut p, route);
+            for x in &scene.steps {
+                let Some(w) = x.when.as_deref() else { continue };
+                let (StepKind::Dir { text } | StepKind::Say { text, .. }) = &x.kind else { continue };
+                assert_eq!(painted.iter().any(|t| t == text.get(is_en())), w == format!("{key}={v}"), "{id} {v}: {w}");
+            }
+            p.click(bi("Zurück zur Post", "Back to the post"));
+            assert!(!p.visible(&open), "told once; it stays under Watch again");
+            assert!(p.visible(&format!("▶ {id} · {}", scene.title.get(is_en()))));
+        }
+    }
+}

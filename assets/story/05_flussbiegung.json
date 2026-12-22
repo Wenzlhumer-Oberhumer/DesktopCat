@@ -120,7 +120,7 @@
      },
      "opts": [
       {
-       "v": "zeichnung",
+       "v": "zeichnung", "echo": {"de": "Unter Rokis Zeichnung steht jetzt sein Name. Ich hab unter das Sofa auch meinen gesetzt. Mit den Krallen. Klein.", "en": "Roki's name is under his drawing now. I put mine under the sofa. With my claws. In small print."},
        "de": "Eine kleine Werkstattzeichnung",
        "en": "A small workshop drawing",
        "reply": [
@@ -132,7 +132,7 @@
        ]
       },
       {
-       "v": "hoerstation",
+       "v": "hoerstation", "echo": {"de": "Roki kann man jetzt auf Knopfdruck hören. Bei mir geht das auch. Der Knopf ist hinterm Ohr.", "en": "You can hear Roki at the push of a button now. That works with me too. The button's behind my ear."},
        "de": "Eine Hörstation mit seiner Erklärung",
        "en": "A listening station with his explanation",
        "reply": [
@@ -339,7 +339,7 @@
      },
      "opts": [
       {
-       "v": "lichtpunkte",
+       "v": "lichtpunkte", "echo": {"de": "Keros stilles Stück war so leise, dass ich mein Schnurren ausgemacht habe. Dann ist es von allein wieder angegangen.", "en": "Kero's quiet piece was so quiet that I switched off my purr. Then it came back on by itself."},
        "de": "Ein stilles Stück mit Lichtpunkten",
        "en": "A quiet piece with points of light",
        "reply": [
@@ -351,7 +351,7 @@
        ]
       },
       {
-       "v": "wortwechsel",
+       "v": "wortwechsel", "echo": {"de": "Quak. Pause. Quak. Ich hab das mit Miau versucht. Bei mir ist die Pause das Schwierige.", "en": "Ribbit. Pause. Ribbit. I tried it with meow. For me the pause is the hard part."},
        "de": "Ein neuer Wortwechsel aus Quak und Pause",
        "en": "A new exchange of croaks and pauses",
        "reply": [
@@ -532,7 +532,7 @@
      },
      "opts": [
       {
-       "v": "papier",
+       "v": "papier", "echo": {"de": "Von Flockes Papierschnee hab ich noch ein Stück am Schwanz. Es schmilzt nicht. Ich hab extra gewartet.", "en": "I've still got a bit of Flocke's paper snow on my tail. It isn't melting. I waited specially."},
        "de": "Einen Winter aus gelochtem Papier",
        "en": "A winter out of punched paper",
        "reply": [
@@ -544,7 +544,7 @@
        ]
       },
       {
-       "v": "daumenkino",
+       "v": "daumenkino", "echo": {"de": "In Flockes Daumenkino springt sie jedes Mal wieder los. Ich hab ganz schnell geblättert, damit sie nicht friert.", "en": "In Flocke's flip book she jumps off again every single time. I flipped it very fast so she wouldn't get cold."},
        "de": "Ein kleines Daumenkino von ihrem ersten Schneesprung",
        "en": "A little flip book of her first leap into the snow",
        "reply": [
@@ -718,7 +718,7 @@
      },
      "opts": [
       {
-       "v": "gast",
+       "v": "gast", "echo": {"de": "Kakao hat eine zweite Tasse hingestellt, einfach so. Ich hab meinen Napf auch mal zur Tür gedreht. Für dich.", "en": "Kakao put out a second cup, just like that. I've turned my bowl towards the door as well. For you."},
        "de": "Eine zweite Tasse für einen Gast vormerken",
        "en": "Put a second cup aside for a guest",
        "reply": [
@@ -730,7 +730,7 @@
        ]
       },
       {
-       "v": "sitzen",
+       "v": "sitzen", "echo": {"de": "Du bist bei Kakao sitzen geblieben. Ich kenne das. Meistens bin ich der Grund, warum du nicht aufstehst.", "en": "You stayed sitting with Kakao. I know how that goes. I'm usually the reason you can't get up."},
        "de": "Bei Kakao sitzen bleiben",
        "en": "Stay sitting with Kakao",
        "reply": [

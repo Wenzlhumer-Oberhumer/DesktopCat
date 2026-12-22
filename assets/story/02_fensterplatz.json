@@ -115,7 +115,7 @@
      },
      "opts": [
       {
-       "v": "decke",
+       "v": "decke", "echo": {"de": "Du hast die Decke festgehalten. Meine Füße haben es einander erzählt. Jetzt wollen alle vier.", "en": "You held the blanket for me. My feet told each other. Now all four want a turn."},
        "de": "Ich halte die Decke fest",
        "en": "I'll hold the blanket down",
        "reply": [
@@ -127,7 +127,7 @@
        ]
       },
       {
-       "v": "burg",
+       "v": "burg", "echo": {"de": "Unsere Deckenburg braucht noch einen zweiten Ausgang. Ich bin im ersten eingeschlafen.", "en": "Our blanket fort needs a second exit. I fell asleep in the first one."},
        "de": "Wir bauen eine Deckenburg",
        "en": "Let's build a blanket fort",
        "reply": [
@@ -291,12 +291,12 @@
      },
      "opts": [
       {
-       "v": "taktgeber",
+       "v": "taktgeber", "echo": {"de": "Lunas Schuh klopft jetzt den Takt. Ich wollte mitklopfen. Vier Pfoten sind dafür zu viele.", "en": "Luna's shoe taps the beat now. I wanted to tap along. Four paws are too many for that."},
        "de": "Taktgeber",
        "en": "Metronome"
       },
       {
-       "v": "blumentopf",
+       "v": "blumentopf", "echo": {"de": "In Lunas Schuh wohnt ein Gänseblümchen. Ich hab mir auch einen Schuh gesucht. Er war besetzt. Von mir.", "en": "A daisy lives in Luna's shoe. I found a shoe as well. It was taken. By me."},
        "de": "Blumentopf",
        "en": "Flowerpot"
       }
@@ -455,12 +455,12 @@
      },
      "opts": [
       {
-       "v": "adresse",
+       "v": "adresse", "echo": {"de": "Hachis Adresse schwimmt jetzt. Ich hab überlegt, ob ich auch eine will. Meine soll trocken sein.", "en": "Hachi's address floats now. I wondered if I'd like one too. I'd want mine dry."},
        "de": "Eine neue Adresse malen",
        "en": "Paint a new address"
       },
       {
-       "v": "treffpunkt",
+       "v": "treffpunkt", "echo": {"de": "Ihr habt jetzt einen festen Treffpunkt mit Hachi. Unserer ist hier. Ich war schon da.", "en": "You've got a regular meeting spot with Hachi now. Ours is here. I was early."},
        "de": "Einen regelmäßigen Treffpunkt verabreden",
        "en": "Arrange a regular meeting spot"
       }
@@ -614,7 +614,7 @@
      },
      "opts": [
       {
-       "v": "parcours",
+       "v": "parcours", "echo": {"de": "Euer Parcours geht nur, wenn man jemandem aufhilft. Ich hab mich gleich mal hingelegt. Du bist dran.", "en": "Your course only works if you help someone up. So I've lain down. Your turn."},
        "de": "Einen Helferparcours bauen",
        "en": "Build a helpers' course",
        "reply": [
@@ -626,7 +626,7 @@
        ]
       },
       {
-       "v": "picknick",
+       "v": "picknick", "echo": {"de": "Aus Balus Ziel ist ein Picknick geworden. Das ist das erste Rennen, bei dem ich mitmache.", "en": "Balu's finish line turned into a picnic. That's the first race I'd ever enter."},
        "de": "Die Flagge in einen Picknickplatz verwandeln",
        "en": "Turn the flag into a picnic spot",
        "reply": [
@@ -775,12 +775,12 @@
      },
      "opts": [
       {
-       "v": "knopf",
+       "v": "knopf", "echo": {"de": "Drago hat jetzt zwei Knöpfe. So fühlt sich keiner allein. Ich hab auch zwei Ohren, aus demselben Grund.", "en": "Drago has two buttons now, so neither gets lonely. I have two ears for the same reason."},
        "de": "Einen zweiten Knopf",
        "en": "A second button"
       },
       {
-       "v": "fassung",
+       "v": "fassung", "echo": {"de": "Dragos Knopf hat einen festen Platz bekommen. Der hat es gut. Meiner bewegt sich immer, wenn du aufstehst.", "en": "Drago's button has its own proper place now. Lucky thing. Mine moves every time you get up."},
        "de": "Eine Fassung für den ersten",
        "en": "A setting for the first"
       }

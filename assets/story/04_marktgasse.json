@@ -34,10 +34,10 @@
       "title": {"de": "Der Markt unter dem Markt", "en": "The Market Beneath the Market"},
       "steps": [
         {"t": "choice", "key": "t10_wahl", "prompt": {"de": "Wähle Spiegel unter dem Tisch anbringen oder eine Führung auf Kniehöhe eröffnen.", "en": "Choose: fit mirrors under the table, or open a guided tour at knee height."}, "opts": [
-          {"v": "spiegel", "de": "Spiegel unter dem Tisch anbringen", "en": "Fit mirrors under the table", "reply": [
+          {"v": "spiegel", "echo": {"de": "Unter Mimis Tisch wohnt jetzt eine Katze im Spiegel. Sie hat angefangen. Ich hab nur zurückgeguckt.", "en": "There's a cat living in the mirror under Mimi's table now. She started it. I only looked back."}, "de": "Spiegel unter dem Tisch anbringen", "en": "Fit mirrors under the table", "reply": [
             {"t": "dir", "de": "Du bringst die Spiegel unter dem Tisch an. Wer am Stand vorbeigeht, sieht die blaue Wiese, ohne sich zu bücken.", "en": "You fit the mirrors under the table. Anyone walking past the stall can see the blue meadow without bending down."}
           ]},
-          {"v": "fuehrung", "de": "Eine Führung auf Kniehöhe eröffnen", "en": "Open a guided tour at knee height", "reply": [
+          {"v": "fuehrung", "echo": {"de": "Endlich eine Führung auf Kniehöhe. Du musstest dich bücken. Ich musste mich strecken. Gerecht.", "en": "Finally a tour at knee height. You had to bend down. I had to stretch. That's fair."}, "de": "Eine Führung auf Kniehöhe eröffnen", "en": "Open a guided tour at knee height", "reply": [
             {"t": "dir", "de": "Du eröffnest eine Führung auf Kniehöhe. Mimi geht voran, und die Gäste folgen ihr in die Hocke.", "en": "You open a guided tour at knee height. Mimi leads the way, and the visitors follow her down into a crouch."}
           ]}
         ]},
@@ -87,10 +87,10 @@
       "steps": [
         {"t": "dir", "de": "Erst nach vollzogener Rückzahlung kann die Familie selbst entscheiden, ob sie den neuen Gegenstand möchte. Du bezahlst nichts.", "en": "Only now that the money has been repaid can the family decide for themselves whether they want the new item. You pay nothing."},
         {"t": "choice", "key": "t11_wahl", "prompt": {"de": "Wähle eine kostenlose Mondführung oder ein selbst bemaltes Fläschchen mit genauer Beschreibung.", "en": "Choose a free moon tour or a hand-painted little bottle with an exact description."}, "opts": [
-          {"v": "mondfuehrung", "de": "Eine kostenlose Mondführung", "en": "A free moon tour", "reply": [
+          {"v": "mondfuehrung", "echo": {"de": "Der Mond hat bei Kitsune gar nichts gekostet. Ich hab trotzdem in meiner Tasche nachgesehen. Ich hab keine Tasche.", "en": "The moon at Kitsune's cost nothing at all. I checked my pocket anyway. I haven't got a pocket."}, "de": "Eine kostenlose Mondführung", "en": "A free moon tour", "reply": [
             {"t": "dir", "de": "Die Schildkröte nickt langsam. Zur Mondführung möchte sie ihren Enkel mitbringen.", "en": "The tortoise nods slowly. She would like to bring her grandson along to the moon tour."}
           ]},
-          {"v": "flaeschchen", "de": "Ein selbst bemaltes Fläschchen mit genauer Beschreibung", "en": "A hand-painted little bottle with an exact description", "reply": [
+          {"v": "flaeschchen", "echo": {"de": "Auf Kitsunes Fläschchen steht jetzt genau, was drin ist. Auf mir müsste stehen: Katze. Kann Haare enthalten.", "en": "Kitsune's bottle now says exactly what's inside. Mine should say: Cat. May contain hair."}, "de": "Ein selbst bemaltes Fläschchen mit genauer Beschreibung", "en": "A hand-painted little bottle with an exact description", "reply": [
             {"t": "dir", "de": "Die Schildkröte nimmt das Fläschchen in beide Hände und liest die Beschreibung zweimal.", "en": "The tortoise takes the little bottle in both hands and reads the description twice."}
           ]}
         ]},
@@ -138,10 +138,10 @@
       "steps": [
         {"t": "dir", "de": "Pao gibt auf, noch ein Gewürz zu erraten.", "en": "Pao gives up trying to guess one more spice."},
         {"t": "choice", "key": "t12_wahl", "prompt": {"de": "Du entscheidest zwischen einem gemeinsamen Kochanruf und zwei versiegelten Rezeptbriefen, die beide gleichzeitig öffnen.", "en": "You decide between a shared cooking call and two sealed recipe letters that are both opened at the same time."}, "opts": [
-          {"v": "anruf", "de": "Ein gemeinsamer Kochanruf", "en": "A shared cooking call", "reply": [
+          {"v": "anruf", "echo": {"de": "Bei Paos Kochanruf haben zwei Töpfe geredet. Ich hab nur Suppe verstanden. Das reicht mir.", "en": "Two pots were talking on Pao's cooking call. All I understood was soup. That's enough for me."}, "de": "Ein gemeinsamer Kochanruf", "en": "A shared cooking call", "reply": [
             {"t": "dir", "de": "In zwei Küchen klingelt gleichzeitig das Telefon. Zwei Töpfe stehen auf zwei Herden, und beide dampfen.", "en": "The phone rings in two kitchens at once. Two pots stand on two stoves, and both are steaming."}
           ]},
-          {"v": "briefe", "de": "Zwei versiegelte Rezeptbriefe, die beide gleichzeitig öffnen", "en": "Two sealed recipe letters that are both opened at the same time", "reply": [
+          {"v": "briefe", "echo": {"de": "Pao und sein Bruder haben im selben Moment aufgemacht. Wenn du die Futterdose aufmachst, bin ich auch im selben Moment da.", "en": "Pao and his brother opened theirs at the same moment. When you open the food tin, I'm there at the same moment, too."}, "de": "Zwei versiegelte Rezeptbriefe, die beide gleichzeitig öffnen", "en": "Two sealed recipe letters that are both opened at the same time", "reply": [
             {"t": "dir", "de": "In zwei Küchen bricht im selben Augenblick ein Siegel. Am Rand von Paos Rezept steht eine Nachschrift seines Bruders.", "en": "In two kitchens, a seal breaks at the very same moment. In the margin of Pao's recipe is a postscript from his brother."}
           ]}
         ]},
@@ -192,10 +192,10 @@
         {"t": "dir", "de": "Ein Wagen klingelt. Die frühere Kioskbesitzerin steigt aus, deutlich langsamer als in Hamstis Erinnerung.", "en": "A wagon rings its bell. The former kiosk owner climbs out, much more slowly than in Hamsti's memory."},
         {"t": "dir", "de": "Sie hat über die Jahre an jeder Station ein Bild von Hamsti aufgehängt und nach ihm gesucht. Jetzt erkennt sie die gemalte Sonne im Fenster.", "en": "Over the years she has hung up a picture of Hamsti at every stop and searched for him. Now she recognises the painted sun in the window."},
         {"t": "choice", "key": "t13_wahl", "prompt": {"de": "Du entscheidest dich für eine feste Kioskhaltestelle am Haus oder einen reisenden Verkaufsstand mit einem festen Heimfahrticket.", "en": "You choose between a permanent kiosk stop at the house and a travelling stall with a permanent ticket home."}, "opts": [
-          {"v": "haltestelle", "de": "Eine feste Kioskhaltestelle am Haus", "en": "A permanent kiosk stop at the house", "reply": [
+          {"v": "haltestelle", "echo": {"de": "Bei Hamsti hält jetzt ein Wagen. Ich hab mich danebengesetzt. Bei mir hält man auch, zum Streicheln.", "en": "A wagon stops at Hamsti's now. I sat down next to the sign. People stop for me too, for petting."}, "de": "Eine feste Kioskhaltestelle am Haus", "en": "A permanent kiosk stop at the house", "reply": [
             {"t": "dir", "de": "Neben Hamstis Fenster steht jetzt ein Haltestellenschild mit einer gemalten Sonne.", "en": "Next to Hamsti's window there is now a stop sign with a painted sun."}
           ]},
-          {"v": "reisestand", "de": "Einen reisenden Verkaufsstand mit einem festen Heimfahrticket", "en": "A travelling stall with a permanent ticket home", "reply": [
+          {"v": "reisestand", "echo": {"de": "Hamsti darf losfahren und kommt trotzdem heim. Mein weitester Weg geht zur Küche. Auch mit Rückfahrt.", "en": "Hamsti can set off and still come home. My longest trip is to the kitchen. Return ticket included."}, "de": "Einen reisenden Verkaufsstand mit einem festen Heimfahrticket", "en": "A travelling stall with a permanent ticket home", "reply": [
             {"t": "dir", "de": "Der Verkaufsstand bekommt eine Fahrkarte, auf der als Ziel Hamstis Haus steht.", "en": "The stall gets a ticket with Hamsti's house written on it as the destination."}
           ]}
         ]},
