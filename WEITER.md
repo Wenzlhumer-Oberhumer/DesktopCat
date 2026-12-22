@@ -7,6 +7,8 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 - [x] [7.0.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.0.0) veröffentlicht. CI, Pi, öffentlicher Setup-Download und SHA-256 geprüft.
 - [x] [7.1.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.1.0) veröffentlicht. Im Chat unter **Python-Helfer → Gespeicherte Projekte** lassen sich Python- und React-Projekte erneut öffnen. Keine automatische Ausführung.
 - [x] [Release-Lauf](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/50837281651) und CI erfolgreich. Der Pi hat zehn Dateien veröffentlicht, darunter beide Update-Patches von 7.0.0. Öffentlicher Setup-Download gegen GitHub und die SHA-256-Datei geprüft.
+- [x] 7.2.0 veröffentlicht: leichte KI-Modelle Gemma 3 1B und LFM2.5 1.2B, eigene VC++-Laufzeit, Dialog- und Emoji-Fehler behoben. Auf einem echten schwachen Laptop noch nicht getestet.
+- [ ] 8.0.0 nach [Plan](docs/plan-8-0-0.md). Veröffentlicht wird erst, wenn alle Etappen fertig sind.
 - [x] Versionierung über `version.ps1`. Für 7.1.0 bereits erledigt.
 
 ## Abnahme 7.1.0
@@ -20,9 +22,9 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 
 ### P1 · Vor der nächsten Veröffentlichung
 
-- [ ] **Emoji in Sprechblasen und Menüs.** Die Sprechblase über der Katze (tiny-skia) zeigt Emoji als `□□` (z. B. „□□ Ball erst 24 %, …“). Auch im Onboarding Schritt 4 erscheint `□` neben „KI-Gehirn & Lokales Gedächtnis“. Farbige Emoji über Segoe UI Emoji (DirectWrite/Direct2D oder eine Glyphen-Rasterung als Fallback) in Blase, Popup-Menü und egui-Dialogen; Test, der `has_glyphs` für typische Spieltexte prüft.
-- [ ] **Dialoge öffnen nicht beim ersten Start.** Gesehen am 20.12. mit frischem Profil (`DESKTOPCAT_DATA_DIR`): Nach „Los geht's“ im Onboarding öffneten weder Post (inklusive automatischem Ei-Angebot) noch Kylies Welt oder Einstellungen. Kylie lief weiter. Parallel lud der erste KI-Leistungstest Gemma 4 E2B (2,5 GB). Nach einem Neustart öffnete die Post sofort. Verdacht: Der Dialog-Thread blockiert beim ersten Life-Frame, solange der Leistungstest läuft (Sperren in `local_llm` / `Config` / `MemoryStore` prüfen). Der Headless-Test `fresh_profile_first_open_does_not_hang` deckt es noch nicht ab. Nachstellen: frisches Profil, Onboarding durchklicken, sofort „Post“ im Rechtsklickmenü wählen.
-- [ ] **Zweite Review-Runde der Story-Welle** wurde abgebrochen, bevor ihre Funde gegengeprüft waren. Die 29 Funde der ersten Runde sind in `68ae5a0` behoben. Eine Runde über `git diff 05872b4..68ae5a0` (Engine, Story-UI, Hooks, Wirtschaft, Inhalte) prüft, ob diese Fixes neue Fehler eingebaut haben.
+- [x] (7.2.0) **Emoji in Sprechblasen und Menüs.** Die Sprechblase über der Katze (tiny-skia) zeigt Emoji als `□□` (z. B. „□□ Ball erst 24 %, …“). Auch im Onboarding Schritt 4 erscheint `□` neben „KI-Gehirn & Lokales Gedächtnis“. Farbige Emoji über Segoe UI Emoji (DirectWrite/Direct2D oder eine Glyphen-Rasterung als Fallback) in Blase, Popup-Menü und egui-Dialogen; Test, der `has_glyphs` für typische Spieltexte prüft.
+- [x] (7.2.0) **Dialoge öffnen nicht beim ersten Start.** Gesehen am 20.12. mit frischem Profil (`DESKTOPCAT_DATA_DIR`): Nach „Los geht's“ im Onboarding öffneten weder Post (inklusive automatischem Ei-Angebot) noch Kylies Welt oder Einstellungen. Kylie lief weiter. Parallel lud der erste KI-Leistungstest Gemma 4 E2B (2,5 GB). Nach einem Neustart öffnete die Post sofort. Verdacht: Der Dialog-Thread blockiert beim ersten Life-Frame, solange der Leistungstest läuft (Sperren in `local_llm` / `Config` / `MemoryStore` prüfen). Der Headless-Test `fresh_profile_first_open_does_not_hang` deckt es noch nicht ab. Nachstellen: frisches Profil, Onboarding durchklicken, sofort „Post“ im Rechtsklickmenü wählen.
+- [x] (7.2.0) **Zweite Review-Runde der Story-Welle** wurde abgebrochen, bevor ihre Funde gegengeprüft waren. Die 29 Funde der ersten Runde sind in `68ae5a0` behoben. Eine Runde über `git diff 05872b4..68ae5a0` (Engine, Story-UI, Hooks, Wirtschaft, Inhalte) prüft, ob diese Fixes neue Fehler eingebaut haben.
 
 - [ ] Im deutschen React-Formular „JSON object required“ verständlich übersetzen. Nach Stopp statt „Failed to fetch“ erklären, wie das Werkzeug erneut gestartet wird. Beide Fälle in Edge auf Deutsch und Englisch prüfen.
 - [ ] Frisches Windows ohne Python, Node und npm testen. Installation ablehnen, erneut anfordern, erlauben und nach Neustart offline arbeiten.
@@ -34,16 +36,16 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 
 ### P2 · Vorschläge für Spiel und Geschichte
 
-- [ ] Nach der Rückkehr genau eine kurze Zusammenfassung mit Käufen, Besuchen und Kontostand zeigen. Details aufklappbar machen.
-- [ ] Kylie nach wichtigen Entscheidungen am nächsten Spieltag darauf zurückkommen lassen. Pro Ereignis nur eine Reaktion speichern.
-- [ ] Bei Tierbesuchen eine kleine gemeinsame Handlung anbieten, etwa Tee kochen oder eine Schneekugel basteln.
-- [ ] Für jedes Tier eine Lieblingsspeise mit einer kurzen Erinnerung verbinden. Vorlieben beim selbstständigen Einkauf berücksichtigen.
-- [ ] Das letzte Rätsel im Briefalbum wiederfinden. Schon gelesene Hinweise bleiben nach Neustart sichtbar.
-- [ ] Bei schweren Rätseln drei Hilfestufen anbieten. Erst die letzte darf die Lösung verraten.
-- [ ] Für beide Bonusenden je eine neue Begegnung schreiben. Die Szene auch ohne lokale KI vollständig spielbar machen.
-- [ ] Im Album für unentdeckte Geheimnisse auf Wunsch einen vagen Hinweis anzeigen. Namen und Fundort verborgen halten.
-- [ ] Für jedes Alter eine eigene Reaktion auf einen neuen Gegenstand testen. Kylies ursprüngliche Silhouette erhalten.
-- [ ] Ein Fotoalbum mit lokal gespeicherten Zimmeransichten anbieten. Vor dem Speichern eine Vorschau zeigen.
+- [x] (7.3.0) Nach der Rückkehr genau eine kurze Zusammenfassung mit Käufen, Besuchen und Kontostand zeigen. Details aufklappbar machen.
+- [x] (7.3.0) Kylie nach wichtigen Entscheidungen am nächsten Spieltag darauf zurückkommen lassen. Pro Ereignis nur eine Reaktion speichern.
+- [x] (7.3.0) Bei Tierbesuchen eine kleine gemeinsame Handlung anbieten, etwa Tee kochen oder eine Schneekugel basteln.
+- [x] (7.3.0) Für jedes Tier eine Lieblingsspeise mit einer kurzen Erinnerung verbinden. Vorlieben beim selbstständigen Einkauf berücksichtigen.
+- [x] (7.3.0) Das letzte Rätsel im Briefalbum wiederfinden. Schon gelesene Hinweise bleiben nach Neustart sichtbar.
+- [x] (7.3.0) Bei schweren Rätseln drei Hilfestufen anbieten. Erst die letzte darf die Lösung verraten.
+- [x] (7.3.0) Für beide Bonusenden je eine neue Begegnung schreiben. Die Szene auch ohne lokale KI vollständig spielbar machen.
+- [x] (7.3.0) Im Album für unentdeckte Geheimnisse auf Wunsch einen vagen Hinweis anzeigen. Namen und Fundort verborgen halten.
+- [x] (7.3.0) Für jedes Alter eine eigene Reaktion auf einen neuen Gegenstand testen. Kylies ursprüngliche Silhouette erhalten.
+- [x] (7.3.0) Ein Fotoalbum mit lokal gespeicherten Zimmeransichten anbieten. Vor dem Speichern eine Vorschau zeigen.
 
 ### P2 · Vorschläge für Desktop, Zimmer und Wirtschaft
 
