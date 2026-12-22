@@ -84,7 +84,7 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Report {
             }
             let night = matches!(Local::now().format("%H").to_string().parse::<u32>().unwrap_or(12), 22..=23 | 0..=6);
             p.energy = if night || away { (p.energy + 8.0 * dt).min(100.0) } else { (p.energy - 2.0 * dt).max(0.0) };
-            if away && p.hunger < HUNGRY && super::enabled(cfg, "auto_feed") {
+            if away && !p.visiting && p.hunger < HUNGRY && super::enabled(cfg, "auto_feed") {
                 // `feed` saves this with the meal: after a crash the catch-up goes on from here
                 // instead of charging for the same hours again.
                 p.care_ts = now - left * 3600.0;

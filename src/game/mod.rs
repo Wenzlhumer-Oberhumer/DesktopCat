@@ -2,12 +2,14 @@
 //! Each profile has its own game tables (see memory_store). Every system can be
 //! switched off in config `game.*`; nothing here ever uses real money or the network.
 
+pub mod bonds;
 pub mod career;
 pub mod goals;
 pub mod market;
 pub mod money;
 pub mod shop;
 pub mod sim;
+pub mod visit;
 
 use crate::config::Config;
 use crate::memory_store::MemoryStore;
@@ -153,7 +155,7 @@ impl Difficulty {
     }
 }
 
-/// Personality sliders 0..=100, set by the player; learned habits live separately in `habits`.
+/// Personality sliders 0..=100, set by the player; what a pet learns on top is `bonds::learn`.
 pub const TRAITS: [(&str, &str, &str); 6] = [
     ("playful", "Verspielt", "Playful"),
     ("curious", "Neugierig", "Curious"),
@@ -176,6 +178,10 @@ pub struct Pet {
     pub days: f64,
     pub last_active_day: Option<String>,
     pub traits: Value,
+    /// Learned on top of the sliders (`drift:<id>:<trait>` in stats); read-only here.
+    drift: Value,
+    /// Only Kylie: she is on a trip to a friend (`visit::start_trip`).
+    pub visiting: bool,
     pub habits: Value,
     pub prefs: Value,
     pub house: Value,
@@ -196,8 +202,18 @@ impl Pet {
         speed.stage_at(self.days)
     }
 
-    pub fn trait_value(&self, key: &str) -> i64 {
+    /// The player's slider.
+    pub fn trait_set(&self, key: &str) -> i64 {
         self.traits[key].as_i64().unwrap_or(50)
+    }
+
+    pub fn drift(&self, key: &str) -> i64 {
+        self.drift[format!("drift:{}:{key}", self.id)].as_str().and_then(|v| v.parse().ok()).unwrap_or(0)
+    }
+
+    /// Slider plus what the pet learned.
+    pub fn trait_value(&self, key: &str) -> i64 {
+        (self.trait_set(key) + self.drift(key)).clamp(0, 100)
     }
 
     pub fn cash_account(&self) -> String {
@@ -225,10 +241,14 @@ fn pet_from_row(r: &rusqlite::Row, store: &MemoryStore) -> rusqlite::Result<Pet>
         care_ts: r.get(12)?,
         job: r.get(13)?,
         active: r.get::<_, i64>(14)? != 0,
+        drift: json(r.get(15)?),
+        visiting: r.get(16)?,
     })
 }
 
-const PET_COLS: &str = "id, name, species, progress, last_active_day, traits, habits, prefs, house, hunger, happiness, energy, care_ts, job, active";
+const PET_COLS: &str = "id, name, species, progress, last_active_day, traits, habits, prefs, house, hunger, happiness, energy, care_ts, job, active,
+    (SELECT json_group_object(key, value) FROM stats WHERE key >= 'drift:' || pets.id || ':' AND key < 'drift:' || pets.id || ';'),
+    (pets.id = 1 AND EXISTS(SELECT 1 FROM stats WHERE key = 'trip'))";
 
 pub fn pets(store: &MemoryStore) -> Vec<Pet> {
     store

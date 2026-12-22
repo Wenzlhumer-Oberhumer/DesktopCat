@@ -117,7 +117,7 @@ impl Mischief {
         }
         let now = Instant::now();
         let revenge = self.temper.due.is_some_and(|t| now >= t);
-        if !(revenge || now >= self.playful) || !calm || p.hold || p.egg.is_some() || p.sleep_override
+        if !(revenge || now >= self.playful) || !calm || p.hold || p.still() || p.sleep_override
             || !matches!(p.state, PetState::Idle) || self.prints.is_some() || !gentle_moment()
         {
             return None;

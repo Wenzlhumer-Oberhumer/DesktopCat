@@ -265,6 +265,9 @@ impl DayUi {
                     }
                 }
                 None => {
+                    if crate::game::visit::trip(store).is_some() {
+                        muted(ui, bi("Kylie ist gerade verreist. Ihr Köfferchen leistet dir Gesellschaft.", "Kylie is away right now. Her little suitcase keeps you company."));
+                    }
                     muted(ui, bi("Kylie arbeitet still neben dir. Danach feiert ihr zusammen.", "Kylie quietly works next to you. Afterwards you celebrate together."));
                     ui.horizontal_wrapped(|ui| for m in [15.0, 25.0, 45.0, 60.0] {
                         let text = format!("▶ {m} {}", bi("Min.", "min"));

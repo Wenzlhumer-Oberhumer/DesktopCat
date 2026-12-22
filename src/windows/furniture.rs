@@ -292,6 +292,28 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
             }
             c.draw_rounded_rect(RectF::new(24.0, 97.0, 48.0, 15.0), 5.0, 5.0, Some(&solid(150, 96, 66)), Some(outline));
         }
+        "visit:ball" => {
+            c.draw_ellipse_center(48.0, 110.0, 34.0, 5.0, Some(&Brush::Solid(Color::from_rgba8(60, 40, 30, 45))), None);
+            let wool = Pen::round(rgb(214, 92, 128), 3.0);
+            c.draw_line(66.0, 104.0, 82.0, 110.0, wool.clone());
+            c.draw_line(82.0, 110.0, 92.0, 106.0, wool);
+            c.draw_ellipse_center(46.0, 86.0, 25.0, 25.0, Some(&solid(240, 128, 160)), Some(outline));
+            for (x, y) in [(-14.0, 16.0), (-4.0, 21.0), (8.0, 21.0)] {
+                c.draw_line(46.0 + x, 86.0 - y, 46.0 - x * 0.4 + 12.0, 86.0 + y * 0.8, Pen::round(rgb(255, 188, 208), 2.4));
+                c.draw_line(46.0 - y, 86.0 + x * 0.6, 46.0 + y * 0.9, 86.0 - x * 0.5 + 4.0, Pen::round(rgb(214, 92, 128), 2.0));
+            }
+        }
+        "visit:nap" => {
+            c.draw_ellipse_center(48.0, 104.0, 42.0, 13.0, Some(&solid(126, 150, 206)), Some(outline.clone()));
+            c.draw_ellipse_center(48.0, 98.0, 34.0, 9.0, Some(&solid(178, 198, 240)), None);
+            c.draw_rounded_rect(RectF::new(14.0, 82.0, 30.0, 16.0), 7.0, 7.0, Some(&solid(255, 246, 228)), Some(outline));
+            for (x, y, s) in [(56.0, 74.0, 7.0), (68.0, 58.0, 9.0), (80.0, 38.0, 11.0)] {
+                let p = Pen::round(rgb(126, 150, 206), 2.6);
+                c.draw_line(x, y, x + s, y, p.clone());
+                c.draw_line(x + s, y, x, y + s, p.clone());
+                c.draw_line(x, y + s, x + s, y + s, p);
+            }
+        }
         // ponytail: decoration rewards borrow the nearest existing drawing (signs, cones and the
         // ticket pocket fall back to the lamp below); give them their own once someone draws them.
         "g11_korb" => story_drawing(c, "lieferkorb", false),

@@ -130,6 +130,9 @@ fn store_care(cfg: &Config, stats: CareStats, last_fed: Option<f64>) {
 pub fn feed_pet(cfg: &Config, store: Option<&MemoryStore>) -> (Option<CareStats>, String) {
     let Some(store) = store else { return (None, String::new()) };
     let Some(mut kylie) = crate::game::pet(store, 1) else { return (None, String::new()) };
+    if kylie.visiting {
+        return (None, crate::dialogs::bi("Ich bin gerade zu Besuch und werde bestens gefüttert 🧳", "I’m on a visit and very well fed 🧳").to_string());
+    }
     let Some(food) = crate::game::shop::best_food_in_stock(store, &kylie) else {
         return (None, crate::dialogs::bi("Kein Futter mehr da 🥺 – im Shop (Leben ▸ Laden) gibt’s Nachschub.",
             "No food left 🥺 – restock in the shop (Life ▸ Shop).").to_string());

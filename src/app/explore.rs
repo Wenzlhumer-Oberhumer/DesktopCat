@@ -56,7 +56,7 @@ impl Explore {
             p.floor = None;
             return;
         }
-        if !enabled || p.egg.is_some() {
+        if !enabled || p.still() {
             return self.leave(p);
         }
         if p.state == PetState::Dragged {

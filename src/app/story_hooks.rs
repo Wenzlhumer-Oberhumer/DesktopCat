@@ -71,7 +71,8 @@ pub(crate) fn visits(store: &MemoryStore, cfg: &Config, ts: f64) {
                 fire_daily(store, cfg, "adult_meets_baby");
             }
         }
-    } else if home.any(|p| p.species == "cat_luna" && p.id != 1)
+    } else if home.clone().any(|p| p.id == 1) // nobody visits an empty home
+        && home.any(|p| p.species == "cat_luna" && p.id != 1)
         && !visit_declined_today(&Story::new(store, story::profile(cfg)))
     {
         fire_daily(store, cfg, "visit_invite");

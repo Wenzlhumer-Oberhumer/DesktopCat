@@ -59,7 +59,7 @@ impl CharacterTreeState {
     }
 }
 
-fn accessory_label(acc: &str) -> String {
+pub(super) fn accessory_label(acc: &str) -> String {
     let en = is_en();
     let localized = match acc {
         // Head
@@ -136,7 +136,7 @@ fn accessory_in_tab(acc: &str, tab: WardrobeTab) -> bool {
     }
 }
 
-fn slot_group_for(acc: &str) -> Option<&'static [&'static str]> {
+pub(super) fn slot_group_for(acc: &str) -> Option<&'static [&'static str]> {
     for group in [
         HEAD_SLOT_PRIORITY,
         EYES_SLOT_PRIORITY,
@@ -493,32 +493,16 @@ pub fn ui(
     });
 }
 
-/// Character editor (#26): recolor a bunny/fox body, use it as main pet, share via code.
+/// Character editor (#26): design an own animal, use it as main pet, share it by code.
 fn editor_ui(ui: &mut egui::Ui, cfg: &Config, state: &mut CharacterTreeState, actions: &mut Vec<DialogAction>) {
     use crate::sprites::custom::{self, CustomChar};
     section_card(ui, |ui| {
         ui.label(RichText::new(bi("🎨 Eigener Charakter", "🎨 Custom character")).strong().color(COL_TEXT()));
         let mut cc = custom::current();
         let before = cc.clone();
-        ui.horizontal(|ui| {
-            for (base, de, en) in [("fox", "🦊 Fuchs", "🦊 Fox"), ("bunny", "🐰 Hase", "🐰 Bunny")] {
-                if ui.selectable_label(cc.base == base, bi(de, en)).clicked() && cc.base != base {
-                    cc = CustomChar::preset(base);
-                }
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            let labels = cc.labels();
-            for (i, (de, en)) in labels.iter().enumerate() {
-                let Some(hex) = cc.colors.get(i).cloned() else { continue };
-                let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0x888888);
-                let mut rgb = [(v >> 16) as u8, (v >> 8) as u8, v as u8];
-                ui.label(bi(de, en));
-                if ui.color_edit_button_srgb(&mut rgb).changed() {
-                    cc.colors[i] = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
-                }
-            }
-        });
+        let id = egui::Id::new("own_preview");
+        let tex = ui.data_mut(|d| d.get_temp_mut_or_insert_with(id, || std::sync::Arc::new(std::sync::Mutex::new(PreviewTexture::new()))).clone());
+        super::animal_editor::show(ui, &mut cc, &mut tex.lock().unwrap());
         if cc != before {
             custom::set_current(cc.clone());
             cfg.set_str("custom_char.code", &cc.to_code());
@@ -543,7 +527,7 @@ fn editor_ui(ui: &mut egui::Ui, cfg: &Config, state: &mut CharacterTreeState, ac
             let id = egui::Id::new("custom_import");
             let mut code: String = ui.data_mut(|d| d.get_temp(id).unwrap_or_default());
             let width = (ui.available_width() - 136.0).clamp(112.0, 260.0);
-            ui.add(egui::TextEdit::singleline(&mut code).hint_text(bi("Code einfügen (DCAT1:…)", "Paste code (DCAT1:…)")).desired_width(width));
+            ui.add(egui::TextEdit::singleline(&mut code).hint_text(bi("Code einfügen (DCAT2:…)", "Paste code (DCAT2:…)")).desired_width(width));
             if ui.button(bi("Importieren", "Import")).clicked() {
                 if let Some(c) = CustomChar::from_code(&code) {
                     custom::set_current(c.clone());

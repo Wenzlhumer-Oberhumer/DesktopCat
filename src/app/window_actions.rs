@@ -14,6 +14,7 @@ impl App {
                     pet.physics.care_avg = ((stats.hunger + stats.happiness) as f32) * 0.5;
                     play_sound("purr", Some(&cfg));
                     let _ = add_friendship_points(&store, "bubble", None);
+                    crate::game::bonds::learn(store, 1, "cuddly", 1, Local::now().date_naive());
                     if let Some(line) = mischief.petted() {
                         let (ax, ay) = pet.physics.head_anchor();
                         bubble.show(line, ax, ay, Some(4.0));
@@ -21,6 +22,7 @@ impl App {
                 }
                 WindowAction::Shaken | WindowAction::Thrown => {
                     let how = if matches!(act, WindowAction::Shaken) { super::mischief::Mean::Shaken } else { super::mischief::Mean::Thrown };
+                    crate::game::bonds::learn(store, 1, "cuddly", -1, Local::now().date_naive());
                     if cfg.get_bool("pet.pranks", true) {
                         if let Some(line) = mischief.hurt(how, &mut pet.physics) {
                             let (ax, ay) = pet.physics.head_anchor();
@@ -205,6 +207,7 @@ impl App {
                     if cfg.get_bool("agent.chat_plan", true) {
                         ctx_line.push_str(&crate::agent::plan_line(store, Local::now()));
                     }
+                    ctx_line.push_str(&crate::game::bonds::chat_line(store));
                     if save_epoch.is_some() {
                         store.add_message("user", &user_msg, &pet.character_id);
                         if let Some(fact) = crate::chat::extract_memory_fact(&user_msg) {

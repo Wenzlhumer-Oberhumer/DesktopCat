@@ -1,4 +1,5 @@
 use super::*;
+use crate::windows::pet_window::{Companion, GUEST};
 
 impl App {
     /// Cat, companions, furniture, toys and floating cards.
@@ -28,7 +29,7 @@ impl App {
                     &mut *win_actions,
                 ) {
                     let want_x = target_x - pet.physics.window_size() as f32 * 0.5;
-                    if (want_x - pet.physics.x).abs() > 14.0 && pet.physics.egg.is_none() {
+                    if (want_x - pet.physics.x).abs() > 14.0 && !pet.physics.still() {
                         pet.physics.wander_target = Some((want_x, pet.physics.y, false));
                         pet.physics.state = if want_x >= pet.physics.x {
                             PetState::WalkRight
@@ -84,7 +85,7 @@ impl App {
                 let want = if !pet.visible_enabled || pet.fullscreen_hidden {
                     String::new()
                 } else if !pet.adopted.is_empty() {
-                    pet.adopted.iter().map(|a| a.0.as_str()).collect::<Vec<_>>().join(",")
+                    pet.adopted.iter().map(|a| a.species.as_str()).collect::<Vec<_>>().join(",")
                 } else {
                     cfg.get_str("pets.companions", "")
                 };
@@ -112,21 +113,29 @@ impl App {
                     }
                     let snap = cfg.get_bool("ui.reduced_motion", false);
                     for (i, c) in companions.iter_mut().enumerate() {
-                        let (k, egg) = pet.adopted.get(i).map_or((1.0, None), |a| (a.1, a.2));
+                        let (k, egg) = pet.adopted.get(i).map_or((1.0, None), |a| (a.stage_k, a.egg));
                         c.physics.set_stage(k, egg, snap || c.game_refresh.is_none());
                         c.game_refresh = Some(Instant::now());
                         c.physics.reduced_motion = snap;
                     }
                 }
-                for c in &mut *companions {
+                for (i, c) in companions.iter_mut().enumerate() {
                     let mut ignored = Vec::new();
                     c.tick(allow_wander, &mut ignored);
                     // They play together when they meet (at most every 20s).
                     let dist = (c.physics.x - pet.physics.x).abs();
-                    if dist < 120.0 && companion_meet.elapsed() > Duration::from_secs(20) {
+                    if dist < 120.0 && !pet.physics.away && companion_meet.elapsed() > Duration::from_secs(20) {
                         *companion_meet = Instant::now();
-                        c.physics.set_reaction(PetState::Dance, 2.5);
-                        pet.physics.set_reaction(PetState::Success, 2.0);
+                        // Two who are cross with each other sulk back to back instead.
+                        if pet.cross_with.is_some() && pet.cross_with == pet.adopted.get(i).map(|a| a.id) {
+                            let left = c.physics.x < pet.physics.x;
+                            (c.physics.facing, pet.physics.facing) = if left { (-1, 1) } else { (1, -1) };
+                            c.physics.set_reaction(PetState::Sad, 2.5);
+                            pet.physics.set_reaction(PetState::Sad, 2.5);
+                        } else {
+                            c.physics.set_reaction(PetState::Dance, 2.5);
+                            pet.physics.set_reaction(PetState::Success, 2.0);
+                        }
                     }
                 }
                 yarn.tick(
@@ -207,6 +216,12 @@ impl App {
 
 /// Drawing of what Kylie and her guest are sharing right now.
 fn visit_piece(store: &MemoryStore, now: f64) -> Option<String> {
+    if let Some(g) = crate::game::visit::guest(store) {
+        let fresh = (0.0..crate::game::goals::VISIT_SECS).contains(&(now - g.did_at));
+        if let Some(d) = g.did.last().filter(|_| fresh) {
+            return Some(format!("visit:{d}"));
+        }
+    }
     let (_, until) = crate::game::goals::visitor(store, now)?;
     crate::game::goals::shared_activity(store, until).map(|a| format!("visit:{}", a.0))
 }
@@ -250,6 +265,12 @@ fn refresh_game_pets(cfg: &Config, store: &MemoryStore, pet: &mut PetWindow) {
         let snap = pet.game_refresh.is_none() || cfg.get_bool("ui.reduced_motion", false);
         pet.physics.set_stage(k, egg, snap);
         pet.physics.tired = p1.energy < 30.0;
+        pet.physics.lively = (p1.trait_value("playful") - p1.trait_value("lazy")) as f32 / 100.0;
+        if pet.physics.away != p1.visiting {
+            pet.physics.away = p1.visiting;
+            pet.physics.wander_target = None;
+            pet.physics.set_reaction(PetState::Success, 2.0);
+        }
         pet.physics.reduced_motion = cfg.get_bool("ui.reduced_motion", false);
     }
     let now = chrono::Local::now().timestamp() as f64;
@@ -258,11 +279,59 @@ fn refresh_game_pets(cfg: &Config, store: &MemoryStore, pet: &mut PetWindow) {
     home.sort_by_key(|p| Some(p.id) != visitor); // a visitor always gets a spot next to Kylie
     pet.adopted = home
         .into_iter()
-        .take(2)
         .map(|p| {
-            let (k, egg) = look(p);
-            (p.species.clone(), k, egg)
+            let (stage_k, egg) = look(p);
+            Companion { id: p.id, species: p.species.clone(), stage_k, egg }
         })
         .collect();
+    if let Some(g) = crate::game::visit::guest(store) {
+        pet.adopted.insert(0, Companion { id: GUEST, species: g.species, stage_k: 1.0, egg: None });
+    }
+    pet.adopted.truncate(2);
+    pet.cross_with = crate::game::bonds::quarrel(store).and_then(|q| if q.a == 1 { Some(q.b) } else if q.b == 1 { Some(q.a) } else { None });
     pet.game_refresh = Some(Instant::now());
+}
+
+#[cfg(test)]
+mod travel_tests {
+    use super::*;
+    use crate::game::{bonds, ensure_kylie, test_store, visit};
+
+    #[test]
+    #[ignore = "opens the real cat window briefly"]
+    fn suitcase_guest_and_quarrel_reach_the_desktop() {
+        let (store, friend) = (test_store("live_trip"), test_store("live_friend"));
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        let fcfg = Config::load(friend.path.with_file_name("config.json"));
+        ensure_kylie(&cfg, &store);
+        ensure_kylie(&fcfg, &friend);
+        let now = Local::now().timestamp() as f64;
+        let sprites = crate::sprites::SpriteLibrary::load(store.path.parent().unwrap(), None);
+        let mut pet = PetWindow::new("cat_mochi", 1.0, 1.0, true, true, false, None, sprites);
+        let run = |pet: &mut PetWindow| {
+            refresh_game_pets(&cfg, &store, pet);
+            let end = Instant::now() + Duration::from_millis(1500);
+            while Instant::now() < end {
+                pet.tick(true, &mut Vec::new());
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        };
+        run(&mut pet);
+        assert!(!pet.physics.still() && pet.adopted.is_empty());
+        visit::start_trip(&store, &cfg, "", 0, now).unwrap();
+        run(&mut pet);
+        let x = pet.physics.x;
+        pet.physics.wander_timer = 0.0;
+        run(&mut pet);
+        assert!(pet.physics.away && pet.physics.x == x, "a suitcase does not walk");
+        visit::come_home(&store, &cfg, now);
+        let code = visit::start_trip(&friend, &fcfg, "", 0, now).unwrap();
+        visit::open(&store, &cfg, &code, now).unwrap();
+        run(&mut pet);
+        assert!(!pet.physics.still());
+        assert_eq!(pet.adopted.iter().map(|a| a.id).collect::<Vec<_>>(), [GUEST]);
+        store.set_stat("quarrel", &serde_json::to_string(&bonds::Quarrel { a: 7, b: 1, reason: 0, since: now }).unwrap());
+        run(&mut pet);
+        assert_eq!(pet.cross_with, Some(7));
+    }
 }

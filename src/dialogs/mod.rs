@@ -1,3 +1,4 @@
+pub mod animal_editor;
 pub mod character_tree;
 pub mod chat;
 mod day;

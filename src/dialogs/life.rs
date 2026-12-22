@@ -17,8 +17,10 @@ mod life_house;
 mod life_goals;
 #[path = "life_album.rs"]
 mod life_album;
+#[path = "life_visit.rs"]
+mod life_visit;
 
-const TABS: [(&str, &str); 10] = [
+const TABS: [(&str, &str); 11] = [
     ("🐾 Tiere", "🐾 Pets"),
     ("🛒 Laden", "🛒 Shop"),
     ("🏦 Bank", "🏦 Bank"),
@@ -29,6 +31,7 @@ const TABS: [(&str, &str); 10] = [
     ("🏠 Zuhause", "🏠 Home"),
     ("⚙ Optionen", "⚙ Options"),
     ("✉ Post", "✉ Post"),
+    ("🧳 Reisen", "🧳 Travel"),
 ];
 const MAX_PETS: usize = 6;
 const SHOP_TAB: usize = 1;
@@ -83,6 +86,11 @@ pub struct LifeUi {
     adopt_species: String,
     adopt_stage: Stage,
     adopt_traits: [i64; 6],
+    /// The look being designed for a new own animal, and edits to adopted ones.
+    own: crate::sprites::custom::CustomChar,
+    own_tex: PreviewTexture,
+    looks: HashMap<i64, crate::sprites::custom::CustomChar>,
+    visit: life_visit::VisitUi,
     // shop
     qty: HashMap<&'static str, i64>,
     buyer: String,
@@ -122,6 +130,10 @@ impl LifeUi {
             adopt_species: "cat_mochi".into(),
             adopt_stage: Stage::Kitten,
             adopt_traits: [50; 6],
+            own: crate::sprites::custom::CustomChar::preset("cat"),
+            own_tex: PreviewTexture::new(),
+            looks: HashMap::new(),
+            visit: Default::default(),
             qty: HashMap::new(),
             buyer: "bank".into(),
             gift_to: "shared".into(),
@@ -344,6 +356,7 @@ impl LifeUi {
                 6 => self.tab_journal(ui),
                 7 => self.tab_house(ui, cfg, store),
                 8 => self.tab_options(ui, cfg, store, tx),
+                10 => self.tab_visit(ui, cfg, store),
                 _ => self.story.show_post(ui, cfg, store),
             }
         });
@@ -509,6 +522,7 @@ impl LifeUi {
                 self.stage_choice(ui, cfg, store, &kylie, speed);
             }
         }
+        self.quarrel_card(ui, store);
         let pets = self.snap.pets.clone();
         for p in &pets {
             ui.push_id(p.id, |ui| self.pet_card(ui, cfg, store, tx, p, speed));
@@ -557,7 +571,8 @@ impl LifeUi {
         let (stage, pct) = p.stage(speed);
         section_card(ui, |ui| {
             let layout = if ui.available_width() < 415.0 { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Center) };
-            ui.with_layout(layout, |ui| {
+            // Starts flat: `with_layout` would centre the row in the whole height of a tall window.
+            ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 0.0), layout, |ui| {
                 // Portrait: Kylie keeps the classic big one; younger pets are drawn smaller.
                 ui.vertical(|ui| {
                     let worn: Vec<String> = if kylie { cfg.get_str("fun.worn", "").split(',').map(str::to_owned).collect() } else { Vec::new() };
@@ -610,8 +625,12 @@ impl LifeUi {
             self.feed_row(ui, store, tx, p);
             egui::CollapsingHeader::new(bi("🎭 Persönlichkeit", "🎭 Personality")).id_salt(("traits", p.id)).show(ui, |ui| {
                 for (key, de, en) in TRAITS {
-                    let mut v = self.trait_buf.get(&(p.id, key)).copied().unwrap_or_else(|| p.trait_value(key));
-                    let r = ui.add(egui::Slider::new(&mut v, 0..=100).text(bi(de, en)));
+                    let mut v = self.trait_buf.get(&(p.id, key)).copied().unwrap_or_else(|| p.trait_set(key));
+                    let learned = match p.drift(key) {
+                        0 => String::new(),
+                        d => format!("  ({d:+} {})", bi("gelernt", "learned")),
+                    };
+                    let r = ui.add(egui::Slider::new(&mut v, 0..=100).text(format!("{}{learned}", bi(de, en))));
                     if r.changed() {
                         self.trait_buf.insert((p.id, key), v);
                     }
@@ -625,7 +644,34 @@ impl LifeUi {
                         self.dirty = true;
                     }
                 }
+                ui.label(RichText::new(bi(
+                    "Den Rest lernt jedes Tier selbst: Spielen, Streicheln, Ausflüge und Arbeit formen es Tag für Tag ein wenig.",
+                    "Every pet learns the rest by itself: play, petting, trips and work shape it a little day by day.",
+                )).color(COL_MUTED()).size(12.0));
             });
+            if !kylie && crate::sprites::is_custom(&p.species) {
+                egui::CollapsingHeader::new(bi("🎨 Aussehen ändern", "🎨 Change the look")).id_salt(("look", p.id)).show(ui, |ui| {
+                    let now = crate::sprites::custom::look(&p.species);
+                    let look = self.looks.entry(p.id).or_insert_with(|| now.clone());
+                    super::animal_editor::show(ui, look, &mut self.own_tex);
+                    let changed = *look != now;
+                    let id = look.id();
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add_enabled(changed, egui::Button::new(bi("✔ So soll es aussehen", "✔ Keep this look"))).clicked() {
+                            if let Some(mut fresh) = game::pet(store, p.id) {
+                                fresh.species = id;
+                                game::save_pet(store, &fresh);
+                            }
+                            // The companion on the desktop changes right away.
+                            cfg.set_i64("game.pet_rev", cfg.get_i64("game.pet_rev", 0) + 1);
+                            self.dirty = true;
+                        }
+                        if ui.add_enabled(changed, egui::Button::new(bi("Zurück", "Undo"))).clicked() {
+                            self.looks.remove(&p.id);
+                        }
+                    });
+                });
+            }
             if !kylie {
                 let mut active = p.active;
                 if ui.checkbox(&mut active, bi("Aktiv (im Ruhestand ruht alles: kein Hunger, kein Wachstum)", "Active (retired pets rest: no hunger, no growth)")).changed() {
@@ -738,7 +784,10 @@ impl LifeUi {
                     .filter(|c| crate::pet_care::is_character_unlocked(c.id, Some(store)).0)
                     .collect();
                 let cur = crate::sprites::get_character_info(&self.adopt_species);
-                egui::ComboBox::from_id_salt("adopt_species").selected_text(format!("{} {} ({})", dialog_text(cur.emoji), cur.name, cur.species())).show_ui(ui, |ui| {
+                let own = bi("🎨 Eigenes Tier gestalten", "🎨 Design your own animal");
+                let selected = if self.adopt_species == "custom" { own.to_string() } else { format!("{} {} ({})", dialog_text(cur.emoji), cur.name, cur.species()) };
+                egui::ComboBox::from_id_salt("adopt_species").selected_text(selected).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.adopt_species, "custom".into(), own);
                     for c in unlocked {
                         ui.selectable_value(&mut self.adopt_species, c.id.to_string(), format!("{} {} ({})", dialog_text(c.emoji), c.name, c.species()));
                     }
@@ -757,11 +806,15 @@ impl LifeUi {
                     ui.end_row();
                 }
             });
+            if self.adopt_species == "custom" {
+                super::animal_editor::show(ui, &mut self.own, &mut self.own_tex);
+            }
             let name = self.adopt_name.trim().to_string();
             if ui.add_enabled(!name.is_empty(), egui::Button::new(RichText::new(bi("💕 Adoptieren", "💕 Adopt")).strong().color(Color32::from_rgb(24, 24, 30))).fill(COL_ACCENT())).clicked() {
                 let traits: serde_json::Map<String, serde_json::Value> =
                     TRAITS.iter().zip(self.adopt_traits).map(|((k, _, _), v)| (k.to_string(), serde_json::json!(v))).collect();
-                match game::adopt(store, &name, &self.adopt_species, self.adopt_stage, speed, serde_json::Value::Object(traits)) {
+                let species = if self.adopt_species == "custom" { self.own.id() } else { self.adopt_species.clone() };
+                match game::adopt(store, &name, &species, self.adopt_stage, speed, serde_json::Value::Object(traits)) {
                     Some(id) => {
                         self.sel = id;
                         self.adopt_name.clear();
@@ -845,6 +898,7 @@ impl LifeUi {
                 ("game.market", true, "Börse (nur Spielgeld)", "Market (play money only)"),
                 ("game.inflation", true, "Sanfte Inflation (Preise steigen langsam, max. +50 %)", "Gentle inflation (prices rise slowly, max +50 %)"),
                 ("game.auto_feed", true, "Automatisch füttern, während du weg bist", "Feed automatically while you’re away"),
+                ("game.quarrels", true, "Kleine Streitereien zwischen Tieren (selten, enden immer gut)", "Little quarrels between pets (rare, always end well)"),
                 ("game.growth_paused", false, "Wachstum pausieren", "Pause growth"),
                 ("game.evening_card", false, "Nach dem Finale eine freiwillige Abendkarte erhalten", "Receive an optional evening card after the finale"),
             ] {
@@ -1002,6 +1056,32 @@ mod tests {
         check(&mut life, 4000.0, (game::goals::ACTIVITIES[1].1, game::goals::ACTIVITIES[1].2));
         assert!(game::goals::share_activity(&store, &cfg, "tea", now));
         check(&mut life, 4000.0, ("pusten in ihre Tassen", "blow on their cups"));
+        // Travel tab: packing, away, a guest, postcards. Own animals and a quarrel on the pets tab.
+        game::goals::invite(&store, 0, now); // the local guest leaves
+        life.tab = 10;
+        check(&mut life, 4000.0, ("🧳 Koffer packen", "🧳 Pack the suitcase"));
+        let code = game::visit::start_trip(&store, &cfg, "food:kibble", 1, now).unwrap();
+        life.dirty = true;
+        check(&mut life, 4000.0, ("🏠 Jetzt heimholen", "🏠 Bring her home now"));
+        let friend = game::test_store("life_friend");
+        let fcfg = Config::load(friend.path.with_file_name("config.json"));
+        game::ensure_kylie(&fcfg, &friend);
+        game::visit::open(&friend, &fcfg, &code, now).unwrap();
+        for f in &game::visit::FUN {
+            game::visit::have_fun(&friend, &fcfg, f.0, now);
+        }
+        let back = game::visit::send_home(&friend, &fcfg, "toy:ball", 0, now).or_else(|_| game::visit::send_home(&friend, &fcfg, "", 0, now)).unwrap();
+        game::visit::open(&store, &cfg, &back, now).unwrap();
+        let theirs = game::visit::start_trip(&friend, &fcfg, "", 2, now).unwrap();
+        game::visit::open(&store, &cfg, &theirs, now).unwrap();
+        check(&mut life, 6000.0, ("🖼 Postkarten (1)", "🖼 Postcards (1)"));
+        check(&mut life, 6000.0, (game::visit::FUN[2].1, game::visit::FUN[2].2));
+        life.tab = 0;
+        store.set_stat("quarrel", &serde_json::to_string(&game::bonds::Quarrel { a: 1, b: luna, reason: 1, since: now }).unwrap());
+        life.adopt_species = "custom".into();
+        life.dirty = true;
+        check(&mut life, 6000.0, ("💬 Beiden zuhören", "💬 Listen to both"));
+        check(&mut life, 6000.0, ("🎲 Überrasch mich", "🎲 Surprise me"));
         life.tab = 6;
         game::log_event(&store, None, "recap", "🐾 Während du weg warst\n🛒 Einkäufe: 12 (123🍪) · 🏡 Besuche: 1 · 💰 Guthaben: 12345🍪\n🍽 Luna: 3x");
         life.dirty = true;

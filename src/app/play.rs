@@ -101,6 +101,9 @@ impl Play {
     }
 
     pub fn start_hiding(&mut self, pet: &PetWindow) -> &'static str {
+        if pet.physics.away {
+            return away_line();
+        }
         if pet.physics.egg.is_some() {
             return bi("Ein Ei kann sich noch nicht verstecken 🥚", "An egg can't hide yet 🥚");
         }
@@ -114,6 +117,9 @@ impl Play {
 
     /// Practises a trick. Returns her line.
     pub fn trick(&mut self, t: Trick, pet: &mut PetWindow, yarn: &mut YarnBallWindow, store: &MemoryStore) -> &'static str {
+        if pet.physics.away {
+            return away_line();
+        }
         if pet.physics.egg.is_some() {
             return bi("Ein Ei lernt noch keine Tricks 🥚", "An egg can't learn tricks yet 🥚");
         }
@@ -275,7 +281,7 @@ impl Play {
         let now = Instant::now();
         let half = p.window_size() as f32 * 0.5;
         let gap = 58.0 * p.effective_scale();
-        if !self.toy.on || self.toy.held() || up || self.fetch.is_some() || p.sleep_override || p.egg.is_some() || p.reduced_motion {
+        if !self.toy.on || self.toy.held() || up || self.fetch.is_some() || p.sleep_override || p.still() || p.reduced_motion {
             self.push = None;
             return;
         }
@@ -332,6 +338,10 @@ pub(super) fn giant_today(cfg: &crate::config::Config) -> bool {
 pub(super) fn size_now(cfg: &crate::config::Config) -> f32 {
     let own = cfg.get_f64("pet.scale", 1.0) as f32;
     if giant_today(cfg) { (own * 2.4).clamp(2.0, 3.0) } else { own }.clamp(0.5, 3.0)
+}
+
+fn away_line() -> &'static str {
+    bi("Ich bin gerade zu Besuch – das üben wir, wenn ich wieder da bin 🧳", "I'm on a visit – let's do that when I'm back 🧳")
 }
 
 #[cfg(test)]

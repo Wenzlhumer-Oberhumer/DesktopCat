@@ -29,7 +29,7 @@ fn stat_f(store: &MemoryStore, key: &str) -> f64 {
     store.get_stat(key).and_then(|v| v.parse().ok()).unwrap_or(0.0)
 }
 
-fn local_day(now: f64) -> NaiveDate {
+pub(crate) fn local_day(now: f64) -> NaiveDate {
     chrono::Local.timestamp_opt(now as i64, 0).single().map_or_else(|| chrono::Local::now().date_naive(), |d| d.date_naive())
 }
 
@@ -266,7 +266,7 @@ pub fn away_until(p: &Pet) -> Option<f64> {
 
 /// Away pets are hidden from the desktop companions; `active` stays untouched.
 pub fn is_away(p: &Pet, now: f64) -> bool {
-    away_until(p).is_some_and(|u| u > now)
+    p.visiting || away_until(p).is_some_and(|u| u > now)
 }
 
 /// Adopted adults only: Kylie is the main desktop window and stays home.
@@ -328,6 +328,9 @@ fn settle_expedition(store: &MemoryStore, cfg: &Config, p: &Pet, now: f64) -> Ve
         format!("🎒 {} ist zurück und {de} +{coins}🍪, {n}× {} {}", p.name, food.icon, food.de)
     };
     log_event(store, Some(p.id), "expedition", &line);
+    for key in ["brave", "curious"] {
+        super::bonds::learn(store, p.id, key, 1, local_day(now));
+    }
     let mut lines = vec![line];
     lines.extend(grow(store, cfg, p.id, local_day(now)));
     lines
@@ -348,15 +351,16 @@ pub fn hearts(aff: f64) -> usize {
     (aff / 20.0).floor().clamp(0.0, 5.0) as usize
 }
 
-fn add_affinity(store: &MemoryStore, a: i64, b: i64, gain: f64) -> f64 {
-    let v = (affinity(store, a, b) + gain).min(100.0);
+pub(crate) fn add_affinity(store: &MemoryStore, a: i64, b: i64, gain: f64) -> f64 {
+    let v = (affinity(store, a, b) + gain).clamp(0.0, 100.0);
     store.set_stat(&pair_key(a, b), &format!("{v:.3}"));
     v
 }
 
 /// "Zusammen spielen": a big boost once per pair and day, a small one after that.
 pub fn play_together(store: &MemoryStore, a: i64, b: i64, day: NaiveDate) -> f64 {
-    if a == b {
+    let now = chrono::Local::now().timestamp() as f64;
+    if a == b || [a, b].iter().any(|id| pet(store, *id).is_some_and(|p| is_away(&p, now))) {
         return 0.0;
     }
     let (lo, hi) = (a.min(b), a.max(b));
@@ -364,6 +368,9 @@ pub fn play_together(store: &MemoryStore, a: i64, b: i64, day: NaiveDate) -> f64
     let slot = (chrono::Local::now().timestamp() / 600) as i64;
     if !claim(store, &format!("playslot:{slot}:{lo}:{hi}")) {
         return 0.0;
+    }
+    if super::bonds::quarrel(store).is_some_and(|q| super::bonds::between(&q, a, b)) {
+        super::bonds::make_peace(store, "play", now);
     }
     let first = claim(store, &format!("playpair:{day}:{lo}:{hi}"));
     let gain = if first { 8.0 } else { 2.0 };
@@ -374,17 +381,20 @@ pub fn play_together(store: &MemoryStore, a: i64, b: i64, day: NaiveDate) -> f64
 
 /// Pets that are home together grow closer: ~3 points per hour the app runs.
 /// ponytail: one stat write per pair and tick (≤ 15 pairs at 6 pets); batch in one tx if it shows up.
-fn grow_friendships(store: &MemoryStore, all: &[Pet], now: f64) {
+pub(crate) fn grow_friendships(store: &MemoryStore, all: &[Pet], now: f64) {
     let last = stat_f(store, "friend_ts");
     store.set_stat("friend_ts", &now.to_string());
     let dt_h = if last > 0.0 { (now - last).clamp(0.0, 120.0) / 3600.0 } else { 0.0 };
     if dt_h <= 0.0 {
         return;
     }
+    let cross = super::bonds::quarrel(store);
     let home: Vec<i64> = all.iter().filter(|p| p.active && !is_away(p, now)).map(|p| p.id).collect();
     for (i, a) in home.iter().enumerate() {
         for b in &home[i + 1..] {
-            add_affinity(store, *a, *b, 3.0 * dt_h);
+            if !cross.as_ref().is_some_and(|q| super::bonds::between(q, *a, *b)) {
+                add_affinity(store, *a, *b, 3.0 * dt_h);
+            }
         }
     }
 }
@@ -460,6 +470,9 @@ pub fn visitor(store: &MemoryStore, now: f64) -> Option<(i64, f64)> {
     if until <= now || until - now > VISIT_SECS + 60.0 {
         return None;
     }
+    if pet(store, 1).is_some_and(|k| k.visiting) {
+        return None; // nobody home to visit
+    }
     let guest = pet(store, stat_f(store, "visit:pet") as i64).filter(|p| p.active && !is_away(p, now))?;
     Some((guest.id, until))
 }
@@ -516,6 +529,20 @@ pub fn check_achievements(store: &MemoryStore, cfg: &Config) -> Vec<String> {
     lines
 }
 
+/// Yesterday without any play makes Kylie a little lazier, a playful one livelier.
+fn lazy_day(store: &MemoryStore, now: f64) {
+    let today = local_day(now);
+    let last = store.get_stat("lazy_day").and_then(|d| d.parse::<NaiveDate>().ok());
+    if last == Some(today) {
+        return;
+    }
+    store.set_stat("lazy_day", &today.to_string());
+    if let Some(day) = last.filter(|d| *d < today) {
+        let played = store.get_stat("learned:1:playful").is_some_and(|v| v.starts_with(&day.to_string()));
+        super::bonds::learn(store, 1, "lazy", if played { -1 } else { 1 }, today);
+    }
+}
+
 // ---------- tick ----------
 
 /// Called from the 60 s timer right after `sim::tick`. Returns lines for a speech bubble.
@@ -535,6 +562,9 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
         crate::story::fire(store, cfg, "return_after_absence");
     }
     grow_friendships(store, &all, now);
+    lines.extend(super::visit::tick(store, cfg, now));
+    lines.extend(super::bonds::tick(store, cfg, &all, now));
+    lazy_day(store, now);
     lines.extend(check_achievements(store, cfg));
     lines
 }

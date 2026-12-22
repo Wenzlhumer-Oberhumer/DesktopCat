@@ -80,6 +80,15 @@ impl PetState {
     }
 }
 
+/// Who stands next to the main pet. `id` is the pets row, or `GUEST` for a visitor from another PC.
+pub struct Companion {
+    pub id: i64,
+    pub species: String,
+    pub stage_k: f32,
+    pub egg: Option<f32>,
+}
+pub const GUEST: i64 = -1;
+
 #[derive(Debug, Clone)]
 pub struct PetPhysics {
     pub x: f32,
@@ -112,6 +121,10 @@ pub struct PetPhysics {
     pub stage_target: f32,
     /// Some(progress through the egg stage) while the pet is still an egg.
     pub egg: Option<f32>,
+    /// Kylie is visiting a friend: her little suitcase holds her place and speaks for her.
+    pub away: bool,
+    /// Learned character, -1 (very lazy) to 1 (very playful): less or more walking and napping.
+    pub lively: f32,
     /// Low energy in the life sim: yawns more often.
     pub tired: bool,
     /// cfg ui.reduced_motion: the egg stands still.
@@ -153,6 +166,8 @@ impl PetPhysics {
             stage_k: 1.0,
             stage_target: 1.0,
             egg: None,
+            away: false,
+            lively: 0.0,
             tired: false,
             reduced_motion: false,
             floor: None,
@@ -201,6 +216,11 @@ impl PetPhysics {
         if snap {
             self.stage_k = k;
         }
+    }
+
+    /// An egg or a suitcase: nothing here can walk, hide or do tricks.
+    pub fn still(&self) -> bool {
+        self.egg.is_some() || self.away
     }
 
     /// Moves the shown size towards the stage size over about 2 s; returns true while animating.
@@ -433,14 +453,14 @@ impl PetPhysics {
         }
 
         // An egg does not walk around.
-        if !allow_wander || self.egg.is_some() {
+        if !allow_wander || self.still() {
             return;
         }
 
         self.wander_timer -= dt;
         if self.wander_timer <= 0.0 {
             let mut rng = rand::thread_rng();
-            self.wander_timer = rng.gen_range(15.0..32.0);
+            self.wander_timer = rng.gen_range(15.0..32.0) * (1.0 - 0.3 * self.lively);
             let night = !(7..22).contains(&hour);
             if (night || self.tired) && rng.gen::<f32>() < 0.25 {
                 self.set_reaction(PetState::Yawn, 1.8);
@@ -454,7 +474,7 @@ impl PetPhysics {
                 (true, false) => 0.60,
             };
 
-            if rng.gen::<f32>() < sleep_prob {
+            if rng.gen::<f32>() < sleep_prob * (1.0 - 0.35 * self.lively) {
                 if let Some((bx, by)) = self.bed_dock {
                     let zone = 250.0 * self.effective_scale();
                     if (self.x - bx as f32).abs() <= zone && (self.y - by as f32).abs() <= 400.0 {
@@ -568,7 +588,9 @@ pub struct PetWindow {
     /// Last life-sim refresh (stage, energy, adopted pets); None until the first one.
     pub game_refresh: Option<Instant>,
     /// Adopted pets shown as companions next to this (main) pet: species, stage scale, egg progress.
-    pub adopted: Vec<(String, f32, Option<f32>)>,
+    pub adopted: Vec<Companion>,
+    /// The pets row Kylie is cross with right now.
+    pub cross_with: Option<i64>,
 }
 
 impl PetWindow {
@@ -628,6 +650,7 @@ impl PetWindow {
             last_tick: Instant::now(),
             game_refresh: None,
             adopted: Vec::new(),
+            cross_with: None,
         }
     }
 
@@ -1029,7 +1052,7 @@ impl PetWindow {
         c.scale(eff, eff);
         c.translate(PAD, PAD);
         // The egg has its own size; everything else grows with the stage.
-        if self.physics.egg.is_none() {
+        if !self.physics.still() {
             crate::sprites::apply_stage_scale(&mut c, self.physics.stage_k);
         }
 
@@ -1039,7 +1062,10 @@ impl PetWindow {
             self.opacity
         };
 
-        if let Some(pct) = self.physics.egg {
+        if self.physics.away {
+            let t = if self.physics.reduced_motion { 0.0 } else { self.physics.anim_t };
+            crate::sprites::effects::draw_suitcase(&mut c, t);
+        } else if let Some(pct) = self.physics.egg {
             let t = if self.physics.reduced_motion { 0.0 } else { self.physics.anim_t };
             crate::sprites::effects::draw_egg(&mut c, t, &self.character_id, pct);
         } else if self.sprites.usable() {

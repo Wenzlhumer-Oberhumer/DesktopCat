@@ -505,10 +505,38 @@ pub fn draw_effects(c: &mut Canvas<'_>, pose: &Pose) {
     }
 }
 
+/// Kylie's suitcase with a paw sticker and a note; it holds her place while she visits a friend.
+pub fn draw_suitcase(c: &mut Canvas<'_>, t: f32) {
+    let line = hex("#6B4A3A");
+    c.draw_ellipse_center(80.0, FLOOR - 1.0, 40.0, 6.0, Some(&Brush::Solid(rgba(60, 40, 30, 45))), None);
+    c.draw_rounded_rect(RectF::new(66.0, 78.0, 28.0, 18.0), 7.0, 7.0, None, Some(pen(line, 5.0)));
+    c.draw_rounded_rect(RectF::new(44.0, 90.0, 72.0, 54.0), 10.0, 10.0, Some(&Brush::Solid(hex("#E9A15B"))), Some(pen(line, 2.6)));
+    for x in [54.0, 98.0] {
+        c.draw_rect(RectF::new(x, 91.5, 8.0, 51.0), Some(&Brush::Solid(hex("#B8703A"))), None);
+        c.draw_rounded_rect(RectF::new(x - 1.0, 104.0, 10.0, 8.0), 2.0, 2.0, Some(&Brush::Solid(hex("#FFE08A"))), Some(pen(line, 1.4)));
+        c.draw_ellipse_center(x + 4.0, 145.0, 4.0, 3.0, Some(&Brush::Solid(line)), None);
+    }
+    // Paw sticker.
+    c.draw_ellipse_center(80.0, 121.0, 12.0, 12.0, Some(&Brush::Solid(hex("#FFF6E6"))), Some(pen(line, 1.4)));
+    let paw = Brush::Solid(hex("#E879A8"));
+    c.draw_ellipse_center(80.0, 124.0, 5.0, 4.0, Some(&paw), None);
+    for (x, y) in [(73.5, 118.5), (80.0, 115.0), (86.5, 118.5)] {
+        c.draw_ellipse_center(x, y, 2.3, 2.5, Some(&paw), None);
+    }
+    // The note on the handle sways a little.
+    c.save();
+    c.translate(96.0, 82.0);
+    c.rotate_deg(12.0 + (t * 1.6).sin() * 5.0);
+    c.draw_rounded_rect(RectF::new(0.0, 0.0, 30.0, 22.0), 3.0, 3.0, Some(&Brush::Solid(hex("#FFFDF5"))), Some(pen(line, 1.8)));
+    c.draw_path(&heart_path(15.0, 10.0, 5.0), Some(&Brush::Solid(hex("#FF6B8B"))), None);
+    c.draw_line(8.0, 18.0, 22.0, 18.0, pen(hex("#C9B8A6"), 1.4));
+    c.restore();
+}
+
 /// Egg stage: a pastel egg with the species' spots that wobbles gently and cracks near hatching.
 /// `pct` is the progress through the egg stage (0..1); drawn in 160x160 base coordinates.
 pub fn draw_egg(c: &mut Canvas<'_>, t: f32, char_id: &str, pct: f32) {
-    let spot = hex(crate::sprites::main_color(char_id));
+    let spot = hex(&crate::sprites::main_color(char_id));
     c.draw_ellipse_center(80.0, FLOOR - 1.0, 30.0, 6.0, Some(&Brush::Solid(rgba(60, 40, 30, 45))), None);
     c.save();
     // Soft rocking, plus a little shiver every 7 s (more eager the closer it is to hatching).

@@ -23,6 +23,12 @@ const CASES: &[(&str, DialogPage, [f32;2])] = &[
     ("day_calendar", Day, [940., 760.]),
     ("day_learn", Day, [720., 510.]),
     ("day_why", Day, [940., 900.]),
+    ("travel", Life, [940., 760.]),
+    ("travel_away", Life, [384., 700.]),
+    ("travel_guest", Life, [940., 900.]),
+    ("travel_cards", Life, [940., 1300.]),
+    ("editor", Life, [940., 1500.]),
+    ("quarrel", Life, [940., 1500.]),
 ];
 
 struct Capture {
@@ -53,6 +59,9 @@ impl eframe::App for Capture {
             }
             if name.starts_with("day") {
                 self.host.day.show_for_capture(&self.host.store, name);
+            }
+            if name.starts_with("travel") || matches!(name, "editor" | "quarrel") {
+                self.host.life.show_travel_for_capture(&self.host.cfg, &self.host.store, name);
             }
             if name.starts_with("scene") {
                 self.host.life.show_scene_for_capture(&crate::story::Story::new(&self.host.store, "main"));

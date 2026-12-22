@@ -322,7 +322,8 @@ impl GoalsUi {
                         });
                     }
                 }
-                None if !guests.is_empty() => {
+                // Kylie herself has to be home to have a visitor.
+                None if !guests.is_empty() && guests.len() < home.len() => {
                     ui.horizontal(|ui| {
                         pet_combo(ui, "visit_pet", &guests, &mut self.visit_pet);
                         if ui.button(bi("🏡 Besuch einladen", "🏡 Invite for a visit")).clicked() && self.visit_pet > 0 {
