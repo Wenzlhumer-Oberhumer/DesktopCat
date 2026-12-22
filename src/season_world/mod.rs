@@ -347,6 +347,7 @@ impl SeasonWorldEngine {
         self.props.set_topmost(always_on_top);
         if !self.effects_visible() || self.paused() {
             self.rolling = None;
+            self.props.aim_ball(PropKind::Snowman, None);
             self.overlay.hide();
             self.props.hide_all();
         } else if !self.props_enabled {
@@ -408,6 +409,7 @@ impl SeasonWorldEngine {
         if next != self.active_theme {
             self.active_theme = next;
             self.rolling = None;
+            self.props.aim_ball(PropKind::Snowman, None);
             self.kept_ball = 0.0;
             self.surfaces.clear_all_heights();
             self.overlay.reset_particles();
@@ -559,6 +561,7 @@ impl SeasonWorldEngine {
 
         if !self.effects_visible() || self.paused() {
             self.rolling = None;
+            self.props.aim_ball(PropKind::Snowman, None);
             self.overlay.hide();
             self.props.hide_all();
             return;
@@ -580,6 +583,7 @@ impl SeasonWorldEngine {
             self.poll_snow_scoop(events);
         } else {
             self.rolling = None;
+            self.props.aim_ball(PropKind::Snowman, None);
         }
 
         self.overlay.tick(
