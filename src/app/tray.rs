@@ -49,6 +49,8 @@ pub enum MenuCmd {
     ToggleIndoors,
     /// To the village on the desktop, or back home.
     ToggleVillage,
+    /// The album of the year.
+    OpenReview,
     OpenTree,
     OpenFriendship,
     OpenSnooze,

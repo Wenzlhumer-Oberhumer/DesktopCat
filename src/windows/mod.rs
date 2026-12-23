@@ -11,6 +11,7 @@ pub mod pet_window;
 pub mod photobooth;
 pub mod post_signal;
 pub mod speech_bubble;
+pub mod review_art;
 pub mod stage;
 pub mod toy_icon;
 pub mod toys;

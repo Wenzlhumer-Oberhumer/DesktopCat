@@ -27,6 +27,13 @@ impl App {
             crate::music::pick(&self.cfg, happy, quiet, || crate::game::village::song(&self.store), chrono::Datelike::month(&now), chrono::Datelike::day(&now))
         };
         crate::music::want(&self.cfg, track);
+        if self.calm.1 && !busy && shown && !hidden && !sleeps && !self.review.is_on() && !self.village.is_on() && !self.bubble.is_visible() && !self.input_bar.visible && self.invite_at.elapsed() > Duration::from_secs(600) {
+            self.invite_at = Instant::now();
+            if let Some(line) = super::review::invite(&self.store) {
+                let (ax, ay) = self.pet.physics.head_anchor();
+                self.bubble.show(line, ax, ay, Some(12.0));
+            }
+        }
     }
 
     pub(super) fn tick_pets(&mut self) {
@@ -37,7 +44,7 @@ impl App {
         let paused_fullscreen = self.paused_fullscreen;
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
         let bed_fullscreen_hidden = self.bed_fullscreen_hidden;
-        let App { cfg, store, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, photo_flash, season_world, collectible, companions_raw, companions, companion_meet, room_raw, room, win_actions, current_weather, mischief, play, calm, ctx_tracker, village, dialogs, .. } = self;
+        let App { cfg, store, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, photo_flash, season_world, collectible, companions_raw, companions, companion_meet, room_raw, room, win_actions, current_weather, mischief, play, calm, ctx_tracker, village, review, dialogs, .. } = self;
         // The village on the desktop (8.0): its picture, its rules and Kylie's way around in it.
         if village.is_on() {
             if village.just_came() {
@@ -58,7 +65,20 @@ impl App {
                 }
             }
         }
-        let away = village.is_on();
+        // The album of the year, with Kylie beside it. Village and album share her, so one closes the other.
+        if review.is_on() {
+            if review.just_came() {
+                village.close(cfg, &mut pet.physics);
+                mischief.stop(&mut pet.physics);
+                play.end_hiding(pet);
+                self.explore.leave(&mut pet.physics);
+            } else if village.is_on() {
+                review.close(cfg, &mut pet.physics);
+            }
+            let may = !seasons_only && season_world.mode.shows_cat() && !cat_fullscreen_hidden && !paused_fullscreen && pet.visible_enabled && ctx_tracker.current.activity != "meeting";
+            review.tick(cfg, &mut pet.physics, pet.win.id(), may);
+        }
+        let away = village.is_on() || review.is_on();
         let bed_wanted = !away && cfg.get_bool("furniture.bed_visible", true) && !seasons_only && season_world.mode.shows_cat();
         if bed.visible_enabled != bed_wanted {
             bed.set_visible(bed_wanted && !bed_fullscreen_hidden);

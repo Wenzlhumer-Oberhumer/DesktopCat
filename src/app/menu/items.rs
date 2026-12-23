@@ -69,6 +69,7 @@ impl State {
                     I::new(bi("Post","Post"), '\u{E715}', Run(OpenPost))
                 },
                 I::new(bi("Unser Tag","Our day"), '\u{E787}', Run(OpenDay)),
+                I::new(bi("Unser Jahr","Our year"), '\u{E8F1}', Run(OpenReview)),
                 I::new(bi("Chat öffnen","Open chat"), '\u{E8BD}', Run(OpenChat)),
                 if self.indoors {
                     I::new(bi("Nach draußen gehen","Go outside"), '\u{E706}', Run(ToggleIndoors))

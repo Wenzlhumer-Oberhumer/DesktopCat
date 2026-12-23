@@ -90,6 +90,8 @@ pub struct DeskCard<A> {
     back_btn: ButtonRect,
     close_btn: ButtonRect,
     pub topmost: bool,
+    /// Keys that press a button wherever the focus is.
+    pub keys: Vec<(u16, A)>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -102,7 +104,7 @@ pub enum CardEvent<A> {
 impl<A: Clone + PartialEq> DeskCard<A> {
     pub fn new(topmost: bool) -> Self {
         let zero = ButtonRect::new(0.0, 0.0, 0.0, 0.0);
-        Self { win: None, title: String::new(), rows: vec![], back: false, spots: vec![], body: None, body_h: 0.0, view_h: 0.0, scroll: 0.0, focus: None, hover: None, k: 1.0, anchor: (0, 0), moved: (0, 0), drag: None, back_btn: zero, close_btn: zero, topmost }
+        Self { win: None, title: String::new(), rows: vec![], back: false, spots: vec![], body: None, body_h: 0.0, view_h: 0.0, scroll: 0.0, focus: None, hover: None, k: 1.0, anchor: (0, 0), moved: (0, 0), drag: None, back_btn: zero, close_btn: zero, topmost, keys: vec![] }
     }
 
     pub fn is_open(&self) -> bool {
@@ -305,6 +307,10 @@ impl<A: Clone + PartialEq> DeskCard<A> {
                 if old != self.scroll {
                     self.render();
                 }
+            }
+            // A chosen button keeps the space bar.
+            WinEventKind::KeyDown { vk, .. } if self.keys.iter().any(|k| k.0 == vk) && !(vk == 0x20 && self.focus.is_some()) => {
+                return self.keys.iter().find(|k| k.0 == vk).map(|k| CardEvent::Act(k.1.clone()));
             }
             WinEventKind::KeyDown { vk, shift, .. } => match vk {
                 0x1B => return Some(if self.back { CardEvent::Back } else { CardEvent::Close }),

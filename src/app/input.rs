@@ -4,7 +4,7 @@ impl App {
     /// Win32 messages, hotkey and raw window events → actions/world events.
     pub(super) fn handle_input(&mut self) {
         let seasons_only = self.seasons_only;
-        let App { cfg, store, pet, bed, yarn, bubble, input_bar, icard, update_prompt, season_world, dialogs, collectible, companions, room, post_signal, play, village, raw_events, win_actions, sw_events, .. } = self;
+        let App { cfg, store, pet, bed, yarn, bubble, input_bar, icard, update_prompt, season_world, dialogs, collectible, companions, room, post_signal, play, village, review, raw_events, win_actions, sw_events, .. } = self;
         pump_messages();
         if take_hotkey() {
             { global_qwen_manager().prewarm(&cfg); dialogs.open(DialogPage::Chat) };
@@ -55,6 +55,7 @@ impl App {
                     c.handle_event(ev, &mut ignored);
                 }
                 village.handle_event(ev, cfg, store);
+                review.handle_event(ev, cfg, store);
                 let mut moved = false;
                 for f in &mut *room {
                     moved |= f.handle_event(ev);

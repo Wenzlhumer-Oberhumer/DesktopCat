@@ -4,7 +4,7 @@ impl App {
     /// Actions emitted by the pet/bubble/input/card windows.
     pub(super) fn handle_window_actions(&mut self) {
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
-        let App { cfg, store, pet, bed, bubble, input_bar, season_world, dialogs, pending_update, current_weather, cfg_dirty, ctx_tracker, bg_tx, win_actions, mischief, play, village, yarn, mind, .. } = self;
+        let App { cfg, store, pet, bed, bubble, input_bar, season_world, dialogs, pending_update, current_weather, cfg_dirty, ctx_tracker, bg_tx, win_actions, mischief, play, village, review, yarn, mind, .. } = self;
         // Handle UI window actions
         for act in win_actions.drain(..) {
             match act {
@@ -138,6 +138,11 @@ impl App {
                             }
                             continue;
                         }
+                    }
+                    if super::review::parse_chat_intent(&user_msg) {
+                        review.open(cfg, store);
+                        dialogs.push_chat_reply(crate::dialogs::bi("📖 Setz dich, ich hole das Album!", "📖 Sit down, I’ll get the album!"));
+                        continue;
                     }
                     // "geh ins Dorf" / "ab zum Strand": the place comes onto the desktop.
                     if let Some(place) = super::village::parse_chat_intent(&user_msg) {

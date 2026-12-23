@@ -7,6 +7,7 @@ pub mod career;
 pub mod goals;
 pub mod market;
 pub mod money;
+pub mod review;
 pub mod shop;
 pub mod sim;
 pub mod village;

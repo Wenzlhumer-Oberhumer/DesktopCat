@@ -64,6 +64,8 @@ pub enum DialogAction {
     Stretch,
     /// The village opens on the desktop.
     GoVillage,
+    /// The yearly review opens on the desktop.
+    OpenReview,
 }
 
 enum DialogCmd {

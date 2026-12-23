@@ -32,6 +32,8 @@ pub enum Track {
     /// `day` picks today's variation.
     Mood(Season, Mood, u32),
     Song(Song),
+    /// The waltz of the yearly review.
+    Year,
 }
 
 /// Seconds per step of the band's song; the page moves its marker with the same number.
@@ -101,6 +103,42 @@ pub fn compose(track: Track) -> Vec<i16> {
                     }
                     if on(3) {
                         note(&mut buf, at, 1.3, hz(root + 31), 0.12, false);
+                    }
+                }
+            }
+        }
+        Track::Year => {
+            // A music-box waltz, sixteen bars in C. Bass and chord per bar, melody as (beat, length, note).
+            let beat = 0.46;
+            let bars: [(i32, [i32; 3]); 16] = [
+                (-21, [-5, -2, 3]), (-22, [-7, -2, 2]), (-24, [-9, -5, 0]), (-17, [-5, -2, 2]),
+                (-28, [-9, -4, 0]), (-21, [-5, -2, 3]), (-19, [-7, -4, 0]), (-26, [-7, -2, 2]),
+                (-21, [-5, -2, 3]), (-22, [-7, -2, 2]), (-24, [-9, -5, 0]), (-17, [-5, -2, 2]),
+                (-28, [-9, -4, 0]), (-27, [-6, -3, 0]), (-26, [-7, -2, 2]), (-21, [-5, -2, 3]),
+            ];
+            let tune: [&[(f32, f32, i32)]; 16] = [
+                &[(0.0, 2.0, 7), (2.0, 1.0, 10)], &[(0.0, 2.0, 14), (2.0, 1.0, 10)], &[(0.0, 1.0, 12), (1.0, 1.0, 10), (2.0, 1.0, 7)], &[(0.0, 3.0, 10)],
+                &[(0.0, 2.0, 8), (2.0, 1.0, 12)], &[(0.0, 2.0, 10), (2.0, 1.0, 7)], &[(0.0, 1.0, 5), (1.0, 1.0, 7), (2.0, 1.0, 8)], &[(0.0, 3.0, 5)],
+                &[(0.0, 2.0, 7), (2.0, 1.0, 10)], &[(0.0, 2.0, 14), (2.0, 1.0, 17)], &[(0.0, 1.0, 15), (1.0, 1.0, 14), (2.0, 1.0, 12)], &[(0.0, 3.0, 10)],
+                &[(0.0, 2.0, 12), (2.0, 1.0, 8)], &[(0.0, 1.0, 9), (1.0, 1.0, 12), (2.0, 1.0, 9)], &[(0.0, 1.0, 10), (1.0, 1.0, 7), (2.0, 1.0, 5)], &[(0.0, 3.0, 3)],
+            ];
+            let bar = beat * 3.0;
+            buf = vec![0.0; (bar * 32.0 * RATE as f32) as usize];
+            for b in 0..32 {
+                let at = b as f32 * bar;
+                let (root, chord) = bars[b % 16];
+                note(&mut buf, at, 1.7, hz(root), 0.30, false);
+                for i in 1..3 {
+                    chord.iter().for_each(|n| note(&mut buf, at + i as f32 * beat, 0.8, hz(*n), 0.085, false));
+                }
+                // The second time round strings carry it, with a small bell on top.
+                if b >= 16 {
+                    chord.iter().for_each(|n| note(&mut buf, at, bar + 0.6, hz(*n), 0.05, true));
+                }
+                for (on, len, n) in tune[b % 16] {
+                    note(&mut buf, at + on * beat, len * beat + 1.1, hz(*n), 0.24, false);
+                    if b >= 16 {
+                        note(&mut buf, at + on * beat, 1.6, hz(n + 12), 0.06, false);
                     }
                 }
             }
@@ -212,11 +250,11 @@ pub fn want(cfg: &Config, track: Option<Track>) {
     send(&mut r, track, volume(cfg));
 }
 
-/// The band plays while its page keeps calling this. None stops at once.
-pub fn rehearse(cfg: &Config, song: Option<Song>) {
+/// The band or the album plays while its page keeps calling this. None stops at once.
+pub fn rehearse(cfg: &Config, song: Option<Track>) {
     let mut r = REMOTE.lock().unwrap_or_else(|e| e.into_inner());
     r.rehearsal = song.map(|_| Instant::now());
-    let track = song.filter(|_| cfg.get_bool("pet.sound_enabled", true)).map(Track::Song);
+    let track = song.filter(|_| cfg.get_bool("pet.sound_enabled", true));
     send(&mut r, track, volume(cfg).max(0.02));
 }
 
@@ -362,11 +400,13 @@ mod tests {
         for s in [Season::Spring, Season::Summer, Season::Autumn, Season::Winter] {
             all.extend([Mood::Happy, Mood::Calm, Mood::Sleepy].map(|m| Track::Mood(s, m, 3)));
         }
-        all.push(Track::Mood(Season::Spring, Mood::Calm, 4));
+        all.extend([Track::Mood(Season::Spring, Mood::Calm, 4), Track::Year]);
         for t in all {
             let d = compose(t);
             let secs = d.len() as f32 / RATE as f32;
-            assert!((8.0..40.0).contains(&secs), "{t:?} {secs}");
+            // The waltz of the yearly review is a whole piece, not a short loop.
+            let most = if matches!(t, Track::Year) { 60.0 } else { 40.0 };
+            assert!((8.0..most).contains(&secs), "{t:?} {secs}");
             let step = |i: usize| (d[i] as i32 - d[(i + 1) % d.len()] as i32).abs();
             let worst = (0..d.len() - 1).map(step).max().unwrap();
             assert!(step(d.len() - 1) <= worst && worst < 14_000, "{t:?} clicks: {worst}");

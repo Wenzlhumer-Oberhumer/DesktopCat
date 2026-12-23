@@ -346,6 +346,9 @@ impl LifeUi {
                 if ui.button(RichText::new(bi("🏡 Ins Dorf", "🏡 To the village")).strong()).clicked() {
                     let _ = tx.send(DialogAction::GoVillage);
                 }
+                if ui.button(RichText::new(bi("📖 Unser Jahr", "📖 Our year")).strong()).clicked() {
+                    let _ = tx.send(DialogAction::OpenReview);
+                }
             });
         }
         // Sliding underline under the active pill + content fade.

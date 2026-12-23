@@ -141,7 +141,7 @@ fn view(air: &Air, w: f32, h: f32) -> Pixmap {
 }
 
 /// Someone standing on `floor` with the middle at `x`.
-fn who(c: &mut Canvas, id: &str, worn: &str, x: f32, floor: f32, size: f32, t: f32) {
+pub(crate) fn who(c: &mut Canvas, id: &str, worn: &str, x: f32, floor: f32, size: f32, t: f32) {
     thread_local! {
         /// The village crowd at eight pictures a second, however fast the scene runs.
         static CROWD: std::cell::RefCell<std::collections::HashMap<(String, u32), (i32, Pixmap)>> = Default::default();

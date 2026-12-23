@@ -159,8 +159,10 @@ struct App {
     explore: explore::Explore,
     mischief: mischief::Mischief,
     village: village::Village,
+    review: review::Review,
     dream: crate::windows::dream::DreamBubble,
     music_at: Instant,
+    invite_at: Instant,
     play: play::Play,
     /// Good moment for pranks, refreshed twice a second.
     calm: (Instant, bool),
@@ -185,6 +187,7 @@ mod pets;
 pub(crate) mod play;
 pub(crate) mod story_hooks;
 mod timers;
+pub(crate) mod review;
 pub(crate) mod village;
 pub(crate) use story_hooks::post_news;
 mod window_actions;
@@ -470,8 +473,10 @@ pub fn run_app(seasons_only: bool) {
         explore: explore::Explore::new(),
         mischief: mischief::Mischief::new(),
         village: village::Village::new(always_on_top),
+        review: review::Review::new(),
         dream: Default::default(),
         music_at: Instant::now(),
+        invite_at: Instant::now(),
         play: play::Play::new(always_on_top),
         calm: (Instant::now(), false),
         giant,
@@ -486,6 +491,9 @@ pub fn run_app(seasons_only: bool) {
     // For looking at a place on the real desktop with a test profile.
     if let Some(place) = std::env::var("DESKTOPCAT_GO").ok().filter(|_| std::env::var_os("DESKTOPCAT_TEST").is_some()).and_then(|m| village::parse_chat_intent(&m)) {
         app.village.go(&app.cfg, place);
+    }
+    if std::env::var_os("DESKTOPCAT_TEST").is_some() && std::env::var("DESKTOPCAT_GO").is_ok_and(|m| review::parse_chat_intent(&m)) {
+        app.review.open(&app.cfg, &app.store);
     }
     let mut pet_rev = app.cfg.get_i64("game.pet_rev", 0);
     while app.running && !EXIT_REQUESTED.load(Ordering::SeqCst) {

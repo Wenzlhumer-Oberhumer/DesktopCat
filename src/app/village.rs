@@ -543,7 +543,7 @@ impl Village {
                 w.place_below(1); // == HWND_BOTTOM, like the room: apps cover the village
             }
             if self.doing.playing.is_some() {
-                music::rehearse(cfg, self.song);
+                music::rehearse(cfg, self.song.map(music::Track::Song));
             }
         }
         let now = now();
@@ -1387,7 +1387,7 @@ impl Village {
                     music::rehearse(cfg, None);
                 } else {
                     self.doing.playing = Some(Instant::now());
-                    music::rehearse(cfg, self.song);
+                    music::rehearse(cfg, self.song.map(music::Track::Song));
                     village::rehearsed(store, now);
                 }
             }
@@ -1403,7 +1403,7 @@ impl Village {
                 if self.doing.playing.is_some() {
                     // The new version starts from its first beat.
                     self.doing.playing = Some(Instant::now());
-                    music::rehearse(cfg, Some(song));
+                    music::rehearse(cfg, Some(music::Track::Song(song)));
                 }
             }
             Act::Toggle(key, default) => {

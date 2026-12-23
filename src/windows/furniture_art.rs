@@ -14,7 +14,7 @@ pub(crate) fn alpha(n: u32, a: u8) -> Color {
     Color::from_rgba8((n >> 16) as u8, (n >> 8) as u8, n as u8, a)
 }
 
-const INK: u32 = 0x44292f;
+pub(crate) const INK: u32 = 0x44292f;
 
 /// Short names for outlined shapes; a drawing here is a list of them.
 pub(crate) struct Art<'c, 'p> {
