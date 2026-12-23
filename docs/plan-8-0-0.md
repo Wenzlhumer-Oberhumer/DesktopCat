@@ -50,7 +50,7 @@ Stand 22.12.2026, Etappe 3: Build ohne Warnungen, alle Tests auf Deutsch und Eng
 - [x] **Jahresrückblick „Unser Jahr mit Kylie“.** Schwerpunkt dieses Updates: animiertes Album mit Kapiteln, Übergängen, Zahlen, Fotos, Musik und persönlichem Schluss. Mit Pause, Zurück, reduzierter Bewegung und Export als Bilder. Zeigt nur echte Daten, auch bei wenig Daten schön.
 - [x] Staffel 2 der Geschichte mit neuem Geheimnis, DE und EN, ohne KI vollständig spielbar.
 
-Stand 23.12.2026, Etappe 4 und 5: Dorf, Album und Staffel 2 spielen auf dem Desktop, nicht in einem Fenster. Build ohne Warnungen, 365 Tests auf Deutsch und 365 auf Englisch, Kylie-Bildtest, Start mit frischem Spielstand und mit einem aus 7.3.0. Offen: Staffel 2 am echten Desktop ansehen, vom Album noch Speichern per Klick, Ton, Englisch und reduzierte Bewegung am echten Desktop, CPU-Last von Dorf und Album, die Tests mit echten Fenstern erneut, Gegenprüfung durch einen zweiten Agenten.
+Stand 23.12.2026, Etappe 4 und 5: Dorf, Album und Staffel 2 spielen auf dem Desktop, nicht in einem Fenster. Build ohne Warnungen, 365 Tests auf Deutsch und 365 auf Englisch, Kylie-Bildtest, Start mit frischem Spielstand und mit einem aus 7.3.0. Die sechs Tests mit echten Fenstern laufen durch. Am echten Desktop gesehen: Strand mit Angebot der ersten Szene, Album auf Englisch und mit reduzierter Bewegung, Musiksignal des Albums. CPU-Last auf diesem PC: Strand 8,4 %, Album 6,6 % eines Kerns. Offen: Staffel 2 von Hand durchklicken, Album per Klick speichern, Messung auf einem schwachen Laptop, Gegenprüfung durch einen zweiten Agenten.
 
 ## Etappe 6 · Technik
 
