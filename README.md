@@ -1,18 +1,18 @@
-# Desktop Cat 🐾❄️ für Windows · v7.3.0
+# Desktop Cat 🐾❄️ für Windows · v8.0.0
 
 Kylie lebt auf deinem Desktop. Kümmere dich um sie, richte ihr Haus ein und lerne 16 weitere Tiere kennen. In **„Kylie und die Post für später“** warten zwei Briefe auf ihre Zustellung. Öffne **Kylies Welt → Post**, um die Geschichte zu beginnen. Sie ist vollständig offline und ohne KI spielbar.
 
-[Was ist neu in 7.3.0?](docs/release-notes-7.3.0.md)
+[Was ist neu in 8.0.0?](docs/release-notes-8.0.0.md)
 
 ## Windows-Varianten
 
-- **`DesktopCat-Setup-7.3.0.exe`** installiert beide Programme. Beende vor einem Update auch eine separat laufende Saison-Welt.
-- **`DesktopCat-Cat+Seasons-7.3.0.exe`** enthält Haustiere, Geschichte und Saison-Welt. Du kannst zwischen *Katze + Welt*, *Nur Saison-Welt* und *Nur Katze* wechseln.
-- **`DesktopCat-SeasonsOnly-7.3.0.exe`** zeigt die Saison-Welt ohne Haustier.
+- **`DesktopCat-Setup-8.0.0.exe`** installiert beide Programme. Beende vor einem Update auch eine separat laufende Saison-Welt.
+- **`DesktopCat-Cat+Seasons-8.0.0.exe`** enthält Haustiere, Geschichte und Saison-Welt. Du kannst zwischen *Katze + Welt*, *Nur Saison-Welt* und *Nur Katze* wechseln.
+- **`DesktopCat-SeasonsOnly-8.0.0.exe`** zeigt die Saison-Welt ohne Haustier.
 
 ## Highlights
 
-- **Kylies Welt** bietet 91 Szenen, 35 Rätsel, 17 Briefe und 20 Geheimnisse. Der Sandkasten hat eigene Tiere, Konten und Fortschritte.
+- **Kylies Welt** liegt mit Haus und Dorf direkt auf dem Desktop. Die Geschichte bietet in zwei Staffeln 101 Szenen, 41 Rätsel, 17 Briefe und 20 Geheimnisse. Der Sandkasten hat eigene Tiere, Konten und Fortschritte.
 - **Saison-Welt (alle Jahreszeiten & Events)**:
   - **Winter**: Bokeh- & Kristall-Schneeflocken, Schneeablagerung auf echten Fenster-Oberkanten & Taskleiste (DWM-Verdeckungserkennung), leuchtende Lichterketten, gelber **Schneepflug** mit Sprühbogen und baubarer 3-Stufen-**Schneemann**.
   - **Frühling**: Kirschblüten, Blüten-Bonsai & Frühlingsbrise.

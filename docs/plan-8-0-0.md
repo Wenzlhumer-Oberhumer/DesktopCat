@@ -65,4 +65,4 @@ Handy-App und gemeinsame Live-Quests brauchen Server, Steam-Funktionen kommen sp
 
 ## Abnahme je Etappe
 
-Build ohne Warnungen, alle Tests, Kylie-Bildtest, Gegenprüfung durch einen zweiten Agenten, Start mit frischem und mit übernommenem Spielstand. Veröffentlicht wird erst, wenn alle Etappen fertig sind.
+Build ohne Warnungen, alle Tests, Kylie-Bildtest, Gegenprüfung durch einen zweiten Agenten, Start mit frischem und mit übernommenem Spielstand. Am 23.12.2026 hat der Nutzer entschieden, 8.0.0 mit den Etappen 1 bis 5 zu veröffentlichen. Etappe 6 folgt als eigenes Update.
