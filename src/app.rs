@@ -189,6 +189,7 @@ pub(crate) mod story_hooks;
 mod timers;
 pub(crate) mod review;
 pub(crate) mod village;
+mod village_tale;
 pub(crate) use story_hooks::post_news;
 mod window_actions;
 mod world;

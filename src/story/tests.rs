@@ -18,6 +18,8 @@ const M05: &str = include_str!("../../docs/story-7.0.0/05-flussbiegung.md");
 const M06: &str = include_str!("../../docs/story-7.0.0/06-geheimnisse.md");
 const M07: &str = include_str!("../../docs/story-7.0.0/07-loesungen.md");
 const M09: &str = include_str!("../../docs/story-7.0.0/09-kleine-tage.md");
+const M11: &str = include_str!("../../docs/story-8.0.0/11-licht-von-drueben.md");
+const M11_EN: &str = include_str!("../../docs/story-8.0.0/11-the-light-from-over-there.md");
 const M10: &str = include_str!("../../docs/story-7.0.0/10-schliessfach-18.md");
 
 /// UI words from the manuscripts that live in Rust (story_ui.rs), not in the JSON.
@@ -290,6 +292,25 @@ fn m10_schliessfach() {
     assert!(has_step(&last, |k| matches!(k, StepKind::Reward { id, .. } if id == "porto")));
     verbatim(M10);
     english("10_schliessfach");
+}
+
+/// Season two: ten scenes, six puzzles with both forms, and a book that says what the game says.
+#[test]
+fn m11_licht() {
+    assert_eq!(scene_ids("licht"), (1..=10).map(|i| format!("L{i:02}")).collect::<Vec<_>>());
+    for p in ["L1LINSE", "L2ZUG", "L3NAME", "L4KNOPF", "L5KREIS", "L6ANTWORT"] {
+        puzzle_full(p);
+    }
+    verbatim(M11);
+    english("11_licht");
+    for s in b().thread("licht") {
+        assert!(s.steps.iter().any(|x| matches!(x.kind, StepKind::Reward { .. })), "{}: a keepsake", s.id);
+        for x in &s.steps {
+            if let StepKind::Say { text, .. } | StepKind::Dir { text } = &x.kind {
+                assert!(M11.contains(&text.de) && M11_EN.contains(&text.en), "{}: {}", s.id, text.de);
+            }
+        }
+    }
 }
 
 // ---------- puzzles derived from their rules ----------
@@ -940,6 +961,12 @@ fn full_path_one_pet_no_ai_real_answers_to_credits_h13_and_locker_in_both_orders
             assert!(st.done(&id), "{id} done");
         }
         assert!(paid("presse") && paid("porto"));
+        for id in scene_ids("licht") {
+            assert!(st.available(b().scene(&id).unwrap()), "{id} open ({variant})");
+            play_real(&st, &id, &[("l07_weg", match variant { "A" => "alle", "B" => "brief", _ => "kylie" })]);
+            assert!(st.done(&id), "{id} done");
+        }
+        assert!(paid("l_plan") && paid("l_aufkleber"));
         assert!(!st.reward("presse", "furniture"), "no second press");
         for p in &b().puzzles {
             let used = b().scenes.iter().any(|s| s.steps.iter().any(|x| matches!(&x.kind, StepKind::Puzzle { id } if id == &p.id)));
@@ -1385,6 +1412,7 @@ fn every_important_decision_has_a_reaction_per_option() {
         ["h01_geste", "h03_weg", "h05_antwort", "h06_fund", "h07_beistand", "h08_weg", "h09_vorlesen", "h09_besuch", "h10_fest"].map(String::from).to_vec();
     want.extend((1..=17).map(|n| format!("t{n:02}_wahl")));
     want.extend(["h13_zeichen", "sf18_ende"].map(String::from));
+    want.extend(["l01_gruss", "l02_nebel", "l07_weg", "l10_wach"].map(String::from));
     let mut got: Vec<String> = b().decisions().map(|(_, k, _)| k.to_string()).collect();
     got.sort();
     want.sort();

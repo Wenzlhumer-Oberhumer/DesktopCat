@@ -124,7 +124,7 @@ pub struct Step {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Scene {
     pub id: String,
-    /// main | T01..T17 | S1..S7 | sf18 | h13 | days
+    /// main | T01..T17 | S1..S7 | sf18 | h13 | days | licht (8.0, played in the village)
     pub thread: String,
     pub title: Text,
     /// Extra condition for becoming available (besides the previous scene of the thread).
@@ -240,6 +240,7 @@ pub struct Book {
 pub const NAMES: &[&str] = &[
     "01_main", "02_fensterplatz", "03_nachtschicht", "04_marktgasse", "05_flussbiegung",
     "06_geheimnisse", "08_roles", "09_kleine_tage", "10_schliessfach",
+    "11_licht",
 ];
 
 #[cfg(not(test))]
@@ -253,7 +254,11 @@ const FILES: &[&str] = &[
     include_str!("../../assets/story/08_roles.json"),
     include_str!("../../assets/story/09_kleine_tage.json"),
     include_str!("../../assets/story/10_schliessfach.json"),
+    include_str!("../../assets/story/11_licht.json"),
 ];
+/// A file missing from one of the two lists would silently vanish from the game.
+#[cfg(not(test))]
+const _: () = assert!(NAMES.len() == FILES.len());
 
 /// (name, json). Release builds embed the files; tests read them from disk so content edits
 /// need no recompile.

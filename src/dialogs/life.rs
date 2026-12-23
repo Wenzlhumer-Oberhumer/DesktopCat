@@ -393,7 +393,12 @@ impl LifeUi {
                 7 => self.tab_house(ui, cfg, store),
                 8 => self.tab_options(ui, cfg, store, tx),
                 10 => self.tab_visit(ui, cfg, store),
-                _ => self.story.show_post(ui, cfg, store),
+                _ => {
+                    self.story.show_post(ui, cfg, store);
+                    if std::mem::take(&mut self.story.to_village) {
+                        let _ = tx.send(DialogAction::GoStory);
+                    }
+                }
             }
         });
 

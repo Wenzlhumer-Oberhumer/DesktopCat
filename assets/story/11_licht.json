@@ -1,0 +1,2261 @@
+{
+ "scenes": [
+  {
+   "id": "L01",
+   "thread": "licht",
+   "title": {
+    "de": "Ein Licht, das keins hat",
+    "en": "A Light That Hasn’t Got One"
+   },
+   "unlock": "done:H12",
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Abend am Strand von Drüben. Das Meer räumt leise seine Muscheln um.",
+     "en": "Evening on the village beach. The sea is quietly rearranging its shells."
+    },
+    {
+     "t": "dir",
+     "de": "Weit draußen steht der alte Leuchtturm. Er ist schon so lange dunkel, dass die Möwen ihn für einen Felsen mit Treppe halten.",
+     "en": "Far out stands the old lighthouse. It has been dark for so long that the gulls take it for a rock with stairs."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Da hat was geblinkt.",
+     "en": "Something blinked over there."
+    },
+    {
+     "t": "dir",
+     "de": "Ihr schaut hin. Nichts. Dann doch. Kurz. Kurz. Lang.",
+     "en": "You both look. Nothing. Then again. Short. Short. Long."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Ich hab’s doch gesagt. Und jetzt hat es mich angeguckt.",
+     "en": "Told you. And now it’s looking at me."
+    },
+    {
+     "t": "choice",
+     "key": "l01_gruss",
+     "prompt": {
+      "de": "Was macht ihr?",
+      "en": "What do you do?"
+     },
+     "opts": [
+      {
+       "v": "winken",
+       "de": "Zurückwinken",
+       "en": "Wave back",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Du winkst. Kylie winkt mit. Sie nimmt den Schwanz, weil der höher ist.",
+         "en": "You wave. Kylie waves too. She uses her tail, because it reaches higher."
+        }
+       ],
+       "echo": {
+        "de": "Weißt du noch, wie wir dem Licht gewinkt haben? Mein Schwanz war einen Tag lang müde. Es war ein guter Tag.",
+        "en": "Remember when we waved at the light? My tail was tired for a whole day. It was a good day."
+       }
+      },
+      {
+       "v": "zaehlen",
+       "de": "Mitzählen",
+       "en": "Count along",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Ihr zählt. Kurz, kurz, lang. Dann eine Pause, so lang wie einmal Gähnen. Dann von vorn.",
+         "en": "You count. Short, short, long. Then a pause as long as one yawn. Then from the start."
+        }
+       ],
+       "echo": {
+        "de": "Kurz, kurz, lang. Das zähle ich jetzt immer beim Einschlafen. Schafe sind mir zu wollig.",
+        "en": "Short, short, long. That’s what I count to fall asleep now. Sheep are too woolly for me."
+       }
+      },
+      {
+       "v": "warten",
+       "de": "Einfach sitzen bleiben",
+       "en": "Just stay sitting",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Ihr bleibt sitzen. Nach einer Weile lehnt etwas Warmes an deinem Arm. Das Licht blinkt noch elfmal.",
+         "en": "You stay where you are. After a while something warm leans against your arm. The light blinks eleven more times."
+        }
+       ],
+       "echo": {
+        "de": "Als wir beim Licht sitzen geblieben sind, war dein Arm auf einmal ganz warm. Das war ich.",
+        "en": "When we stayed sitting by the light, your arm got all warm. That was me."
+       }
+      }
+     ]
+    },
+    {
+     "t": "dir",
+     "de": "Auf dem Steg kommt Juni vorbei. Sie trägt einen Eimer mit vier Muscheln.",
+     "en": "June comes along the pier. She is carrying a bucket with four shells in it."
+    },
+    {
+     "t": "say",
+     "who": "juni",
+     "name": {
+      "de": "Juni",
+      "en": "June"
+     },
+     "de": "Ihr seht das auch? Dann bin ich damit gar nicht allein. Das ist schön.",
+     "en": "You can see it too? Then it isn’t just me. That’s nice."
+    },
+    {
+     "t": "say",
+     "who": "you",
+     "de": "Wer wohnt denn in dem Leuchtturm?",
+     "en": "Who lives in that lighthouse?"
+    },
+    {
+     "t": "say",
+     "who": "juni",
+     "name": {
+      "de": "Juni",
+      "en": "June"
+     },
+     "de": "Niemand. Da ist nicht mal eine Lampe drin. Die hat Frau Nebel mitgenommen, als sie aufgehört hat.",
+     "en": "Nobody. There isn’t even a lamp in it. Mrs Mist took it with her when she stopped."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Dann blinkt da eine Lampe, die gar nicht da ist.",
+     "en": "So that’s a lamp blinking that isn’t there."
+    },
+    {
+     "t": "say",
+     "who": "juni",
+     "name": {
+      "de": "Juni",
+      "en": "June"
+     },
+     "de": "Jeden Abend. Ich habe es ihr nie gesagt. Hier redet keiner mit ihr über den Turm.",
+     "en": "Every evening. I’ve never told her. Nobody here talks to her about the tower."
+    },
+    {
+     "t": "say",
+     "who": "you",
+     "de": "Warum nicht?",
+     "en": "Why not?"
+    },
+    {
+     "t": "say",
+     "who": "juni",
+     "name": {
+      "de": "Juni",
+      "en": "June"
+     },
+     "de": "Das weiß ich nicht mehr. Ich glaube, wir haben mal kurz damit aufgehört. Und dann war es ein Geheimnis.",
+     "en": "I can’t remember. I think we stopped for a moment once. And then it was a secret."
+    },
+    {
+     "t": "dir",
+     "de": "Sie zählt ihre Muscheln. Eins, zwei, drei, vier. Dann hebt sie noch eine auf und drückt sie dir in die Hand.",
+     "en": "She counts her shells. One, two, three, four. Then she picks up one more and presses it into your hand."
+    },
+    {
+     "t": "say",
+     "who": "juni",
+     "name": {
+      "de": "Juni",
+      "en": "June"
+     },
+     "de": "Nimm du die. Bei fünf wache ich sonst auf.",
+     "en": "You take this one. I always wake up at five."
+    },
+    {
+     "t": "reward",
+     "id": "l_muschel",
+     "kind": "item",
+     "de": "Junis fünfte Muschel",
+     "en": "June’s fifth shell"
+    }
+   ]
+  },
+  {
+   "id": "L02",
+   "thread": "licht",
+   "title": {
+    "de": "Der Stuhl mit dem Rücken zum Meer",
+    "en": "The Chair With Its Back to the Sea"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Das Café hat zwei Fenster. Vor dem einen liegt das Meer. Dort steht ein leerer Tisch mit einer sehr sauberen Tischdecke.",
+     "en": "The café has two windows. Outside one of them is the sea. The table there is empty, and its tablecloth is very clean."
+    },
+    {
+     "t": "dir",
+     "de": "Frau Nebel sitzt am anderen.",
+     "en": "Mrs Mist sits at the other one."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Setzt euch. Der Nebel kommt heute später.",
+     "en": "Sit down. The fog is running late today."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Dein Leuchtturm blinkt.",
+     "en": "Your lighthouse is blinking."
+    },
+    {
+     "t": "dir",
+     "de": "Frau Nebel stellt ihre Tasse ab. Sie trifft die Untertasse erst beim zweiten Mal.",
+     "en": "Mrs Mist puts her cup down. She misses the saucer the first time."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Das kann er nicht. Die Lampe steht bei mir zu Hause neben dem Bett. Sie trägt jetzt einen Schirm mit Fischen.",
+     "en": "It can’t be. The lamp is at home beside my bed. It wears a shade with fish on it now."
+    },
+    {
+     "t": "say",
+     "who": "you",
+     "de": "Es war kurz, kurz, lang.",
+     "en": "It went short, short, long."
+    },
+    {
+     "t": "dir",
+     "de": "Draußen fährt ein Fahrrad vorbei. Drinnen ist es so still, dass man den Zucker in der Dose rutschen hört.",
+     "en": "A bicycle passes outside. Inside it is so quiet that you can hear the sugar slide in its bowl."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Auf dem Wasser hat jedes Licht eine Stimme. Kurz, kurz, lang heißt: Bist du wach?",
+     "en": "On the water every light has a voice. Short, short, long means: Are you awake?"
+    },
+    {
+     "t": "dir",
+     "de": "Erste Wendung · Das ist kein Spuk. Da fragt jemand etwas.",
+     "en": "First twist · This is no ghost. Somebody is asking a question."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Und was sagt man dann?",
+     "en": "And what do you say to that?"
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Man sagt Ja. Wenn man es ist.",
+     "en": "You say yes. If you are."
+    },
+    {
+     "t": "choice",
+     "key": "l02_nebel",
+     "prompt": {
+      "de": "Frau Nebel schaut auf ihre Pfoten.",
+      "en": "Mrs Mist looks at her paws."
+     },
+     "opts": [
+      {
+       "v": "fragen",
+       "de": "„Warst du es einmal nicht?“ fragen",
+       "en": "Ask: “Were you ever not?”",
+       "reply": [
+        {
+         "t": "say",
+         "who": "nebel",
+         "name": {
+          "de": "Frau Nebel",
+          "en": "Mrs Mist"
+         },
+         "de": "Eine Nacht. Vierzig Nächte lang war ich wach, so lange ging der große Nebel. In der einundvierzigsten bin ich eingeschlafen.",
+         "en": "One night. I was awake for forty nights, that’s how long the great fog lasted. On the forty-first I fell asleep."
+        }
+       ],
+       "echo": {
+        "de": "Du hast Frau Nebel etwas Schweres gefragt, und zwar ganz leise. Das kann nicht jeder. Ich falle da immer mit der Tür ins Haus.",
+        "en": "You asked Mrs Mist something heavy, very quietly. Not everyone can do that. I always arrive with a crash."
+       }
+      },
+      {
+       "v": "tee",
+       "de": "Ihr einen frischen Tee holen",
+       "en": "Fetch her a fresh tea",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Du holst Tee. Sie legt beide Pfoten um die Tasse.",
+         "en": "You fetch some tea. She puts both paws around the cup."
+        },
+        {
+         "t": "say",
+         "who": "nebel",
+         "name": {
+          "de": "Frau Nebel",
+          "en": "Mrs Mist"
+         },
+         "de": "In der einundvierzigsten Nacht vom großen Nebel bin ich eingeschlafen. Seitdem trinke ich ihn stark.",
+         "en": "On the forty-first night of the great fog I fell asleep. I’ve been drinking it strong ever since."
+        }
+       ],
+       "echo": {
+        "de": "Du hast Frau Nebel Tee geholt, und da ist ihr das Reden wieder eingefallen. Ich glaube, manche Wörter sitzen unten in der Tasse.",
+        "en": "You got Mrs Mist some tea and then she remembered how to talk. I think some words live at the bottom of the cup."
+       }
+      },
+      {
+       "v": "still",
+       "de": "Nichts sagen und sitzen bleiben",
+       "en": "Say nothing and stay",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Ihr sagt nichts. Kylie legt ihr Kinn auf die Tischkante.",
+         "en": "You say nothing. Kylie rests her chin on the edge of the table."
+        },
+        {
+         "t": "say",
+         "who": "nebel",
+         "name": {
+          "de": "Frau Nebel",
+          "en": "Mrs Mist"
+         },
+         "de": "Ich bin einmal eingeschlafen. In der einundvierzigsten Nacht vom großen Nebel. Danke, dass ihr nicht fragt.",
+         "en": "I fell asleep once. On the forty-first night of the great fog. Thank you for not asking."
+        }
+       ],
+       "echo": {
+        "de": "Bei Frau Nebel haben wir einfach nichts gesagt. Das war das Lauteste, was ich je nicht gesagt habe.",
+        "en": "With Mrs Mist we just said nothing. It was the loudest thing I’ve ever not said."
+       }
+      }
+     ]
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Draußen war ein kleines Boot. Am Abend hatte ich sein Licht noch gesehen. Am Morgen lag nur noch ein Ruder am Strand.",
+     "en": "There was a little boat out there. In the evening I could still see its light. In the morning there was only an oar on the beach."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Da habe ich die Lampe ausgebaut und die Tür zugemacht. Ein Leuchtturm, der schläft, ist nur ein sehr hohes Haus.",
+     "en": "So I took the lamp out and shut the door. A lighthouse that sleeps is only a very tall house."
+    },
+    {
+     "t": "dir",
+     "de": "Sie zieht einen Schlüssel aus der Manteltasche. Er ist blank gerieben, als hätte ihn jemand jeden Tag angefasst und nie benutzt.",
+     "en": "She takes a key from her coat pocket. It is rubbed shiny, as if somebody had held it every day and never used it."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Schaut bitte nach, ob das Dach dicht ist. Mehr nicht. Ich frage nur wegen des Dachs.",
+     "en": "Please see whether the roof is keeping the rain out. That’s all. I’m only asking about the roof."
+    },
+    {
+     "t": "reward",
+     "id": "l_schluessel",
+     "kind": "item",
+     "de": "Der blank geriebene Schlüssel zum Leuchtturm",
+     "en": "The key to the lighthouse, rubbed shiny"
+    }
+   ]
+  },
+  {
+   "id": "L03",
+   "thread": "licht",
+   "title": {
+    "de": "Vierundneunzig Stufen",
+    "en": "Ninety-four Steps"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Juni rudert euch hinüber. Der Turm hat vierundneunzig Stufen. Kylie zählt die ersten neun. Danach zählt sie nur noch die, auf denen sie sich hinsetzt.",
+     "en": "June rows you across. The tower has ninety-four steps. Kylie counts the first nine. After that she only counts the ones she sits down on."
+    },
+    {
+     "t": "dir",
+     "de": "Oben riecht es nach Salz und Staub. In der Mitte steht eine riesige Linse aus Glas. Der Platz dahinter ist leer.",
+     "en": "It smells of salt and dust at the top. In the middle stands a huge glass lens. The place behind it is empty."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Das ist die größte Brille, die ich je gesehen habe.",
+     "en": "Those are the biggest glasses I’ve ever seen."
+    },
+    {
+     "t": "dir",
+     "de": "Das Dach ist dicht. Ihr habt nachgeschaut. Ihr könntet jetzt gehen.",
+     "en": "The roof is fine. You have checked. You could go now."
+    },
+    {
+     "t": "dir",
+     "de": "Da läuft ein heller Fleck über den Boden. Kurz. Kurz. Lang. Er bleibt genau auf Kylies Nase stehen.",
+     "en": "Then a bright spot runs across the floor. Short. Short. Long. It stops right on Kylie’s nose."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Ha… hatschi.",
+     "en": "Ah… achoo."
+    },
+    {
+     "t": "puzzle",
+     "id": "L1LINSE"
+    },
+    {
+     "t": "dir",
+     "de": "Zweite Wendung · Der Turm blinkt nicht. Er spiegelt. Das Licht kommt vom Meer.",
+     "en": "Second twist · The tower isn’t blinking. It is reflecting. The light comes from the sea."
+    },
+    {
+     "t": "dir",
+     "de": "Ihr schaut durch die Linse hinaus. Ganz weit draußen, wo das Wasser aufhört, schaukelt ein winziger heller Punkt.",
+     "en": "You look out through the lens. Very far away, where the water ends, a tiny bright dot is rocking."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Da ist wer. Der fragt jeden Abend, ob jemand wach ist. Und der Turm sagt jeden Abend nichts.",
+     "en": "There’s someone there. Every evening they ask if anybody is awake. And every evening the tower says nothing."
+    },
+    {
+     "t": "dir",
+     "de": "An der Wand hängt das Wachbuch.",
+     "en": "The watch book hangs on the wall."
+    },
+    {
+     "t": "note",
+     "de": "40. Nacht. Nebel. Lampe brennt. Alles ruhig.\n41. Nacht. Nebel.",
+     "en": "Night 40. Mist. Lamp lit. All quiet.\nNight 41. Mist."
+    },
+    {
+     "t": "say",
+     "who": "you",
+     "de": "Ob sie damit das Wetter meint oder sich?",
+     "en": "Did she mean the weather or herself?"
+    },
+    {
+     "t": "dir",
+     "de": "Darunter hat später jemand mit Bleistift etwas dazugeschrieben. „Zug 7 fragen.“",
+     "en": "Underneath, somebody has added something in pencil. “Ask train 7.”"
+    },
+    {
+     "t": "reward",
+     "id": "l_wachbuch",
+     "kind": "album",
+     "de": "Eine Seite aus dem Wachbuch, mit Bleistift ergänzt",
+     "en": "A page from the watch book, with a note in pencil"
+    }
+   ]
+  },
+  {
+   "id": "L04",
+   "thread": "licht",
+   "title": {
+    "de": "Zug 7 hatte Verspätung",
+    "en": "Train 7 Was Late"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Am Bahnhof steht Sira vor dem Fahrplan und bewegt die Lippen. Sie kennt ihn auswendig. Sie hört ihn nur gern.",
+     "en": "At the station Sira stands in front of the timetable, moving her lips. She knows it by heart. She just likes the sound of it."
+    },
+    {
+     "t": "say",
+     "who": "sira",
+     "name": {
+      "de": "Sira",
+      "en": "Sira"
+     },
+     "de": "Zug 7. Das ist die einzige Zeile, bei der ich leiser werde.",
+     "en": "Train 7. That’s the only line I say more quietly."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Warum?",
+     "en": "Why?"
+    },
+    {
+     "t": "say",
+     "who": "sira",
+     "name": {
+      "de": "Sira",
+      "en": "Sira"
+     },
+     "de": "Weil er ein einziges Mal zu spät war. Und weil ich schuld war.",
+     "en": "Because it was late exactly once. And because it was my fault."
+    },
+    {
+     "t": "say",
+     "who": "sira",
+     "name": {
+      "de": "Sira",
+      "en": "Sira"
+     },
+     "de": "Es war dichter Nebel. Am Turm war kein Licht. Und draußen auf dem Wasser hat jemand gerufen. Ganz dünn.",
+     "en": "The fog was thick. There was no light in the tower. And out on the water somebody was calling. Such a thin voice."
+    },
+    {
+     "t": "say",
+     "who": "sira",
+     "name": {
+      "de": "Sira",
+      "en": "Sira"
+     },
+     "de": "Also habe ich den Zug nicht abfahren lassen. Ich habe den Lokführer gebeten, die Lok umzudrehen.",
+     "en": "So I didn’t let the train leave. I asked the driver to turn the engine around."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Kann man eine Lok denn umdrehen?",
+     "en": "Can you turn an engine around?"
+    },
+    {
+     "t": "say",
+     "who": "sira",
+     "name": {
+      "de": "Sira",
+      "en": "Sira"
+     },
+     "de": "Wenn man sehr freundlich fragt und eine Drehscheibe hat. Dann hat der Scheinwerfer aufs Meer gezeigt.",
+     "en": "If you ask very nicely and have a turntable. Then its headlamp was pointing out to sea."
+    },
+    {
+     "t": "puzzle",
+     "id": "L2ZUG"
+    },
+    {
+     "t": "say",
+     "who": "sira",
+     "name": {
+      "de": "Sira",
+      "en": "Sira"
+     },
+     "de": "Null Uhr fünfunddreißig. Vier Fahrgäste haben sich beschwert. Ich habe ihnen gesagt, warum. Da haben sie sich entschuldigt.",
+     "en": "Thirty-five minutes past midnight. Four passengers complained. I told them why. Then they apologised."
+    },
+    {
+     "t": "say",
+     "who": "you",
+     "de": "Und das Boot?",
+     "en": "And the boat?"
+    },
+    {
+     "t": "say",
+     "who": "sira",
+     "name": {
+      "de": "Sira",
+      "en": "Sira"
+     },
+     "de": "Das ist dem Licht nachgefahren. Bis an den Strand. Es ist angekommen.",
+     "en": "It followed the light. All the way to the beach. It got here."
+    },
+    {
+     "t": "dir",
+     "de": "Dritte Wendung · Das Boot ist nie untergegangen.",
+     "en": "Third twist · The boat never sank."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Weiß Frau Nebel das?",
+     "en": "Does Mrs Mist know that?"
+    },
+    {
+     "t": "say",
+     "who": "sira",
+     "name": {
+      "de": "Sira",
+      "en": "Sira"
+     },
+     "de": "Natürlich. Das hat ihr doch gleich am nächsten Morgen jemand gesagt.",
+     "en": "Of course. Somebody told her the very next morning."
+    },
+    {
+     "t": "dir",
+     "de": "Sie schaut auf ihr Heft. Dann schaut sie noch einmal auf ihr Heft.",
+     "en": "She looks at her notebook. Then she looks at her notebook again."
+    },
+    {
+     "t": "say",
+     "who": "sira",
+     "name": {
+      "de": "Sira",
+      "en": "Sira"
+     },
+     "de": "Warum habe ich dann eigentlich in ihr Wachbuch geschrieben, dass sie Zug 7 fragen soll?",
+     "en": "Then why did I write in her watch book that she should ask train 7?"
+    },
+    {
+     "t": "choice",
+     "key": "l04_sira",
+     "prompt": {
+      "de": "Sira klappt das Heft zu.",
+      "en": "Sira closes the notebook."
+     },
+     "opts": [
+      {
+       "v": "danke",
+       "de": "„Danke, dass du angehalten hast.“",
+       "en": "“Thank you for stopping.”",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Siras Ohren werden ganz warm. „Das steht in keinem Fahrplan“, sagt sie.",
+         "en": "Sira’s ears go very warm. “That isn’t in any timetable,” she says."
+        }
+       ]
+      },
+      {
+       "v": "wer",
+       "de": "„Wer war denn in dem Boot?“",
+       "en": "“Who was in the boat?”",
+       "reply": [
+        {
+         "t": "say",
+         "who": "sira",
+         "name": {
+          "de": "Sira",
+          "en": "Sira"
+         },
+         "de": "Jemand Kleines. Torf hat sie an Land getragen. Er redet nicht viel, aber er vergisst nichts.",
+         "en": "Somebody small. Peat carried her ashore. He doesn’t say much, but he never forgets."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "dir",
+     "de": "Beim Gehen ruft sie euch nach: „Fragt Torf! Er hat in der Nacht auch etwas gemacht. Man hat es bis hierher gehört!“",
+     "en": "As you leave she calls after you: “Ask Peat! He did something that night as well. We could hear it all the way over here!”"
+    },
+    {
+     "t": "reward",
+     "id": "l_fahrschein",
+     "kind": "item",
+     "de": "Ein Fahrschein für Zug 7, abgestempelt um 0:35 Uhr",
+     "en": "A ticket for train 7, stamped at 0:35"
+    }
+   ]
+  },
+  {
+   "id": "L05",
+   "thread": "licht",
+   "title": {
+    "de": "Gisela weiß etwas",
+    "en": "Gisela Knows Something"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Torf kniet im Beet und summt. Brumm. Brumm. Bruuumm.",
+     "en": "Peat is kneeling in his vegetable bed, humming. Hum. Hum. Huuuum."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Kurz, kurz, lang. Du summst wie der Turm.",
+     "en": "Short, short, long. You hum like the tower."
+    },
+    {
+     "t": "say",
+     "who": "torf",
+     "name": {
+      "de": "Torf",
+      "en": "Peat"
+     },
+     "de": "Nein. Der Turm blinkt wie ich.",
+     "en": "No. The tower blinks like me."
+    },
+    {
+     "t": "dir",
+     "de": "Für Torf war das eine lange Rede. Er setzt sich.",
+     "en": "For Peat that was a long speech. He sits down."
+    },
+    {
+     "t": "say",
+     "who": "torf",
+     "name": {
+      "de": "Torf",
+      "en": "Peat"
+     },
+     "de": "Damals. Nebel. Kein Licht. Da braucht man was Tiefes. Tief hört man weiter.",
+     "en": "Back then. Fog. No light. You need something deep. Deep carries further."
+    },
+    {
+     "t": "say",
+     "who": "you",
+     "de": "Du warst das Nebelhorn?",
+     "en": "You were the foghorn?"
+    },
+    {
+     "t": "say",
+     "who": "torf",
+     "name": {
+      "de": "Torf",
+      "en": "Peat"
+     },
+     "de": "Mit Gießkanne.",
+     "en": "With a watering can."
+    },
+    {
+     "t": "dir",
+     "de": "Er hält sich die Gießkanne vor die Schnauze und brummt hinein. Im ganzen Garten wackeln die Blätter. Gisela, der große Kürbis, rückt ein Stück.",
+     "en": "He holds the watering can to his snout and hums into it. Every leaf in the garden trembles. Gisela, the big pumpkin, shifts a little."
+    },
+    {
+     "t": "say",
+     "who": "torf",
+     "name": {
+      "de": "Torf",
+      "en": "Peat"
+     },
+     "de": "Danach hab ich’s behalten. Sie wächst davon.",
+     "en": "Kept it up afterwards. Makes her grow."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Und wer war in dem Boot?",
+     "en": "And who was in the boat?"
+    },
+    {
+     "t": "dir",
+     "de": "Torf zeigt auf die Reihe neben Gisela. Vier kleine Kürbisse, jeder mit einem Schild.",
+     "en": "Peat points to the row beside Gisela. Four small pumpkins, each with a sign."
+    },
+    {
+     "t": "say",
+     "who": "torf",
+     "name": {
+      "de": "Torf",
+      "en": "Peat"
+     },
+     "de": "Einen Namen, den man nicht vergessen will, den pflanzt man.",
+     "en": "A name you don’t want to forget, you plant it."
+    },
+    {
+     "t": "puzzle",
+     "id": "L3NAME"
+    },
+    {
+     "t": "say",
+     "who": "torf",
+     "name": {
+      "de": "Torf",
+      "en": "Peat"
+     },
+     "de": "Ilvy. War nicht größer als die Gießkanne.",
+     "en": "Ilvy. She was no bigger than the watering can."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Ein Kind?",
+     "en": "A child?"
+    },
+    {
+     "t": "say",
+     "who": "torf",
+     "name": {
+      "de": "Torf",
+      "en": "Peat"
+     },
+     "de": "Mit Korb. Den hat sie nicht losgelassen. Nicht mal zum Essen.",
+     "en": "With a basket. Wouldn’t let go of it. Not even to eat."
+    },
+    {
+     "t": "dir",
+     "de": "Er gräbt mit einer Kralle ein kleines Loch und macht es wieder zu. Das ist seine Art, nachzudenken.",
+     "en": "He digs a small hole with one claw and closes it again. That is how he thinks."
+    },
+    {
+     "t": "say",
+     "who": "torf",
+     "name": {
+      "de": "Torf",
+      "en": "Peat"
+     },
+     "de": "Losgelassen hat sie erst bei Knopf. Frag den.",
+     "en": "Only let go for Button. Ask him."
+    },
+    {
+     "t": "reward",
+     "id": "l_kerne",
+     "kind": "item",
+     "de": "Vier Kürbiskerne, jeder mit eigenem Namen",
+     "en": "Four pumpkin seeds, each with its own name"
+    }
+   ]
+  },
+  {
+   "id": "L06",
+   "thread": "licht",
+   "title": {
+    "de": "Etwas zum Festhalten",
+    "en": "Something to Hold On To"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Herr Knopf hat seinen Stand zwischen Käse und Honig. Er näht, ohne hinzusehen. An seiner eigenen Jacke fehlt der dritte Knopf von oben.",
+     "en": "Mr Button has his stall between the cheese and the honey. He sews without looking. On his own coat the third button from the top is missing."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Da fehlt einer.",
+     "en": "There’s one missing."
+    },
+    {
+     "t": "say",
+     "who": "knopf",
+     "name": {
+      "de": "Herr Knopf",
+      "en": "Mr Button"
+     },
+     "de": "Berufsgeheimnis.",
+     "en": "Trade secret."
+    },
+    {
+     "t": "say",
+     "who": "you",
+     "de": "Hatte das Geheimnis einen Korb dabei?",
+     "en": "Did the secret have a basket with it?"
+    },
+    {
+     "t": "dir",
+     "de": "Die Nadel bleibt stehen.",
+     "en": "The needle stops."
+    },
+    {
+     "t": "say",
+     "who": "knopf",
+     "name": {
+      "de": "Herr Knopf",
+      "en": "Mr Button"
+     },
+     "de": "Sie saß am Strand, ganz nass, und hielt diesen Korb so fest, dass ihr die Pfoten zitterten. Da habe ich gesagt: Tauschen wir kurz. Du gibst mir den Korb und ich gebe dir etwas anderes zum Festhalten.",
+     "en": "She sat on the beach, soaking wet, holding that basket so tightly that her paws were shaking. So I said: let’s swap for a moment. You give me the basket, and I’ll give you something else to hold on to."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Einen Knopf.",
+     "en": "A button."
+    },
+    {
+     "t": "say",
+     "who": "knopf",
+     "name": {
+      "de": "Herr Knopf",
+      "en": "Mr Button"
+     },
+     "de": "Den besten, den ich hatte.",
+     "en": "The best one I had."
+    },
+    {
+     "t": "say",
+     "who": "you",
+     "de": "Und was war in dem Korb?",
+     "en": "And what was in the basket?"
+    },
+    {
+     "t": "say",
+     "who": "knopf",
+     "name": {
+      "de": "Herr Knopf",
+      "en": "Mr Button"
+     },
+     "de": "Etwas Rundes. In eine Decke gewickelt. Es hat geklopft.",
+     "en": "Something round. Wrapped in a blanket. It was knocking."
+    },
+    {
+     "t": "dir",
+     "de": "Kylie hört auf, den Käse anzuschauen.",
+     "en": "Kylie stops looking at the cheese."
+    },
+    {
+     "t": "say",
+     "who": "knopf",
+     "name": {
+      "de": "Herr Knopf",
+      "en": "Mr Button"
+     },
+     "de": "Am nächsten Morgen hat sie mir den Knopf zurückgebracht. Nicht für mich. Für das Runde. Damit es auch etwas zum Festhalten hat. Also habe ich ein Kissen darum genäht.",
+     "en": "The next morning she brought the button back. Not for me. For the round thing. So that it had something to hold on to as well. So I sewed a cushion around it."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Wie viele Knöpfe hat das Kissen?",
+     "en": "How many buttons does the cushion have?"
+    },
+    {
+     "t": "say",
+     "who": "knopf",
+     "name": {
+      "de": "Herr Knopf",
+      "en": "Mr Button"
+     },
+     "de": "Vier. Drei aus der Dose und den einen.",
+     "en": "Four. Three from the tin, and that one."
+    },
+    {
+     "t": "dir",
+     "de": "Kylie ist weg, bevor du etwas sagen kannst. Dann ist sie wieder da und zieht ein sehr kleines, sehr altes Kissen hinter sich her.",
+     "en": "Kylie is gone before you can say a word. Then she is back, dragging a very small, very old cushion behind her."
+    },
+    {
+     "t": "puzzle",
+     "id": "L4KNOPF"
+    },
+    {
+     "t": "dir",
+     "de": "Vierte Wendung · In dem Korb war ein Ei. Auf diesem Kissen hat es gelegen.",
+     "en": "Fourth twist · There was an egg in the basket. It lay on this cushion."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Das war ich.",
+     "en": "That was me."
+    },
+    {
+     "t": "dir",
+     "de": "Niemand sagt etwas. Herr Knopf sucht umständlich nach einem Faden, den er in der Pfote hat.",
+     "en": "Nobody speaks. Mr Button makes a great fuss of looking for a thread that he is holding in his paw."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Dann war ich schon mal am Meer. Da war nur eine Schale davor.",
+     "en": "Then I have been to the sea before. There was just a shell in the way."
+    },
+    {
+     "t": "choice",
+     "key": "l06_kylie",
+     "prompt": {
+      "de": "Kylie legt sich auf das winzige Kissen. Es passt noch ungefähr ein Viertel von ihr darauf.",
+      "en": "Kylie lies down on the tiny cushion. About a quarter of her still fits."
+     },
+     "opts": [
+      {
+       "v": "setzen",
+       "de": "Dich danebensetzen",
+       "en": "Sit down beside her",
+       "reply": [
+        {
+         "t": "say",
+         "who": "kylie",
+         "de": "Rechts unten ist noch frei.",
+         "en": "There’s room at the bottom right."
+        }
+       ]
+      },
+      {
+       "v": "warm",
+       "de": "Fragen, ob das Ei es warm hatte",
+       "en": "Ask whether the egg was warm enough",
+       "reply": [
+        {
+         "t": "say",
+         "who": "knopf",
+         "name": {
+          "de": "Herr Knopf",
+          "en": "Mr Button"
+         },
+         "de": "Sehr. Wir haben uns abgewechselt. Torf hat nicht mal gemerkt, dass er dran war, er ist einfach liegen geblieben.",
+         "en": "Very. We took turns. Peat didn’t even notice it was his, he simply stayed where he was."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "say",
+     "who": "you",
+     "de": "Und Frau Nebel?",
+     "en": "And Mrs Mist?"
+    },
+    {
+     "t": "say",
+     "who": "knopf",
+     "name": {
+      "de": "Herr Knopf",
+      "en": "Mr Button"
+     },
+     "de": "Die weiß das natürlich alles. Das hat ihr doch …",
+     "en": "She knows all that, of course. Somebody told her … "
+    },
+    {
+     "t": "dir",
+     "de": "Er zählt an den Pfoten ab. Dann fängt er noch einmal von vorn an. Dann legt er die Nadel weg.",
+     "en": "He counts on his paws. Then he starts again. Then he puts the needle down."
+    },
+    {
+     "t": "say",
+     "who": "knopf",
+     "name": {
+      "de": "Herr Knopf",
+      "en": "Mr Button"
+     },
+     "de": "Ich glaube, wir müssen alle mal zusammen in die Küche.",
+     "en": "I think we all need to get together in the kitchen."
+    },
+    {
+     "t": "reward",
+     "id": "l_faden",
+     "kind": "item",
+     "de": "Ein Stück blauer Faden von Herrn Knopf",
+     "en": "A length of Mr Button’s blue thread"
+    }
+   ]
+  },
+  {
+   "id": "L07",
+   "thread": "licht",
+   "title": {
+    "de": "Alle dachten, du",
+    "en": "Everyone Thought It Was You"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "In der Dorfküche kocht Oma Distel Tee. Juni, Torf, Sira und Herr Knopf sitzen schon da. Einen sechsten Becher hat sie ans Ende gestellt, wo niemand sitzt.",
+     "en": "In the village kitchen Granny Thistle is making tea. June, Peat, Sira and Mr Button are already there. She has put a sixth mug at the end, where nobody is sitting."
+    },
+    {
+     "t": "say",
+     "who": "distel",
+     "name": {
+      "de": "Oma Distel",
+      "en": "Granny Thistle"
+     },
+     "de": "Ihr macht Gesichter wie Stuhlbeine im Winter. Also. Was ist?",
+     "en": "You all look like chair legs in winter. Well then. What is it?"
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Frau Nebel denkt, das Boot ist untergegangen.",
+     "en": "Mrs Mist thinks the boat sank."
+    },
+    {
+     "t": "dir",
+     "de": "Fünf Löffel hören auf zu rühren.",
+     "en": "Five spoons stop stirring."
+    },
+    {
+     "t": "say",
+     "who": "distel",
+     "name": {
+      "de": "Oma Distel",
+      "en": "Granny Thistle"
+     },
+     "de": "Unsinn. Das weiß sie doch. Das hat ihr doch …",
+     "en": "Nonsense. She knows. She was told by …"
+    },
+    {
+     "t": "dir",
+     "de": "Sie schaut jemanden an. Der schaut jemand anderen an. Das geht einmal um den ganzen Tisch.",
+     "en": "She looks at somebody. That somebody looks at somebody else. It goes once around the whole table."
+    },
+    {
+     "t": "puzzle",
+     "id": "L5KREIS"
+    },
+    {
+     "t": "say",
+     "who": "torf",
+     "name": {
+      "de": "Torf",
+      "en": "Peat"
+     },
+     "de": "Also keiner.",
+     "en": "So nobody did."
+    },
+    {
+     "t": "say",
+     "who": "distel",
+     "name": {
+      "de": "Oma Distel",
+      "en": "Granny Thistle"
+     },
+     "de": "Sie hatte vierzig Nächte nicht geschlafen. Ich habe gesagt: Lasst sie liegen. Ich habe ihr Socken angezogen und leise die Tür zugemacht.",
+     "en": "She hadn’t slept for forty nights. I said: let her lie. I put socks on her and closed the door quietly."
+    },
+    {
+     "t": "say",
+     "who": "juni",
+     "name": {
+      "de": "Juni",
+      "en": "June"
+     },
+     "de": "Und am Morgen war der Turm abgeschlossen und sie hat keinen mehr angeschaut. Da dachten wir, sie will ihre Ruhe.",
+     "en": "And in the morning the tower was locked and she wouldn’t look at anyone. So we thought she wanted to be left alone."
+    },
+    {
+     "t": "say",
+     "who": "sira",
+     "name": {
+      "de": "Sira",
+      "en": "Sira"
+     },
+     "de": "Und sie dachte, wir sind ihr böse.",
+     "en": "And she thought we were angry with her."
+    },
+    {
+     "t": "say",
+     "who": "knopf",
+     "name": {
+      "de": "Herr Knopf",
+      "en": "Mr Button"
+     },
+     "de": "Ich habe ihr jedes Jahr zum Geburtstag einen Knopf geschenkt. Und mich gewundert, warum sie dann aus dem Fenster schaut.",
+     "en": "Every year I gave her a button for her birthday. And wondered why she looked out of the window."
+    },
+    {
+     "t": "dir",
+     "de": "Fünfte Wendung · Niemand hat geschwiegen, weil es schlimm war. Alle haben geschwiegen, weil sie dachten, es wäre längst gesagt.",
+     "en": "Fifth twist · Nobody kept quiet because it was bad. They all kept quiet because they thought it had long been said."
+    },
+    {
+     "t": "say",
+     "who": "distel",
+     "name": {
+      "de": "Oma Distel",
+      "en": "Granny Thistle"
+     },
+     "de": "Das ist der längste Abwasch, den ich je habe stehen lassen.",
+     "en": "That’s the longest I’ve ever left the washing-up."
+    },
+    {
+     "t": "choice",
+     "key": "l07_weg",
+     "prompt": {
+      "de": "Wie soll Frau Nebel es erfahren?",
+      "en": "How should Mrs Mist find out?"
+     },
+     "opts": [
+      {
+       "v": "alle",
+       "de": "Alle gehen zusammen hin",
+       "en": "Everyone goes together",
+       "reply": [
+        {
+         "t": "say",
+         "who": "distel",
+         "name": {
+          "de": "Oma Distel",
+          "en": "Granny Thistle"
+         },
+         "de": "Dann nehme ich die Kanne mit.",
+         "en": "Then I’ll bring the pot."
+        }
+       ],
+       "echo": {
+        "de": "Fünf Leute und eine Kanne, und keiner wusste, wer anfängt. Das war sehr mutig von allen. Ich hatte zum Glück einen Keks im Mund.",
+        "en": "Five people and a pot, and nobody knew who should start. That was very brave of everyone. Luckily I had a biscuit in my mouth."
+       }
+      },
+      {
+       "v": "brief",
+       "de": "Jeder schreibt eine Zeile auf einen Zettel",
+       "en": "Everyone writes one line on a note",
+       "reply": [
+        {
+         "t": "say",
+         "who": "sira",
+         "name": {
+          "de": "Sira",
+          "en": "Sira"
+         },
+         "de": "Ich schreibe die Uhrzeit dazu.",
+         "en": "I’ll add the time."
+        }
+       ],
+       "echo": {
+        "de": "Der Zettel für Frau Nebel hatte fünf Zeilen und einen Teefleck. Der Teefleck war von mir. Ich wollte auch unterschreiben.",
+        "en": "The note for Mrs Mist had five lines and a tea stain. The stain was mine. I wanted to sign it too."
+       }
+      },
+      {
+       "v": "kylie",
+       "de": "Kylie erzählt es ihr",
+       "en": "Kylie tells her",
+       "reply": [
+        {
+         "t": "say",
+         "who": "kylie",
+         "de": "Ich kann das. Ich fange einfach bei mir an.",
+         "en": "I can do that. I’ll just start with me."
+        }
+       ],
+       "echo": {
+        "de": "Als ich Frau Nebel alles erzählt habe, war mein Schwanz ganz dick vor Aufregung. Du hast so getan, als wäre er immer so.",
+        "en": "When I told Mrs Mist everything my tail went all puffy with nerves. You pretended it always looks like that."
+       }
+      }
+     ]
+    },
+    {
+     "t": "reward",
+     "id": "l_becher",
+     "kind": "item",
+     "de": "Der sechste Becher aus der Dorfküche",
+     "en": "The sixth mug from the village kitchen"
+    }
+   ]
+  },
+  {
+   "id": "L08",
+   "thread": "licht",
+   "title": {
+    "de": "Die einundvierzigste Nacht",
+    "en": "The Forty-first Night"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "when": "l07_weg=alle",
+     "de": "Am Fenstertisch wird es eng. Oma Distel schenkt ein, obwohl alle Tassen voll sind.",
+     "en": "It gets crowded at the window table. Granny Thistle pours tea although every cup is full."
+    },
+    {
+     "t": "say",
+     "who": "juni",
+     "when": "l07_weg=alle",
+     "name": {
+      "de": "Juni",
+      "en": "June"
+     },
+     "de": "Das Boot ist angekommen.",
+     "en": "The boat got here."
+    },
+    {
+     "t": "say",
+     "who": "torf",
+     "when": "l07_weg=alle",
+     "name": {
+      "de": "Torf",
+      "en": "Peat"
+     },
+     "de": "In der Nacht noch.",
+     "en": "That same night."
+    },
+    {
+     "t": "say",
+     "who": "knopf",
+     "when": "l07_weg=alle",
+     "name": {
+      "de": "Herr Knopf",
+      "en": "Mr Button"
+     },
+     "de": "Wir dachten, du weißt es. Es tut uns leid.",
+     "en": "We thought you knew. We are so sorry."
+    },
+    {
+     "t": "dir",
+     "when": "l07_weg=brief",
+     "de": "Der Zettel liegt neben der Zuckerdose. Frau Nebel liest ihn einmal. Dann hält sie ihn weiter weg und liest ihn noch einmal.",
+     "en": "The note is lying next to the sugar bowl. Mrs Mist reads it once. Then she holds it further away and reads it again."
+    },
+    {
+     "t": "note",
+     "when": "l07_weg=brief",
+     "de": "Das Boot ist angekommen. (Juni)\nIn derselben Nacht. Zug 7 kann es bezeugen. (Sira)\nMit Kind. Mit Korb. (Torf)\nSie hatte warme Füße. (Oma Distel)\nWir dachten, du weißt es. Es tut uns leid. (Herr Knopf)",
+     "en": "The boat got here. (June)\nThat same night. Train 7 is a witness. (Sira)\nWith child. With basket. (Peat)\nHer feet were warm. (Granny Thistle)\nWe thought you knew. We are so sorry. (Mr Button)"
+    },
+    {
+     "t": "dir",
+     "when": "l07_weg=kylie",
+     "de": "Kylie setzt sich vor Frau Nebel auf den Tisch. Das darf man nicht. Heute sagt keiner was.",
+     "en": "Kylie sits down on the table in front of Mrs Mist. That isn’t allowed. Today nobody says a word."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "when": "l07_weg=kylie",
+     "de": "In dem Boot war ein Kind. Und ein Korb. Und in dem Korb war ein Ei. Und in dem Ei war ich. Und ich bin hier.",
+     "en": "There was a child in the boat. And a basket. And in the basket there was an egg. And in the egg there was me. And I’m here."
+    },
+    {
+     "t": "dir",
+     "de": "Frau Nebel sagt sehr lange nichts.",
+     "en": "Mrs Mist says nothing for a very long time."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Aber das Ruder.",
+     "en": "But the oar."
+    },
+    {
+     "t": "say",
+     "who": "you",
+     "de": "Das hat sie beim Aussteigen liegen lassen. Sie hatte die Pfoten voll.",
+     "en": "She left it behind when she climbed out. Her paws were full."
+    },
+    {
+     "t": "dir",
+     "de": "So einfach war das. Es war all die Jahre so einfach.",
+     "en": "It was that simple. All these years it was that simple."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Ich bin trotzdem eingeschlafen. Das bleibt so.",
+     "en": "I still fell asleep. That stays the way it is."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Ja. Und dann waren die anderen wach.",
+     "en": "Yes. And then the others were awake."
+    },
+    {
+     "t": "dir",
+     "de": "Draußen geht eine Straßenlaterne an. Dann die nächste. Dann die ganze Straße.",
+     "en": "Outside a street lamp comes on. Then the next. Then the whole street."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "So habe ich das noch nie gezählt.",
+     "en": "I’ve never counted it like that."
+    },
+    {
+     "t": "choice",
+     "key": "l08_da",
+     "prompt": {
+      "de": "Frau Nebels Tasse ist leer.",
+      "en": "Mrs Mist’s cup is empty."
+     },
+     "opts": [
+      {
+       "v": "tuch",
+       "de": "Ihr ein Taschentuch geben",
+       "en": "Give her a handkerchief",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Sie putzt sich damit erst einmal die Brille. Sie trägt gar keine.",
+         "en": "She uses it to polish her glasses. She doesn’t wear any."
+        }
+       ]
+      },
+      {
+       "v": "fenster",
+       "de": "Aus dem Fenster schauen, damit sie Zeit hat",
+       "en": "Look out of the window to give her time",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Ihr schaut auf die Straße. Hinter euch schnieft jemand. Dann lacht jemand. Es ist beide Male dieselbe.",
+         "en": "You look at the street. Behind you somebody sniffles. Then somebody laughs. It is the same person both times."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Und wer blinkt dann da draußen jeden Abend?",
+     "en": "Then who is blinking out there every evening?"
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Jemand, der wissen will, ob du wach bist.",
+     "en": "Somebody who wants to know if you’re awake."
+    },
+    {
+     "t": "dir",
+     "de": "Frau Nebel steht auf. Sie nimmt ihren Stuhl und trägt ihn zum anderen Fenster. Jetzt steht er mit dem Gesicht zum Meer.",
+     "en": "Mrs Mist gets up. She takes her chair and carries it to the other window. Now it faces the sea."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Ich muss kurz nach Hause. Ich brauche meine Nachttischlampe.",
+     "en": "I have to pop home. I need my bedside lamp."
+    },
+    {
+     "t": "reward",
+     "id": "l_socken",
+     "kind": "album",
+     "de": "Ein Foto von Socken mit sehr kleinen Leuchttürmen darauf",
+     "en": "A photo of socks with very small lighthouses on them"
+    }
+   ]
+  },
+  {
+   "id": "L09",
+   "thread": "licht",
+   "title": {
+    "de": "Eine Lampe zieht um",
+    "en": "A Lamp Moves House"
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Sechs Leute tragen eine Lampe über vierundneunzig Stufen. Eine Person hätte auch gereicht. Den Schirm mit den Fischen trägt Kylie. Auf dem Kopf.",
+     "en": "Six people carry one lamp up ninety-four steps. One would have been enough. Kylie carries the shade with the fish. On her head."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Ein bisschen nach links. Das andere Links.",
+     "en": "A little to the left. The other left."
+    },
+    {
+     "t": "dir",
+     "de": "Die Lampe rastet ein. Es klingt wie ein Löffel, der in seine Schublade zurückfindet.",
+     "en": "The lamp clicks into place. It sounds like a spoon finding its way back into its drawer."
+    },
+    {
+     "t": "dir",
+     "de": "Draußen, ganz klein. Kurz. Kurz. Lang.",
+     "en": "Outside, very small. Short. Short. Long."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Meine Pfoten wissen es noch. Aber gebt ihr die Antwort. Ihr habt zuerst hingesehen.",
+     "en": "My paws still know it. But you give the answer. You were the ones who looked first."
+    },
+    {
+     "t": "puzzle",
+     "id": "L6ANTWORT"
+    },
+    {
+     "t": "dir",
+     "de": "Das Licht geht hinaus über das Wasser. Es ist viel größer, als es neben einem Bett aussah.",
+     "en": "The light goes out across the water. It is much bigger than it looked beside a bed."
+    },
+    {
+     "t": "dir",
+     "de": "Nichts passiert. Eine Welle. Noch eine. Oma Distel strickt vor Aufregung eine Masche in die Luft.",
+     "en": "Nothing happens. A wave. Another one. Granny Thistle is so nervous that she knits a stitch into thin air."
+    },
+    {
+     "t": "dir",
+     "de": "Dann blinkt es zurück. Lang. Lang. Kurz, kurz, kurz, kurz. Laaang.",
+     "en": "Then it blinks back. Long. Long. Short, short, short, short. Looong."
+    },
+    {
+     "t": "say",
+     "who": "sira",
+     "name": {
+      "de": "Sira",
+      "en": "Sira"
+     },
+     "de": "Was heißt das?",
+     "en": "What does that mean?"
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Das steht in keinem Buch. Da freut sich jemand.",
+     "en": "That isn’t in any book. Somebody is happy."
+    },
+    {
+     "t": "dir",
+     "de": "Der helle Punkt wird größer.",
+     "en": "The bright dot is getting bigger."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Sie kommt! Ich geh schon mal runter. Es sind ja nur … oh.",
+     "en": "She’s coming! I’ll go down ahead. It’s only … oh."
+    },
+    {
+     "t": "reward",
+     "id": "l_schirm",
+     "kind": "item",
+     "de": "Der Lampenschirm mit den Fischen",
+     "en": "The lampshade with the fish"
+    }
+   ]
+  },
+  {
+   "id": "L10",
+   "thread": "licht",
+   "title": {
+    "de": "Vorsicht. Klopft.",
+    "en": "Careful. It Knocks."
+   },
+   "steps": [
+    {
+     "t": "dir",
+     "de": "Das Boot heißt „Gute Nacht“. Es legt so vorsichtig an, als wäre der Strand aus Glas. Wenig später ist im Café kein Stuhl mehr frei. Bis auf einen, neben Frau Nebel.",
+     "en": "The boat is called “Good Night”. It lands as gently as if the beach were made of glass. A little later there isn’t a free chair left in the café. Except for one, next to Mrs Mist."
+    },
+    {
+     "t": "say",
+     "who": "ilvy",
+     "name": {
+      "de": "Ilvy",
+      "en": "Ilvy"
+     },
+     "de": "Ich bin Ilvy. Ich bin jetzt größer als eine Gießkanne.",
+     "en": "I’m Ilvy. I’m bigger than a watering can now."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Bist du ein Hund?",
+     "en": "Are you a dog?"
+    },
+    {
+     "t": "say",
+     "who": "ilvy",
+     "name": {
+      "de": "Ilvy",
+      "en": "Ilvy"
+     },
+     "de": "Seehund.",
+     "en": "Sea dog."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Du siehst aus wie ein Hund.",
+     "en": "You look like a dog."
+    },
+    {
+     "t": "say",
+     "who": "ilvy",
+     "name": {
+      "de": "Ilvy",
+      "en": "Ilvy"
+     },
+     "de": "Ja. Auf See.",
+     "en": "Yes. At sea."
+    },
+    {
+     "t": "dir",
+     "de": "Frau Nebel weiß nicht, wohin mit ihren Pfoten.",
+     "en": "Mrs Mist doesn’t know what to do with her paws."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Ich habe geschlafen.",
+     "en": "I was asleep."
+    },
+    {
+     "t": "say",
+     "who": "ilvy",
+     "name": {
+      "de": "Ilvy",
+      "en": "Ilvy"
+     },
+     "de": "Ich weiß. Sie haben mich an deiner Tür vorbeigetragen. Du hattest Socken an.",
+     "en": "I know. They carried me past your door. You were wearing socks."
+    },
+    {
+     "t": "say",
+     "who": "ilvy",
+     "name": {
+      "de": "Ilvy",
+      "en": "Ilvy"
+     },
+     "de": "Ich war neununddreißig Nächte unterwegs. In jeder einzelnen war dein Licht da. Ich hab sie alle gezählt.",
+     "en": "I was out there for thirty-nine nights. Your light was there in every single one. I counted them all."
+    },
+    {
+     "t": "dir",
+     "de": "Sechste Wendung · Frau Nebel hat all die Jahre eine Nacht gezählt. Ilvy hat die anderen gezählt.",
+     "en": "Sixth twist · All these years Mrs Mist has counted one night. Ilvy has counted the others."
+    },
+    {
+     "t": "say",
+     "who": "ilvy",
+     "name": {
+      "de": "Ilvy",
+      "en": "Ilvy"
+     },
+     "de": "Seit ich wieder in der Gegend bin, frage ich jeden Abend. Aber ohne Antwort vom Turm darf hier keiner anlegen. Das steht am Hafen. Mit deiner Unterschrift.",
+     "en": "Since I came back to these parts I’ve been asking every evening. But nobody may land without an answer from the tower. It says so at the harbour. With your signature."
+    },
+    {
+     "t": "say",
+     "who": "nebel",
+     "name": {
+      "de": "Frau Nebel",
+      "en": "Mrs Mist"
+     },
+     "de": "Das war eine gute Regel.",
+     "en": "It was a good rule."
+    },
+    {
+     "t": "say",
+     "who": "ilvy",
+     "name": {
+      "de": "Ilvy",
+      "en": "Ilvy"
+     },
+     "de": "Ja. Leider.",
+     "en": "Yes. Unfortunately."
+    },
+    {
+     "t": "dir",
+     "de": "Frau Nebel lacht. Es klingt ungeübt und wird schnell besser. Dann zieht sie den freien Stuhl ein Stück vom Tisch weg, so wie man das macht, wenn sich jemand setzen soll.",
+     "en": "Mrs Mist laughs. It sounds out of practice and quickly gets better. Then she pulls the free chair back a little, the way you do when you want somebody to sit down."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Und das Ei?",
+     "en": "And the egg?"
+    },
+    {
+     "t": "say",
+     "who": "ilvy",
+     "name": {
+      "de": "Ilvy",
+      "en": "Ilvy"
+     },
+     "de": "Ich bin unter einer Brücke durchgefahren. Oben hat ein Wagen gerumpelt und eine Stimme hat gesagt: Mach dich klein, mein Schatz, gleich sind wir da. Und dann war es da. In meinem Boot.",
+     "en": "I was passing under a bridge. A wagon was rattling along up there, and a voice said: make yourself small, sweetheart, we’re nearly there. And then there it was. In my boat."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Das hab ich gehört. Da war es noch überall rund.",
+     "en": "I heard that. When it was still round everywhere."
+    },
+    {
+     "t": "say",
+     "who": "ilvy",
+     "name": {
+      "de": "Ilvy",
+      "en": "Ilvy"
+     },
+     "de": "Ich hätte dich gern behalten. Aber auf einem Boot rollt alles weg. Da hab ich dich zur Post gebracht. Zu der kleinen, unten, mit der gelben Tür.",
+     "en": "I’d have loved to keep you. But everything rolls away on a boat. So I took you to the post. The little one, down below, with the yellow door."
+    },
+    {
+     "t": "say",
+     "who": "ilvy",
+     "name": {
+      "de": "Ilvy",
+      "en": "Ilvy"
+     },
+     "de": "Die Postbotin hat gesagt, sie darf nur lesen, was außen draufsteht. Also hab ich es ganz groß geschrieben.",
+     "en": "The postwoman said she may only read what’s on the outside. So I wrote it very big."
+    },
+    {
+     "t": "note",
+     "de": "An jemanden, der noch nichts davon weiß.\nBitte zustellen, sobald dort ein Platz frei ist.\nVorsicht. Klopft.",
+     "en": "To somebody who doesn’t know about it yet.\nPlease deliver as soon as there is room there.\nCareful. It knocks."
+    },
+    {
+     "t": "dir",
+     "de": "Siebte Wendung · Kylie war selbst die Post für später. Zugestellt wurde sie bei dir.",
+     "en": "Seventh twist · Kylie herself was the post for later. She was delivered to you."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Ich bin ein Brief.",
+     "en": "I’m a letter."
+    },
+    {
+     "t": "say",
+     "who": "kylie",
+     "de": "Ich bin ein Brief und du hast mich aufgemacht.",
+     "en": "I’m a letter, and you opened me."
+    },
+    {
+     "t": "choice",
+     "key": "l10_wach",
+     "prompt": {
+      "de": "Kylie schaut dich an. Sehr lange. Dann blinzelt sie. Kurz. Kurz. Lang.",
+      "en": "Kylie looks at you. For a very long time. Then she blinks. Short. Short. Long."
+     },
+     "opts": [
+      {
+       "v": "blinzeln",
+       "de": "Zurückblinzeln. Lang. Kurz.",
+       "en": "Blink back. Long. Short.",
+       "reply": [
+        {
+         "t": "say",
+         "who": "kylie",
+         "de": "Das heißt Ja.",
+         "en": "That means yes."
+        }
+       ],
+       "echo": {
+        "de": "Kurz, kurz, lang. … Du musst jetzt blinzeln. Lass dir Zeit. Ich bin Post für später.",
+        "en": "Short, short, long. … You have to blink now. Take your time. I’m post for later."
+       }
+      },
+      {
+       "v": "kraulen",
+       "de": "Sie hinter dem Ohr kraulen",
+       "en": "Scratch her behind the ear",
+       "reply": [
+        {
+         "t": "dir",
+         "de": "Sie schnurrt. Lang. Lang. Im Wachbuch steht dafür: Hier.",
+         "en": "She purrs. Long. Long. The watch book says what that means: Here."
+        }
+       ],
+       "echo": {
+        "de": "Lang, lang heißt Hier. Ich schnurre das jetzt jeden Abend. Du hast gedacht, das ist einfach nur Schnurren.",
+        "en": "Long, long means Here. I purr it every evening now. You thought it was just purring."
+       }
+      },
+      {
+       "v": "sagen",
+       "de": "„Ich bin wach“ sagen",
+       "en": "Say “I’m awake”",
+       "reply": [
+        {
+         "t": "say",
+         "who": "kylie",
+         "de": "Gut. Dann kann ich ja jetzt schlafen.",
+         "en": "Good. Then I can go to sleep now."
+        }
+       ],
+       "echo": {
+        "de": "Du hast gesagt, du bist wach. Seitdem schlafe ich viel besser. Du siehst manchmal ein bisschen müde aus.",
+        "en": "You said you’re awake. I’ve slept much better since. You do look a bit tired sometimes."
+       }
+      }
+     ]
+    },
+    {
+     "t": "dir",
+     "de": "An der Turmtür hängt jetzt ein Plan. Sira hat ihn geschrieben, mit Lineal.",
+     "en": "There is a rota on the tower door now. Sira drew it up, with a ruler."
+    },
+    {
+     "t": "note",
+     "de": "Lampendienst\nMontag Torf\nDienstag Sira\nMittwoch Juni (bis vier)\nDonnerstag Herr Knopf\nFreitag Oma Distel\nSamstag Ilvy\nSonntag Kylie, mit Begleitung\nFrau Nebel: ausschlafen",
+     "en": "Lamp duty\nMonday Peat\nTuesday Sira\nWednesday June (until four)\nThursday Mr Button\nFriday Granny Thistle\nSaturday Ilvy\nSunday Kylie, accompanied\nMrs Mist: sleep in"
+    },
+    {
+     "t": "dir",
+     "de": "Ab heute leuchtet der Turm von Drüben wieder. Man sieht ihn vom Strand aus und sogar auf der Karte.",
+     "en": "From tonight the tower shines again. You can see it from the beach, and even on the map."
+    },
+    {
+     "t": "reward",
+     "id": "l_aufkleber",
+     "kind": "item",
+     "de": "Der Aufkleber „Vorsicht. Klopft.“",
+     "en": "The sticker “Careful. It knocks.”"
+    },
+    {
+     "t": "reward",
+     "id": "l_plan",
+     "kind": "album",
+     "de": "Der Dienstplan vom Leuchtturm",
+     "en": "The lighthouse rota"
+    }
+   ]
+  }
+ ],
+ "puzzles": [
+  {
+   "id": "L1LINSE",
+   "easy": {
+    "q": {
+     "de": "Im Turm ist keine Lampe. Woher kommt der helle Fleck?",
+     "en": "There is no lamp in the tower. Where does the bright spot come from?"
+    },
+    "opts": [
+     {
+      "de": "Aus Frau Nebels Schlafzimmer",
+      "en": "From Mrs Mist’s bedroom"
+     },
+     {
+      "de": "Vom Meer, die Linse lenkt es herein",
+      "en": "From the sea, the lens bends it inside"
+     },
+     {
+      "de": "Von einem sehr mutigen Glühwürmchen",
+      "en": "From a very brave firefly"
+     }
+    ],
+    "answer": 1
+   },
+   "hard": {
+    "q": {
+     "de": "Der Fleck läuft über die Bodenplatten, von der Tür bei D1 bis zu Kylies Nase auf A3. Er geht nur gerade von Platte zu Platte, fünf Schritte lang. Auf B2 und C2 steht der Fuß der Linse, da ist es dunkel. Beim dritten Schritt blitzt er unter dem Glas auf C3. Welchen Weg nimmt er?",
+     "en": "The spot runs across the floor tiles, from the door at D1 to Kylie’s nose at A3. It only moves straight from tile to tile, five steps in all. The foot of the lens stands on B2 and C2, so it is dark there. On the third step it flashes under the glass at C3. Which way does it go?"
+    },
+    "kind": "grid",
+    "data": {
+     "cols": 4,
+     "rows": 3,
+     "start": "D1",
+     "goal": "A3",
+     "blocked": [
+      "B2",
+      "C2"
+     ],
+     "steps": 5,
+     "checkpoints": {
+      "3": "C3"
+     }
+    }
+   },
+   "hints": [
+    {
+     "de": "Drei Schritte bis unter das Glas sind nicht viel. Umwege kann sich der Fleck nicht leisten.",
+     "en": "Three steps to the glass isn’t much. The spot can’t afford a detour."
+    },
+    {
+     "de": "Am Rand entlang ist es hell. Die Mitte ist überall zu.",
+     "en": "It is bright along the edge. The middle is closed everywhere."
+    }
+   ],
+   "solution": {
+    "de": "Durch B2 und C2 geht es nicht, also bleibt rechts nur der Rand.\nVon D1 geht es nach D2 und weiter nach D3.\nDer dritte Schritt ist C3, unter dem Glas.\nDann B3 und A3. Fünf Schritte. Das Licht kommt durch die Tür zum Meer.",
+    "en": "B2 and C2 are closed, so on the right only the edge is left.\nFrom D1 it goes to D2 and on to D3.\nThe third step is C3, under the glass.\nThen B3 and A3. Five steps. The light comes in through the door to the sea."
+   }
+  },
+  {
+   "id": "L2ZUG",
+   "easy": {
+    "q": {
+     "de": "Warum hatte Zug 7 Verspätung?",
+     "en": "Why was train 7 late?"
+    },
+    "opts": [
+     {
+      "de": "Er hat mit seinem Scheinwerfer aufs Meer geleuchtet",
+      "en": "It was shining its headlamp out to sea"
+     },
+     {
+      "de": "Der Kakao war alle",
+      "en": "They had run out of cocoa"
+     },
+     {
+      "de": "Er ist rückwärts gefahren",
+      "en": "It was going backwards"
+     }
+    ],
+    "answer": 0
+   },
+   "hard": {
+    "q": {
+     "de": "Zug 7 sollte um 21:10 Uhr abfahren. Die Lok leuchtete 2 Stunden und 40 Minuten lang aufs Meer. Das Zurückdrehen dauerte 20 Minuten. Die Fahrt in die Stadt dauert 25 Minuten. Welche Ankunft steht in Siras Heft?",
+     "en": "Train 7 was due to leave at 21:10. The engine shone out to sea for 2 hours and 40 minutes. Turning it back took 20 minutes. The ride to the city takes 25 minutes. Which arrival is in Sira’s notebook?"
+    },
+    "kind": "pick",
+    "data": {
+     "opts": [
+      {
+       "de": "23:50 Uhr",
+       "en": "23:50"
+      },
+      {
+       "de": "0:10 Uhr",
+       "en": "0:10"
+      },
+      {
+       "de": "0:35 Uhr",
+       "en": "0:35"
+      },
+      {
+       "de": "1:05 Uhr",
+       "en": "1:05"
+      }
+     ],
+     "answer": [
+      2
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Rechne eins nach dem anderen. Mitternacht liegt irgendwo dazwischen.",
+     "en": "Do it one thing at a time. Midnight is somewhere in between."
+    },
+    {
+     "de": "Als der Scheinwerfer ausging, war es zehn Minuten vor Mitternacht.",
+     "en": "When the headlamp went off it was ten minutes to midnight."
+    }
+   ],
+   "solution": {
+    "de": "21:10 Uhr und 2 Stunden 40 Minuten sind 23:50 Uhr.\n20 Minuten zum Zurückdrehen: 0:10 Uhr.\n25 Minuten Fahrt: 0:35 Uhr.",
+    "en": "21:10 plus 2 hours 40 minutes is 23:50.\n20 minutes for turning back: 0:10.\n25 minutes for the ride: 0:35."
+   }
+  },
+  {
+   "id": "L3NAME",
+   "easy": {
+    "q": {
+     "de": "Welchen Namen hat Torf gepflanzt?",
+     "en": "Which name did Peat plant?"
+    },
+    "opts": [
+     {
+      "de": "Gisela",
+      "en": "Gisela"
+     },
+     {
+      "de": "Ylva",
+      "en": "Ylva"
+     },
+     {
+      "de": "Ilvy",
+      "en": "Ilvy"
+     }
+    ],
+    "answer": 2
+   },
+   "hard": {
+    "q": {
+     "de": "Auf den Schildern stehen Vera, Ilse, Yvonne und Linde. Stell die Kürbisse der Größe nach auf, den größten zuerst. Linde ist kleiner als Ilse, aber größer als Vera. Yvonne ist die kleinste. Die Anfangsbuchstaben ergeben den Namen.",
+     "en": "The signs say Vera, Ilse, Yvonne and Linde. Line up the pumpkins by size, the biggest first. Linde is smaller than Ilse but bigger than Vera. Yvonne is the smallest. The first letters spell the name."
+    },
+    "kind": "order",
+    "data": {
+     "items": [
+      {
+       "de": "Vera",
+       "en": "Vera"
+      },
+      {
+       "de": "Ilse",
+       "en": "Ilse"
+      },
+      {
+       "de": "Yvonne",
+       "en": "Yvonne"
+      },
+      {
+       "de": "Linde",
+       "en": "Linde"
+      }
+     ],
+     "answers": [
+      [
+       1,
+       3,
+       0,
+       2
+      ]
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Fang mit dem kleinsten an, der ist geschenkt.",
+     "en": "Start with the smallest, that one is a gift."
+    },
+    {
+     "de": "Von Linde weißt du gleich zweierlei. Sie steht zwischen zwei anderen.",
+     "en": "You know two things about Linde. She stands between two others."
+    }
+   ],
+   "solution": {
+    "de": "Yvonne ist die kleinste und steht hinten.\nLinde ist kleiner als Ilse und größer als Vera.\nAlso Ilse, Linde, Vera, Yvonne.\nI, L, V, Y. Ilvy.",
+    "en": "Yvonne is the smallest and goes last.\nLinde is smaller than Ilse and bigger than Vera.\nSo Ilse, Linde, Vera, Yvonne.\nI, L, V, Y. Ilvy."
+   }
+  },
+  {
+   "id": "L4KNOPF",
+   "easy": {
+    "q": {
+     "de": "Was hat Herr Knopf dem Kind zum Festhalten gegeben?",
+     "en": "What did Mr Button give the child to hold on to?"
+    },
+    "opts": [
+     {
+      "de": "Einen Käse",
+      "en": "A cheese"
+     },
+     {
+      "de": "Seinen besten Knopf",
+      "en": "His best button"
+     },
+     {
+      "de": "Eine Nadel",
+      "en": "A needle"
+     }
+    ],
+    "answer": 1
+   },
+   "hard": {
+    "q": {
+     "de": "Vier Knöpfe, alle blau. In Herrn Knopfs Musterbuch steht: „Dritter von oben. Vier Löcher. Kerbe am Rand, vom Bügeleisen. Immer über Kreuz annähen.“ Welcher Knopf ist es?",
+     "en": "Four buttons, all blue. Mr Button’s pattern book says: “Third from the top. Four holes. Notch in the rim, from the iron. Always sew on crosswise.” Which button is it?"
+    },
+    "kind": "pick",
+    "data": {
+     "opts": [
+      {
+       "de": "Oben links: vier Löcher, Kerbe, gerade genäht",
+       "en": "Top left: four holes, notch, sewn straight"
+      },
+      {
+       "de": "Oben rechts: vier Löcher, glatter Rand, über Kreuz",
+       "en": "Top right: four holes, smooth rim, crosswise"
+      },
+      {
+       "de": "Unten links: zwei Löcher, Kerbe, über Kreuz",
+       "en": "Bottom left: two holes, notch, crosswise"
+      },
+      {
+       "de": "Unten rechts: vier Löcher, Kerbe, über Kreuz",
+       "en": "Bottom right: four holes, notch, crosswise"
+      }
+     ],
+     "answer": [
+      3
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Es sind drei Merkmale. Jeder falsche Knopf hat genau eines zu wenig.",
+     "en": "There are three features. Every wrong button is missing exactly one."
+    },
+    {
+     "de": "Schau zuerst nur auf die Löcher. Dann nur auf den Rand.",
+     "en": "Look only at the holes first. Then only at the rim."
+    }
+   ],
+   "solution": {
+    "de": "Unten links hat nur zwei Löcher.\nOben rechts hat keine Kerbe.\nOben links ist gerade genäht.\nEs bleibt der Knopf unten rechts.",
+    "en": "Bottom left has only two holes.\nTop right has no notch.\nTop left is sewn straight.\nThat leaves the button at the bottom right."
+   }
+  },
+  {
+   "id": "L5KREIS",
+   "easy": {
+    "q": {
+     "de": "Wer hat Frau Nebel gesagt, dass das Boot angekommen ist?",
+     "en": "Who told Mrs Mist that the boat got here?"
+    },
+    "opts": [
+     {
+      "de": "Herr Knopf",
+      "en": "Mr Button"
+     },
+     {
+      "de": "Alle gleichzeitig",
+      "en": "Everyone at once"
+     },
+     {
+      "de": "Niemand",
+      "en": "Nobody"
+     }
+    ],
+    "answer": 2
+   },
+   "hard": {
+    "q": {
+     "de": "Jeder dachte, jemand anderes hätte es gesagt. Juni verließ sich auf die mit der Wolle. Oma Distel auf den mit den Kürbissen. Torf auf die mit dem Fahrplan. Sira auf den mit der Nadel. Und der auf die, die nur bis vier zählt. Fang bei Juni an: Wer schaut wen an?",
+     "en": "Everyone thought somebody else had said it. June relied on the one with the wool. Granny Thistle on the one with the pumpkins. Peat on the one with the timetable. Sira on the one with the needle. And he on the one who only counts to four. Start with June: who looks at whom?"
+    },
+    "kind": "order",
+    "data": {
+     "items": [
+      {
+       "de": "Herr Knopf",
+       "en": "Mr Button"
+      },
+      {
+       "de": "Oma Distel",
+       "en": "Granny Thistle"
+      },
+      {
+       "de": "Juni",
+       "en": "June"
+      },
+      {
+       "de": "Sira",
+       "en": "Sira"
+      },
+      {
+       "de": "Torf",
+       "en": "Peat"
+      }
+     ],
+     "answers": [
+      [
+       2,
+       1,
+       4,
+       3,
+       0
+      ]
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Geh einmal um den Tisch. Am Ende landest du wieder am Anfang.",
+     "en": "Go once around the table. At the end you are back at the beginning."
+    },
+    {
+     "de": "Die mit der Wolle strickt Socken für Stuhlbeine.",
+     "en": "The one with the wool knits socks for chair legs."
+    }
+   ],
+   "solution": {
+    "de": "Juni schaut Oma Distel an, die mit der Wolle.\nOma Distel schaut Torf an, den mit den Kürbissen.\nTorf schaut Sira an, die mit dem Fahrplan.\nSira schaut Herrn Knopf an, den mit der Nadel.\nUnd Herr Knopf schaut Juni an. Der Kreis ist zu. Gesagt hat es keiner.",
+    "en": "June looks at Granny Thistle, the one with the wool.\nGranny Thistle looks at Peat, the one with the pumpkins.\nPeat looks at Sira, the one with the timetable.\nSira looks at Mr Button, the one with the needle.\nAnd Mr Button looks at June. The circle is closed. Nobody ever said it."
+   }
+  },
+  {
+   "id": "L6ANTWORT",
+   "easy": {
+    "q": {
+     "de": "Was antwortet man auf „Bist du wach?“",
+     "en": "How do you answer “Are you awake?”"
+    },
+    "opts": [
+     {
+      "de": "Warte.",
+      "en": "Wait."
+     },
+     {
+      "de": "Ja. Hier.",
+      "en": "Yes. Here."
+     },
+     {
+      "de": "Wer will das wissen?",
+      "en": "Who wants to know?"
+     }
+    ],
+    "answer": 1
+   },
+   "hard": {
+    "q": {
+     "de": "Im Wachbuch steht: Ja ist lang, kurz. Nein ist kurz, kurz, kurz. Hier ist lang, lang. Warte ist kurz, lang. Antworte mit vier Zeichen: „Ja. Hier.“",
+     "en": "The watch book says: Yes is long, short. No is short, short, short. Here is long, long. Wait is short, long. Answer with four signals: “Yes. Here.”"
+    },
+    "kind": "seq",
+    "data": {
+     "symbols": [
+      {
+       "de": "kurz",
+       "en": "short"
+      },
+      {
+       "de": "lang",
+       "en": "long"
+      }
+     ],
+     "len": 4,
+     "answers": [
+      [
+       1,
+       0,
+       1,
+       1
+      ]
+     ]
+    }
+   },
+   "hints": [
+    {
+     "de": "Es sind zwei Wörter. Sag eins nach dem anderen.",
+     "en": "It is two words. Say them one after the other."
+    },
+    {
+     "de": "Drei von den vier Zeichen sind gleich.",
+     "en": "Three of the four signals are the same."
+    }
+   ],
+   "solution": {
+    "de": "Ja ist lang, kurz.\nHier ist lang, lang.\nZusammen: lang, kurz, lang, lang.",
+    "en": "Yes is long, short.\nHere is long, long.\nTogether: long, short, long, long."
+   }
+  }
+ ]
+}

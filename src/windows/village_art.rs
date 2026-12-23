@@ -30,6 +30,8 @@ pub(crate) struct Air {
     pub worn: String,
     /// How far the picture goes on to the left and right of its 720 units, to fill the screen.
     pub ext: f32,
+    /// The lighthouse has its lamp back (end of the story's second season).
+    pub lit: bool,
 }
 
 impl Air {
@@ -259,6 +261,8 @@ pub(crate) fn map(c: &mut Canvas, air: &Air, hover: Option<usize>, news: &[bool;
         // Its poles stand behind the houses.
         garland(&mut a, air, 58.0, &[0xffd75e, 0xf28a8a, 0x8fd3f5, 0x9be0a4], night);
     }
+    // Far out behind the hills, where the sea is.
+    lighthouse(&mut a, air, 688.0, 99.0, 0.72);
     // Back row.
     let (sx, sy) = PLACES[6].2;
     a.rect(sx - 60.0, sy + 6.0, 122.0, 6.0, 1.0, 0x7a7685);
@@ -397,6 +401,122 @@ pub enum Line {
     Up(&'static str, f32),
 }
 
+/// "Are you awake?" Short, short, long, then a pause: how bright it is at `t`.
+fn blink(t: f32) -> f32 {
+    let t = t % 6.0;
+    [(0.0, 0.4), (0.9, 1.3), (1.8, 3.0)].iter().map(|(a, b)| ((t - a) / 0.12).min((b - t) / 0.12).clamp(0.0, 1.0)).fold(0.0, f32::max)
+}
+
+/// Without its lamp it only mirrors a light from the sea; with it, the beam goes round.
+fn lighthouse(a: &mut Art, air: &Air, x: f32, base: f32, s: f32) {
+    let night = air.sky.night();
+    let on = if air.lit { 1.0 } else { blink(air.t) };
+    let top = base - 46.0 * s;
+    if air.lit {
+        let turn = (air.t * 0.5).cos();
+        for side in [-1.0, 1.0] {
+            if turn.abs() < 0.04 {
+                continue; // it points straight at us or away
+            }
+            let far = x + side * turn * 210.0 * s;
+            let mut p = CurvePath::from_point(x, top - 1.0 * s);
+            p.quad_to((x + far) / 2.0, top - 6.0 * s, far, top - 15.0 * s);
+            p.quad_to(far, top, far, top + 13.0 * s);
+            p.quad_to((x + far) / 2.0, top + 4.0 * s, x, top - 1.0 * s);
+            a.c.draw_path(&p, Some(&Brush::Linear { x0: x, y0: top, x1: far, y1: top, stops: vec![(0.0, alpha(0xffeeb0, if night { 150 } else { 70 })), (1.0, alpha(0xffeeb0, 0))] }), None);
+        }
+    }
+    a.poly(&[(x - 10.0 * s, base), (x - 6.0 * s, base - 42.0 * s), (x + 6.0 * s, base - 42.0 * s), (x + 10.0 * s, base)], 0xfff6e8);
+    a.rect(x - 8.0 * s, base - 28.0 * s, 16.0 * s, 10.0 * s, 0.0, 0xe2616a);
+    a.rect(x - 7.0 * s, base - 52.0 * s, 14.0 * s, 11.0 * s, 2.0, if on > 0.5 { 0xffe08a } else { 0x8a93a2 });
+    a.poly(&[(x - 9.0 * s, base - 52.0 * s), (x, base - 60.0 * s), (x + 9.0 * s, base - 52.0 * s)], 0xb5433f);
+    if on > 0.0 {
+        a.glow(x, top, (if night { 56.0 } else { 34.0 }) * s, 0xffe6a0, (on * if night { 170.0 } else { 120.0 }) as u8);
+    }
+}
+
+/// The lantern room at the top of the lighthouse: glass all round, the sea below, the great lens.
+/// `spot`: the light from outside wanders over the floor.
+pub(crate) fn tower(c: &mut Canvas, air: &Air, spot: bool) {
+    let night = air.sky.night();
+    let (x0, w) = air.span();
+    haze(c, air, 118.0);
+    let mut a = Art::new(c);
+    a.edge = None;
+    let (far, near) = if night { (0x2c4470, 0x3d5c8e) } else { (0x5fb2dc, 0x8fd2ec) };
+    a.c.draw_rect(RectF::new(x0, 116.0, w, 70.0), Some(&Brush::Linear { x0: 0.0, y0: 116.0, x1: 0.0, y1: 186.0, stops: vec![(0.0, col(far)), (1.0, col(near))] }), None);
+    for i in 0..(w / 60.0) as i32 {
+        let x = x0 + (i as f32 * 67.0 + air.t * (4.0 + (i % 3) as f32 * 2.0)) % w;
+        let y = 126.0 + (i * 17 % 48) as f32;
+        a.c.draw_line(x, y, x + 16.0, y, Pen::round(alpha(0xffffff, 90), 1.4));
+    }
+    // The little boat, far out.
+    let (bx, by) = (596.0, 122.0 + (air.t * 1.1).sin());
+    a.poly(&[(bx - 9.0, by), (bx + 9.0, by), (bx + 5.0, by + 5.0), (bx - 5.0, by + 5.0)], 0x8a5a3c);
+    let on = blink(air.t);
+    if on > 0.0 {
+        a.glow(bx, by - 5.0, 22.0, 0xffe6a0, (on * 220.0) as u8);
+        a.dot(bx, by - 5.0, 2.2, 0xfff6d8);
+    }
+    let mut a = Art::new(a.c);
+    // Window frames, parapet and floor.
+    let mut x = ((x0 / 120.0).floor() - 1.0) * 120.0;
+    while x < x0 + w {
+        a.rect(x + 56.0, 0.0, 8.0, 178.0, 2.0, 0xb5433f);
+        x += 120.0;
+    }
+    a.rect(x0 - 4.0, 0.0, w + 8.0, 10.0, 2.0, 0xb5433f);
+    a.rect(x0 - 4.0, 172.0, w + 8.0, 34.0, 3.0, 0xfff6e8);
+    a.rect(x0 - 4.0, 168.0, w + 8.0, 8.0, 3.0, 0xb5433f);
+    a.rect(x0 - 4.0, 204.0, w + 8.0, 50.0, 0.0, 0xb98a63);
+    a.edge = None;
+    for i in 0..(w / 72.0) as i32 + 1 {
+        let x = x0 + i as f32 * 72.0;
+        a.line(x, 206.0, x - 18.0, 250.0, 1.2, 0x9a6f4c);
+    }
+    // The table with the watch book.
+    let mut a = Art::new(a.c);
+    a.rect(20.0, 188.0, 78.0, 7.0, 2.0, 0x8a5a3c);
+    a.rect(28.0, 194.0, 6.0, 38.0, 1.0, 0x8a5a3c);
+    a.rect(84.0, 194.0, 6.0, 38.0, 1.0, 0x8a5a3c);
+    a.poly(&[(36.0, 188.0), (40.0, 178.0), (59.0, 181.0), (78.0, 178.0), (82.0, 188.0)], 0xfffaf0);
+    a.line(59.0, 181.0, 59.0, 188.0, 1.4, 0x8a5a3c);
+    // The lens: rings of glass round the place for the lamp.
+    let (lx, ly) = (368.0, 118.0);
+    a.rect(lx - 34.0, 184.0, 68.0, 44.0, 6.0, 0x5d6470);
+    a.rect(lx - 46.0, 176.0, 92.0, 12.0, 4.0, 0xe0b04a);
+    if air.lit {
+        a.glow(lx, ly, 150.0 + (air.t * 0.9).sin() * 8.0, 0xffe6a0, 200);
+    }
+    for (r, n) in [(58.0, 0xa9d6e6u32), (46.0, 0xc4e6f0), (34.0, 0xdaf1f6), (21.0, 0xeefafc)] {
+        a.oval(lx, ly, r * 0.86, r, n);
+    }
+    if air.lit {
+        a.dot(lx, ly, 13.0, 0xffd75e);
+        a.glow(lx, ly, 46.0, 0xfff6d0, 255);
+    } else {
+        a.rect(lx - 7.0, ly + 10.0, 14.0, 5.0, 2.0, 0x5d6470);
+        if on > 0.0 {
+            a.glow(lx + 14.0, ly - 12.0, 34.0, 0xffe6a0, (on * 160.0) as u8);
+        }
+    }
+    a.rect(lx - 46.0, 52.0, 92.0, 9.0, 4.0, 0xe0b04a);
+    if spot && on > 0.0 {
+        let p = (air.t * 0.35).sin();
+        a.c.draw_ellipse_center(250.0 + p * 90.0, 232.0, 26.0, 8.0, Some(&Brush::Solid(alpha(0xfff0b0, (on * 210.0) as u8))), None);
+    }
+}
+
+/// Three dots over whoever is talking.
+pub(crate) fn talking(c: &mut Canvas, x: f32, top: f32, t: f32) {
+    let mut a = Art::new(c);
+    a.poly(&[(x - 5.0, top - 8.0), (x + 5.0, top - 8.0), (x - 2.0, top + 1.0)], 0xfffaf0);
+    a.rect(x - 17.0, top - 25.0, 34.0, 18.0, 9.0, 0xfffaf0);
+    for i in 0..3 {
+        a.dot(x - 9.0 + i as f32 * 9.0, top - 16.0 - (t * 5.0 - i as f32 * 0.9).sin().max(0.0) * 3.0, 2.4, 0x7a4630);
+    }
+}
+
 pub(crate) fn beach(c: &mut Canvas, air: &Air, line: Line) {
     let night = air.sky.night();
     let (x0, w) = air.span();
@@ -405,15 +525,10 @@ pub(crate) fn beach(c: &mut Canvas, air: &Air, line: Line) {
     a.edge = None;
     let (far, near) = if night { (0x2c4470, 0x3d5c8e) } else { (0x5fb2dc, 0x8fd2ec) };
     a.c.draw_rect(RectF::new(x0, 96.0, w, 154.0), Some(&Brush::Linear { x0: 0.0, y0: 96.0, x1: 0.0, y1: 230.0, stops: vec![(0.0, col(far)), (1.0, col(near))] }), None);
-    // A lighthouse far out, with Mrs Mist's lamp in it.
+    // The lighthouse far out. Its lamp stands beside Mrs Mist's bed until the story brings it back.
     a.blob((560.0, 100.0), &[(600.0, 82.0, 640.0, 86.0), (690.0, 84.0, 700.0, 100.0), (640.0, 104.0, 560.0, 100.0)], if night { 0x2a3352 } else { 0x9a9486 });
     let mut a = Art::new(a.c);
-    a.poly(&[(630.0, 88.0), (634.0, 46.0), (646.0, 46.0), (650.0, 88.0)], 0xfff6e8);
-    a.rect(632.0, 60.0, 16.0, 10.0, 0.0, 0xe2616a);
-    a.rect(633.0, 36.0, 14.0, 11.0, 2.0, 0xffe08a);
-    if night {
-        a.glow(640.0, 42.0, 56.0 + (air.t * 0.8).sin() * 16.0, 0xffe6a0, 150);
-    }
+    lighthouse(&mut a, air, 640.0, 88.0, 1.0);
     for row in 0..6 {
         let y = 112.0 + row as f32 * 20.0;
         for i in 0..(w / 105.0) as i32 {
@@ -1069,7 +1184,7 @@ pub(crate) fn feast(c: &mut Canvas, air: &Air, which: usize) {
     };
     let hour = if f.event == "spring" { 15.0 } else { 21.6 };
     let sky = Sky { hour, month, moon: 0.45 };
-    let air = &Air { t: air.t, theme, fall, sky, worn: air.worn.clone(), ext: air.ext };
+    let air = &Air { t: air.t, theme, fall, sky, worn: air.worn.clone(), ext: air.ext, lit: air.lit };
     let (x0, w) = air.span();
     land(c, air, 128.0);
     let night = sky.night();
@@ -1166,7 +1281,7 @@ pub(crate) fn dream(c: &mut Canvas, id: &str, t: f32) {
         }
         a.outline();
     };
-    let air = Air { t, theme: ActiveTheme::StarryNight, fall: Fall::None, sky: Sky { hour: 0.0, month: 6, moon: 0.5 }, worn: String::new(), ext: 0.0 };
+    let air = Air { t, theme: ActiveTheme::StarryNight, fall: Fall::None, sky: Sky { hour: 0.0, month: 6, moon: 0.5 }, worn: String::new(), ext: 0.0, lit: false };
     match id {
         "fish" => {
             for i in 0..5 {
@@ -1277,7 +1392,7 @@ mod tests {
     #[test]
     fn all_places_can_be_drawn() {
         let dir = std::env::var("DESKTOPCAT_SHEET").ok();
-        let air = |t: f32, hour: f32| Air { t, theme: ActiveTheme::Summer, fall: Fall::None, sky: Sky { hour, month: 7, moon: 0.2 }, worn: String::new(), ext: 160.0 };
+        let air = |t: f32, hour: f32| Air { t, theme: ActiveTheme::Summer, fall: Fall::None, sky: Sky { hour, month: 7, moon: 0.2 }, worn: String::new(), ext: 160.0, lit: hour > 23.0 };
         let beds: Vec<_> = (0..6).map(|i| Some((i, [0.05, 1.0, 1.0, 1.0, 0.6, 1.0][i], i % 2 == 0))).collect();
         let draw = |name: &str, f: &dyn Fn(&mut Canvas)| {
             let mut pm = Pixmap::new(W as u32 + 320, H as u32).unwrap();
@@ -1301,6 +1416,10 @@ mod tests {
             ("beach", draw("beach", &|c| beach(c, &day, Line::Waiting))),
             ("beach_bite", draw("beach_bite", &|c| beach(c, &eve, Line::Bite))),
             ("beach_up", draw("beach_up", &|c| beach(c, &day, Line::Up("fish:sun", 2.0)))),
+            ("tower", draw("tower", &|c| tower(c, &day, true))),
+            ("tower_lit", draw("tower_lit", &|c| tower(c, &air(2.0, 23.5), false))),
+            ("beach_lit", draw("beach_lit", &|c| beach(c, &air(2.0, 23.5), Line::In))),
+            ("talking", draw("talking", &|c| talking(c, 300.0, 120.0, 1.0))),
             ("beach_in", draw("beach_in", &|c| beach(c, &day, Line::In))),
             ("garden", draw("garden", &|c| garden(c, &day, &beds, Some(2)))),
             ("kitchen", draw("kitchen", &|c| kitchen(c, &day, Some(1.0)))),

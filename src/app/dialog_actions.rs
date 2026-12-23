@@ -146,6 +146,7 @@ impl App {
                     play_sound("pop", Some(&cfg));
                 }
                 DialogAction::Stretch => mind.start_stretch(),
+                DialogAction::GoStory => village.go_story(cfg, store),
                 DialogAction::GoVillage => village.go(cfg, super::village::Place::Map),
                 DialogAction::OpenReview => review.open(cfg, store),
                 DialogAction::FeedPet => {

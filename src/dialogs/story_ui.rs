@@ -186,6 +186,8 @@ pub struct StoryUi {
     section: usize,
     play: Option<Play>,
     pz: Pz,
+    /// The player wants the second season: the window's owner sends Kylie to the village.
+    pub to_village: bool,
     last_pass: Option<u64>,
     season_seen: String,
     fresh: Vec<String>,
@@ -245,6 +247,7 @@ impl StoryUi {
             section: 0,
             play: None,
             pz: Pz::default(),
+            to_village: false,
             last_pass: None,
             season_seen: String::new(),
             fresh: Vec::new(),
@@ -1445,7 +1448,10 @@ impl StoryUi {
         ui.add_space(8.0);
         match self.section {
             0 => self.mailbox(ui, &st, cfg),
-            1 => self.main_story(ui, &st, cfg),
+            1 => {
+                self.main_story(ui, &st, cfg);
+                self.second_season(ui, &st);
+            }
             2 => self.station(ui, &st),
             3 => self.seasons(ui, &st),
             _ => self.album(ui, &st, cfg),
@@ -1633,6 +1639,27 @@ impl StoryUi {
                         "Behind Kylie’s cushion is a little yellow door. Letters come when you open the post – never with a deadline, never in a rush.",
                     ));
                 });
+            }
+        });
+    }
+
+    /// The second season is played in the village on the desktop, not in this window.
+    fn second_season(&mut self, ui: &mut egui::Ui, st: &Story) {
+        if !st.done("H12") {
+            return;
+        }
+        let scenes: Vec<&Scene> = story::book().thread("licht").collect();
+        let done = scenes.iter().filter(|s| st.done(&s.id)).count();
+        section_card(ui, |ui| {
+            Self::heading(ui, bi("🗼 Kylie und das Licht von Drüben", "🗼 Kylie and the light from over there"));
+            ui.label(format!("{done}/{}", scenes.len()));
+            if done < scenes.len() {
+                ui.label(RichText::new(bi("Diese Geschichte spielt im Dorf, direkt auf deinem Desktop.", "This story takes place in the village, right on your desktop.")).color(COL_MUTED()));
+                if accent_button(ui, bi("🏡 Auf dem Desktop spielen", "🏡 Play on the desktop")).clicked() {
+                    self.to_village = true;
+                }
+            } else {
+                ui.label(RichText::new(bi("Zu Ende gelesen. Im Album kannst du alles noch einmal ansehen.", "Read to the end. You can watch it all again in the album.")).color(COL_MUTED()));
             }
         });
     }
@@ -2313,6 +2340,7 @@ impl StoryUi {
             "main" | "h13" | "n13" => Color32::from_rgb(255, 222, 155),
             "days" => Color32::from_rgb(205, 235, 206),
             "sf18" | "n18" => Color32::from_rgb(225, 209, 250),
+            "licht" => Color32::from_rgb(196, 214, 246),
             _ => Color32::from_rgb(190, 225, 243),
         };
         p.rect_filled(r, 2.0, tint);
@@ -2396,6 +2424,8 @@ fn scene_symbol(id: &str) -> &'static str {
         "D07" => "📖", "D08" => "🧶", "D09" => "❄", "D10" => "☀", "D11" => "🐾", "D12" => "🌙",
         "SF18.0" => "📦", "SF18.1" => "📅", "SF18.2" => "⚖", "SF18.3" => "💡", "SF18.4" => "🔒", "SF18.5" => "🐕",
         "N13" => "👓", "N18" => "🐕",
+        "L01" => "🐚", "L02" => "🔑", "L03" => "🔎", "L04" => "🚂", "L05" => "🎃",
+        "L06" => "🔘", "L07" => "🍵", "L08" => "🧦", "L09" => "💡", "L10" => "⛵",
         _ => "✦",
     }
 }
@@ -3134,7 +3164,7 @@ pub(crate) mod tests {
             assert_ne!(scene_symbol(&s.id), "✦", "missing prop for {}", s.id);
         }
         let all = house::press_motifs(&p.cfg, &p.store);
-        assert_eq!(all.iter().filter(|id| house::press_scene(id).is_some()).count(), 91);
+        assert_eq!(all.iter().filter(|id| house::press_scene(id).is_some()).count(), 101);
         assert!(all.iter().any(|m| m == "S1") && all.iter().any(|m| m == "scene:S1"));
     }
 

@@ -290,7 +290,7 @@ fn puzzle_input_easy_and_practice() {
         p.assert_method(id, "easy");
         count += 1;
     }
-    assert_eq!(count, 24);
+    assert_eq!(count, 30);
 }
 
 #[test]
@@ -298,7 +298,7 @@ fn puzzle_input_hints_and_together() {
     let (mut p, _motion) = Post::puzzle_game("puzzle_help");
     let together = bi("🤝 Gemeinsam lösen", "🤝 Solve together");
     let done = bi("✔ Gemeinsam gelöst", "✔ Solved together");
-    assert_eq!(story::book().puzzles.len(), 35);
+    assert_eq!(story::book().puzzles.len(), 41);
     for puzzle in &story::book().puzzles {
         let id = &puzzle.id;
         p.resume_puzzle(id);

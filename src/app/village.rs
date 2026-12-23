@@ -17,12 +17,14 @@ use crate::memory_store::MemoryStore;
 use crate::music;
 use crate::season_world::ActiveTheme;
 use crate::sound::play_sound;
+use crate::story::Story;
 use crate::windows::desk_card::{Btn, CardEvent, DeskCard, Row};
 use crate::windows::floating_card::{bg_top, border_col, text_white};
 use crate::windows::house::{self, Sky};
 use crate::windows::stage::{Draw, Rect, Stage};
 use crate::windows::village_art::{self as art, Air, Line as Rod, PLACES};
 use crate::windows::{PetPhysics, PetState};
+use super::village_tale::{self as tale, Do, Tale};
 
 /// For the menu, which only knows the settings.
 pub static ON: AtomicBool = AtomicBool::new(false);
@@ -47,6 +49,8 @@ pub enum Place {
     Band,
     Dreams,
     Feasts,
+    /// Top of the lighthouse; the story leads there.
+    Tower,
 }
 
 /// Same order as `PLACES`; None = the post opens its letters.
@@ -63,7 +67,7 @@ const ICONS: [(Option<Place>, (&str, &str)); 9] = [
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Act {
+pub(super) enum Act {
     /// The card, with its first page.
     Open,
     Book(bool),
@@ -101,6 +105,10 @@ enum Act {
     Dream(usize),
     Celebrate(usize),
     Feast(usize),
+    /// To where the story goes on, and listen.
+    Listen,
+    Shut,
+    Tale(Do),
 }
 
 struct Cast {
@@ -141,6 +149,7 @@ struct Doing {
     playing: Option<Instant>,
     feast: Option<usize>,
     dream: Option<usize>,
+    story: Option<Tale>,
 }
 
 /// A place in the picture that can be clicked: x, y, w, h, its label and what it does.
@@ -210,6 +219,12 @@ pub struct Village {
     out: Vec<Out>,
     was_inside: bool,
     clock: Instant,
+    /// The next scene of the story here, how many are done, and whether the first season is.
+    ahead: (Option<&'static crate::story::Scene>, usize, bool),
+    /// On the way to a scene.
+    listen: bool,
+    /// Where Kylie stands in the picture.
+    her: (f32, f32),
 }
 
 fn two(t: (&'static str, &'static str)) -> &'static str {
@@ -337,6 +352,9 @@ impl Village {
             out: vec![],
             was_inside: false,
             clock: Instant::now(),
+            ahead: (None, 0, false),
+            listen: false,
+            her: (0.0, 0.0),
         }
     }
 
@@ -348,7 +366,7 @@ impl Village {
     pub fn indoors(&self) -> bool {
         self.on
             && match self.place {
-                Place::Kitchen | Place::Cafe | Place::Band => true,
+                Place::Kitchen | Place::Cafe | Place::Band | Place::Tower => true,
                 Place::Station => self.doing.trip.is_some(),
                 Place::Fair => self.doing.game.is_some(),
                 _ => false,
@@ -372,6 +390,13 @@ impl Village {
         }
         self.folded = false;
         ON.store(true, Ordering::Relaxed);
+    }
+
+    /// Straight to where the second season goes on.
+    pub fn go_story(&mut self, cfg: &Config, store: &MemoryStore) {
+        self.find_story(cfg, store);
+        self.listen = self.ahead.0.is_some();
+        self.go(cfg, self.ahead.0.map_or(Place::Map, |s| tale::place(&s.id)));
     }
 
     pub fn leave(&mut self) {
@@ -434,6 +459,7 @@ impl Village {
     fn stand(&self) -> Option<(f32, f32, f32)> {
         let floor = art::H;
         Some(match self.place {
+            Place::Garden if self.doing.story.is_some() => (400.0, 460.0, floor),
             Place::Map | Place::Garden => return None,
             Place::Market => (330.0, 410.0, floor),
             Place::Beach => (300.0, 330.0, 177.0),
@@ -445,13 +471,15 @@ impl Village {
             Place::Fair => (240.0, 440.0, floor),
             Place::Band => (92.0, 118.0, 215.0),
             Place::Dreams => (300.0, 420.0, floor),
+            Place::Tower => (200.0, 290.0, floor),
             Place::Feasts if self.doing.feast.is_some() => (270.0, 320.0, floor),
             Place::Feasts => (200.0, 560.0, floor),
         })
     }
 
     /// Keeps Kylie where the picture needs her and lets her join in.
-    fn guide(&self, p: &mut PetPhysics, g: Geo, still: bool) {
+    fn guide(&mut self, p: &mut PetPhysics, g: Geo, still: bool) {
+        self.her = ((p.x + p.window_size() as f32 / 2.0 - g.x) / g.k, (p.head_anchor().1 as f32 - g.y) / g.k);
         if p.hold || p.state == PetState::Dragged {
             return;
         }
@@ -557,8 +585,12 @@ impl Village {
                 .map(|p| (p.cash_account(), format!("👛 {}", p.name), money::balance(store, &p.cash_account())))
                 .collect();
             self.song.get_or_insert_with(|| village::song(store));
+            self.find_story(cfg, store);
             self.dirty = false;
             self.built = None;
+        }
+        if self.listen && self.next.is_none() {
+            self.hear(cfg, store);
         }
         self.run(cfg, store, still);
         self.guide(pet, g, still);
@@ -568,6 +600,56 @@ impl Village {
             self.rebuild(cfg, g);
         }
         std::mem::take(&mut self.out)
+    }
+
+    // ---------- the story of the light ----------
+
+    fn find_story(&mut self, cfg: &Config, store: &MemoryStore) {
+        let st = Story::for_cfg(store, cfg, false);
+        let (next, done) = tale::ahead(&st);
+        self.ahead = (next, done, st.done("H12"));
+    }
+
+    /// Kylie is where the story goes on: it does.
+    fn hear(&mut self, cfg: &Config, store: &MemoryStore) {
+        self.listen = false;
+        self.find_story(cfg, store);
+        if let Some(s) = self.ahead.0.filter(|s| tale::place(&s.id) == self.place) {
+            self.doing = Doing { story: Some(Tale::open(&Story::for_cfg(store, cfg, false), s)), ..Default::default() };
+            self.folded = false;
+            self.card.turn_page();
+        }
+    }
+
+    /// The lamp is back from the moment it clicks into place.
+    fn lit(&self) -> bool {
+        self.ahead.1 >= 9 || self.doing.story.as_ref().is_some_and(|t| t.scene.id == "L09" && t.idx.is_none_or(|i| i >= 3))
+    }
+
+    /// Everyone in the scene: look, x, floor, size, name; false = the place draws them itself.
+    fn cast(&self) -> Vec<(&'static str, f32, f32, f32, &'static str, bool)> {
+        let Some(t) = &self.doing.story else { return vec![] };
+        // June only comes along the pier after a while.
+        if t.scene.id == "L01" && t.idx.is_some_and(|i| i < 6) {
+            return vec![];
+        }
+        let spots: &[(f32, f32, f32, bool)] = match self.place {
+            Place::Beach => &[(190.0, 178.0, 104.0, true)],
+            Place::Cafe => &[(180.0, 214.0, 124.0, false), (556.0, 214.0, 124.0, false), (78.0, 246.0, 104.0, true), (276.0, 246.0, 104.0, true), (462.0, 246.0, 104.0, true), (652.0, 246.0, 104.0, true), (716.0, 238.0, 100.0, true)],
+            Place::Station => &[(494.0, 240.0, 86.0, false)],
+            Place::Garden => &[(300.0, 184.0, 108.0, true)],
+            Place::Market => &[(500.0, 206.0, 92.0, false)],
+            Place::Kitchen => &[(112.0, 246.0, 108.0, true), (206.0, 246.0, 104.0, true), (520.0, 246.0, 108.0, true), (606.0, 246.0, 104.0, true), (690.0, 246.0, 104.0, true)],
+            _ => &[(468.0, 246.0, 108.0, true), (548.0, 246.0, 104.0, true), (626.0, 246.0, 104.0, true), (150.0, 246.0, 104.0, true), (72.0, 246.0, 108.0, true), (698.0, 246.0, 104.0, true)],
+        };
+        tale::cast(&t.scene.id, t.all)
+            .iter()
+            .zip(spots)
+            .map(|(i, (x, floor, size, draw))| {
+                let (look, name) = if *i == tale::ILVY { (tale::ILVY_LOOK, "Ilvy") } else { (REGULARS[*i].look, REGULARS[*i].name.0) };
+                (look, *x, *floor, *size, name, *draw)
+            })
+            .collect()
     }
 
     /// Everything that happens by itself.
@@ -626,7 +708,11 @@ impl Village {
 
     fn news(&self, now: f64) -> [bool; 9] {
         let (look, orders, _) = &self.look;
-        std::array::from_fn(|i| match PLACES[i].0 {
+        let story = self.ahead.0.map(|s| match tale::place(&s.id) {
+            Place::Tower => Place::Beach,
+            p => p,
+        });
+        std::array::from_fn(|i| story.is_some() && story == ICONS[i].0 || match PLACES[i].0 {
             "post" => self.post_news,
             "garden" => (0..BEDS).any(|i| look.bed(i).is_some_and(|b| b.progress(now) >= 1.0)),
             "cafe" => orders.iter().any(|o| !o.served && look.stock(o.dish) > 0),
@@ -636,7 +722,34 @@ impl Village {
     }
 
     /// The current picture as something the drawing thread can do on its own, and how fast it should run.
-    fn scene(&self, air: Air, still: bool) -> (Draw, f32) {
+    fn scene(&self, mut air: Air, still: bool) -> (Draw, f32) {
+        air.lit = self.lit();
+        let (cast, t) = (self.cast(), air.t);
+        let says = self.doing.story.as_ref().and_then(Tale::speaks);
+        let her = self.her;
+        let (base, fps) = self.place_scene(air, still);
+        if self.doing.story.is_none() {
+            return (base, fps);
+        }
+        (Box::new(move |c| {
+            base(c);
+            for (i, (look, x, floor, size, name, draw)) in cast.iter().enumerate() {
+                // Whoever talks bobs a little.
+                let hop = if says == Some(*name) && !still { (t * 5.0).sin().abs() * 3.0 } else { 0.0 };
+                if *draw {
+                    art::who(c, look, "", *x, floor - hop, *size, t + i as f32 * 0.7);
+                }
+                if says == Some(*name) {
+                    art::talking(c, *x, floor - size * if look.contains("bunny") { 0.72 } else { 0.86 }, t);
+                }
+            }
+            if says == Some("kylie") {
+                art::talking(c, her.0, her.1, t);
+            }
+        }), fps.max(15.0))
+    }
+
+    fn place_scene(&self, air: Air, still: bool) -> (Draw, f32) {
         let now = now();
         let d = &self.doing;
         let hover = self.hover;
@@ -660,7 +773,7 @@ impl Village {
                 (Box::new(move |c| art::kitchen(c, &air, stir)), if stir.is_some() { 24.0 } else { 10.0 })
             }
             Place::Cafe => {
-                let guests: Vec<_> = self.look.1.iter().map(|o| (REGULARS[o.guest].look, o.served)).collect();
+                let guests: Vec<_> = if d.story.is_some() { self.cast().iter().take(2).map(|g| (g.0, false)).collect() } else { self.look.1.iter().map(|o| (REGULARS[o.guest].look, o.served)).collect() };
                 (Box::new(move |c| art::cafe(c, &air, &guests)), 12.0)
             }
             Place::Station => match &d.trip {
@@ -698,6 +811,10 @@ impl Village {
                 });
                 (Box::new(move |c| art::band(c, &air, step)), if step.is_some() { 20.0 } else { 10.0 })
             }
+            Place::Tower => {
+                let spot = d.story.as_ref().is_some_and(|t| t.scene.id == "L03");
+                (Box::new(move |c| art::tower(c, &air, spot)), 15.0)
+            }
             Place::Dreams => {
                 let id = d.dream.map(|i| DREAMS[i].id);
                 (Box::new(move |c| art::dream_night(c, &air, id)), 12.0)
@@ -724,6 +841,7 @@ impl Village {
             sky: Sky::now(),
             worn: cfg.get_str("fun.worn", ""),
             ext: g.ext,
+            lit: false,
         };
         let (draw, fps) = self.scene(air, still);
         if !self.stage.due(if base > 0.0 { base } else { fps }) {
@@ -750,6 +868,9 @@ impl Village {
         let now = now();
         let d = &self.doing;
         let spot = |x: f32, y: f32, w: f32, h: f32, label: &str, act| Spot { at: RectF::new(x, y, w, h), label: label.into(), act };
+        if d.story.is_some() {
+            return if self.folded { vec![spot(0.0, 20.0, 720.0, 200.0, bi("Weiterlesen", "Read on"), Act::Open)] } else { vec![] };
+        }
         match self.place {
             Place::Map => PLACES
                 .iter()
@@ -799,7 +920,7 @@ impl Village {
                 _ => vec![],
             },
             Place::Band => vec![spot(60.0, 80.0, 600.0, 140.0, if d.playing.is_some() { bi("Pause", "Stop") } else { bi("Spielen", "Play") }, Act::Play)],
-            Place::Dreams | Place::Feasts => vec![],
+            Place::Dreams | Place::Feasts | Place::Tower => vec![],
         }
     }
 
@@ -848,6 +969,8 @@ impl Village {
             let (title, rows) = self.view(cfg);
             let anchor = ((g.x + 560.0 * g.k) as i32, g.rect.1 + (if self.place == Place::Map { 40.0 } else { 30.0 } * g.k) as i32);
             let fresh = !self.card.is_open();
+            // The space bar reads on.
+            self.card.keys = if self.doing.story.as_ref().is_some_and(Tale::waits) { vec![(0x20, Act::Tale(Do::On))] } else { vec![] };
             self.card.show(&title, self.place != Place::Map || self.doing.book, rows, anchor);
             if fresh {
                 self.card.take_focus();
@@ -867,7 +990,9 @@ impl Village {
                 return;
             }
             Some(CardEvent::Back) => {
-                if self.doing.book || self.doing.buy.is_some() {
+                if self.doing.story.is_some() {
+                    self.act(Act::Shut, cfg, store);
+                } else if self.doing.book || self.doing.buy.is_some() {
                     self.act(Act::Book(false), cfg, store);
                 } else if self.doing.game.is_some() {
                     self.act(Act::Quit, cfg, store);
@@ -916,7 +1041,11 @@ impl Village {
         let now = now();
         let (look, orders, _) = &self.look;
         let d = &self.doing;
+        if let Some(t) = &d.story {
+            return (t.scene.title.get(crate::dialogs::is_en()).to_string(), t.rows(self.ahead.0));
+        }
         let title = match self.place {
+            Place::Tower => bi("🗼 Leuchtturm", "🗼 Lighthouse").to_string(),
             Place::Map => bi("🏡 Kylies Dorf", "🏡 Kylie’s village").to_string(),
             Place::Dreams => bi("💭 Kylies Träume", "💭 Kylie’s dreams").to_string(),
             Place::Feasts => bi("🎉 Feste im Jahr", "🎉 Festivals of the year").to_string(),
@@ -926,7 +1055,17 @@ impl Village {
         let small = |s: &str| Small(s.to_string());
         let head = |s: &str| Title(s.to_string());
         let mut v = Vec::new();
+        if let Some(s) = self.ahead.0 {
+            let here = tale::place(&s.id) == self.place;
+            if here || self.place == Place::Map {
+                v.push(Line(format!("📖 {}", s.title.get(crate::dialogs::is_en())), vec![Btn::new(if here { bi("Zuhören", "Listen") } else { bi("Hingehen", "Go there") }, Act::Listen).accent()]));
+            }
+        }
         match self.place {
+            Place::Tower => {
+                v.push(t(if self.lit() { bi("Die Lampe dreht sich und summt ein bisschen. Draußen sagt ein kleines Boot Gute Nacht.", "The lamp goes round, humming a little. Outside a small boat says good night.") } else { bi("Vierundneunzig Stufen, dafür viel Himmel.", "Ninety-four steps, but plenty of sky.") }));
+                v.push(Buttons(vec![Btn::new(bi("🎣 Hinunter zum Strand", "🎣 Down to the beach"), Act::Go(Place::Beach))]));
+            }
             Place::Map => {
                 if let Some(f) = FEASTS.iter().find(|f| matches!(village::feast_state(look, f, now), FeastState::Today(_))) {
                     v.push(Line(format!("{} {}: {}", f.icon, bi("Heute im Dorf", "Today in the village"), two(f.name)), vec![Btn::new(bi("Hingehen", "Join in"), Act::Go(Place::Feasts)).accent()]));
@@ -998,6 +1137,11 @@ impl Village {
                     _ => Btn::new(bi("🎣 Angel auswerfen", "🎣 Cast the line"), Act::Line).accent(),
                 };
                 v.push(Buttons(vec![b, Btn::new(bi("📖 Fundbuch", "📖 Book of finds"), Act::Book(true))]));
+                if self.ahead.1 >= 2 {
+                    v.push(Buttons(vec![Btn::new(bi("🗼 Zum Leuchtturm", "🗼 To the lighthouse"), Act::Go(Place::Tower))]));
+                } else if !self.ahead.2 {
+                    v.push(small(bi("Weit draußen blinkt etwas. Kurz, kurz, lang. Kylie möchte erst ihre Post zu Ende lesen.", "Something is blinking far out. Short, short, long. Kylie wants to finish reading her post first.")));
+                }
             }
             Place::Kitchen if d.book => {
                 v.push(t(bi("Wähle zwei oder drei Zutaten. Passt nichts zusammen, bleibt alles im Korb.", "Pick two or three ingredients. If they don’t go together, everything stays in the basket.")));
@@ -1215,6 +1359,37 @@ impl Village {
             }
             Act::Go(p) => self.go(cfg, p),
             Act::Home => self.leave(),
+            Act::Listen => {
+                if let Some(s) = self.ahead.0 {
+                    self.listen = true;
+                    self.go(cfg, tale::place(&s.id));
+                    if self.next.is_none() {
+                        self.hear(cfg, store);
+                    }
+                }
+            }
+            Act::Shut => {
+                self.doing.story = None;
+                self.card.turn_page();
+            }
+            Act::Tale(x) => {
+                let st = Story::for_cfg(store, cfg, false);
+                let Some(t) = &mut self.doing.story else { return };
+                let was = t.idx;
+                if let Some(s) = t.act(&st, x) {
+                    ding(s);
+                }
+                if t.idx != was || matches!(x, Do::On) {
+                    let over = was.is_some() && t.idx.is_none() && st.done(&t.scene.id);
+                    self.card.turn_page();
+                    if over {
+                        // A finished chapter is a success for everyone at home, like in the post.
+                        ding("chime");
+                        crate::game::goals::grow_home(store, cfg, now);
+                        self.find_story(cfg, store);
+                    }
+                }
+            }
             Act::Post => self.out.push(Out::Post),
             Act::Crop(i) => self.crop = i,
             Act::Bed(i) => match self.look.0.bed(i) {
@@ -1483,6 +1658,7 @@ mod tests {
     fn look(v: &mut Village, store: &MemoryStore) {
         village::arrive(store, now());
         v.look = (village::Look::new(store), village::orders(store, now()), Instant::now());
+        v.find_story(&Config::load(store.path.with_file_name("config.json")), store);
         v.purses = vec![("cash:1".into(), "Kylie".into(), money::balance(store, "cash:1"))];
         v.song.get_or_insert_with(|| village::song(store));
     }
@@ -1511,7 +1687,7 @@ mod tests {
         let sky = |r, g, b| tiny_skia::Color::from_rgba8(r, g, b, 255);
         c.draw_rect(RectF::new(0.0, 0.0, w as f32, h as f32), Some(&Brush::Linear { x0: 0.0, y0: 0.0, x1: w as f32, y1: h as f32, stops: vec![(0.0, sky(38, 66, 120)), (0.5, sky(110, 90, 150)), (1.0, sky(60, 120, 130))] }), None);
         let theme = ActiveTheme::Winter;
-        let air = Air { t: 2.0, theme, fall: house::fall_for(theme, None), sky: Sky { hour, month: 12, moon: 0.4 }, worn: String::new(), ext: g.ext };
+        let air = Air { t: 2.0, theme, fall: house::fall_for(theme, None), sky: Sky { hour, month: 12, moon: 0.4 }, worn: String::new(), ext: g.ext, lit: false };
         c.save();
         c.translate(g.x, g.y);
         c.scale(g.k, g.k);
@@ -1536,7 +1712,7 @@ mod tests {
     #[test]
     fn every_place_draws_and_offers_a_way_on() {
         let (mut v, cfg, store) = fresh("desk_village");
-        for p in [Map, Market, Garden, Beach, Kitchen, Cafe, Station, Fair, Band, Dreams, Feasts] {
+        for p in [Map, Market, Garden, Beach, Kitchen, Cafe, Station, Fair, Band, Dreams, Feasts, Tower] {
             at(&mut v, &cfg, p);
             v.hover = (p != Kitchen).then_some(1);
             assert!(!acts(&v, &cfg).is_empty(), "{p:?}");
@@ -1607,6 +1783,123 @@ mod tests {
         v.act(Act::Pairs, &cfg, &store);
         at(&mut v, &cfg, Map);
         assert!(v.doing.game.is_none());
+    }
+
+    /// The whole second season by clicks on the card alone: both puzzle forms, every choice, no window.
+    #[test]
+    fn the_second_season_is_played_on_the_desktop() {
+        std::thread::scope(|s| {
+            for way in 0..3 {
+                s.spawn(move || play_season(way));
+            }
+        });
+    }
+
+    fn play_season(way: usize) {
+        {
+            let (mut v, cfg, store) = fresh(&format!("desk_tale{way}"));
+            let st = Story::for_cfg(&store, &cfg, false);
+            assert!(v.ahead.0.is_none() && !acts(&v, &cfg).contains(&Act::Listen), "not before the first season ends");
+            st.set("scene:H12", "done");
+            look(&mut v, &store);
+            for s in crate::story::book().thread(tale::THREAD) {
+                at(&mut v, &cfg, Map);
+                assert!(v.news(now()).iter().any(|n| *n) && !v.lit() || s.id == "L10", "{}", s.id);
+                assert!(acts(&v, &cfg).contains(&Act::Listen));
+                at(&mut v, &cfg, tale::place(&s.id));
+                v.act(Act::Listen, &cfg, &store);
+                let mut n = 0;
+                while v.doing.story.as_ref().unwrap().idx.is_some() {
+                    n += 1;
+                    assert!(n < 200, "{} never ends", s.id);
+                    let i = v.doing.story.as_ref().unwrap().idx.unwrap();
+                    if way == 0 && n == 9 {
+                        save(&v, &cfg, &format!("tale_{}_{n:02}", s.id), 22.0, (1920, 1080));
+                    }
+                    let can = acts(&v, &cfg);
+                    let mut click = |a: Do| {
+                        assert!(acts(&v, &cfg).contains(&Act::Tale(a)), "{} step {i}: no button for {a:?}", s.id);
+                        v.act(Act::Tale(a), &cfg, &store);
+                    };
+                    if can.contains(&Act::Tale(Do::On)) {
+                        click(Do::On);
+                    } else if can.contains(&Act::Tale(Do::Opt(0))) {
+                        let opts = can.iter().filter(|a| matches!(a, Act::Tale(Do::Opt(_)))).count();
+                        click(Do::Opt(way % opts));
+                    } else {
+                        let crate::story::StepKind::Puzzle { id } = &s.steps[i].kind else { panic!("{} step {i}: no way on", s.id) };
+                        let p = crate::story::book().puzzle(id).unwrap();
+                        let ints = |v: &serde_json::Value| -> Vec<usize> { v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect() };
+                        match way {
+                            0 => {
+                                let e = p.easy.as_ref().unwrap();
+                                click(Do::Easy((e.answer + 1) % 3));
+                                assert!(!st.solved(id));
+                                v.act(Act::Tale(Do::Easy(e.answer)), &cfg, &store);
+                            }
+                            1 => {
+                                click(Do::Hard(true));
+                                let d = &p.hard.data;
+                                match p.hard.kind.as_str() {
+                                    "pick" => click(Do::Put(ints(&d["answer"])[0])),
+                                    "grid" => {
+                                        for tile in [7, 11, 10, 9, 8] {
+                                            click(Do::Put(tile));
+                                        }
+                                        save(&v, &cfg, "tale_grid", 22.0, (1366, 768));
+                                        v.act(Act::Tale(Do::Check), &cfg, &store);
+                                    }
+                                    _ => {
+                                        for x in ints(&d["answers"][0]) {
+                                            click(Do::Put(x));
+                                        }
+                                        click(Do::Check);
+                                    }
+                                }
+                            }
+                            _ => {
+                                click(Do::Hint);
+                                click(Do::Hint);
+                                for _ in 0..=p.solution.de.lines().count() {
+                                    v.act(Act::Tale(Do::Together), &cfg, &store);
+                                }
+                            }
+                        }
+                        assert_eq!(st.get(&format!("solved:{id}")).as_deref(), Some(["easy", "hard", "together"][way]), "{id}");
+                    }
+                    if n == 3 {
+                        // Leaving in the middle loses nothing.
+                        let i = v.doing.story.as_ref().unwrap().idx;
+                        v.act(Act::Shut, &cfg, &store);
+                        v.act(Act::Listen, &cfg, &store);
+                        assert_eq!(v.doing.story.as_ref().unwrap().idx, i, "{}", s.id);
+                    }
+                }
+                assert!(st.done(&s.id));
+                look(&mut v, &store);
+            }
+            assert!(v.ahead.0.is_none() && v.lit());
+            assert_eq!(st.get("l07_weg").as_deref(), Some(["alle", "brief", "kylie"][way]));
+        }
+    }
+
+    /// Whoever speaks in a scene can be seen in it.
+    #[test]
+    fn every_speaker_is_there() {
+        for s in crate::story::book().thread(tale::THREAD) {
+            let here: Vec<&str> = tale::cast(&s.id, true).iter().map(|i| if *i == tale::ILVY { "Ilvy" } else { REGULARS[*i].name.0 }).collect();
+            for x in &s.steps {
+                let replies = match &x.kind {
+                    crate::story::StepKind::Choice { opts, .. } => opts.iter().flat_map(|o| &o.reply).collect(),
+                    _ => vec![],
+                };
+                for y in std::iter::once(x).chain(replies) {
+                    if let crate::story::StepKind::Say { name: Some(n), .. } = &y.kind {
+                        assert!(here.contains(&n.de.as_str()), "{}: {}", s.id, n.de);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
