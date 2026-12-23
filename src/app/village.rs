@@ -466,6 +466,7 @@ impl Village {
             Place::Kitchen => (270.0, 330.0, floor),
             Place::Cafe => (300.0, 440.0, floor),
             Place::Station if self.doing.trip.is_some() => (195.0, 205.0, floor),
+            Place::Station if self.doing.story.is_some() => (340.0, 420.0, floor),
             Place::Station => (300.0, 620.0, floor),
             Place::Fair if matches!(self.doing.game, Some(Game::Cans { .. } | Game::Cups { .. })) => (80.0, 120.0, floor),
             Place::Fair => (240.0, 440.0, floor),
@@ -638,7 +639,7 @@ impl Village {
             Place::Cafe => &[(180.0, 214.0, 124.0, false), (556.0, 214.0, 124.0, false), (78.0, 246.0, 104.0, true), (276.0, 246.0, 104.0, true), (462.0, 246.0, 104.0, true), (652.0, 246.0, 104.0, true), (716.0, 238.0, 100.0, true)],
             Place::Station => &[(494.0, 240.0, 86.0, false)],
             Place::Garden => &[(300.0, 184.0, 108.0, true)],
-            Place::Market => &[(500.0, 206.0, 92.0, false)],
+            Place::Market => &[(500.0, 182.0, 92.0, false)],
             Place::Kitchen => &[(112.0, 246.0, 108.0, true), (206.0, 246.0, 104.0, true), (520.0, 246.0, 108.0, true), (606.0, 246.0, 104.0, true), (690.0, 246.0, 104.0, true)],
             _ => &[(468.0, 246.0, 108.0, true), (548.0, 246.0, 104.0, true), (626.0, 246.0, 104.0, true), (150.0, 246.0, 104.0, true), (72.0, 246.0, 108.0, true), (698.0, 246.0, 104.0, true)],
         };

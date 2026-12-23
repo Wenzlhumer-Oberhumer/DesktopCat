@@ -39,16 +39,18 @@ Stand 22.12.2026, Etappe 3: Build ohne Warnungen, alle Tests auf Deutsch und Eng
 
 ## Etappe 4 · Eine kleine Welt
 
-- [ ] Dorf mit Post, Markt, Strand und Bahnhof. Mehrere Zimmer, Etage und Balkon.
-- [ ] Garten, Angeln, Kochen mit Rezeptbuch, Café mit Stammgästen.
-- [ ] Reisen mit Souvenirs. Jahrmarkt mit Minispielen. Bandprobe. Feste im Jahreslauf.
-- [ ] Tag und Nacht am Fenster, Träume als Miniszenen, Musik passend zu Stimmung und Jahreszeit.
-- [ ] Eigene Zeichnungen für alle Möbel, die noch geliehene Bilder nutzen.
+- [x] Dorf mit Post, Markt, Strand und Bahnhof. Mehrere Zimmer, Etage und Balkon.
+- [x] Garten, Angeln, Kochen mit Rezeptbuch, Café mit Stammgästen.
+- [x] Reisen mit Souvenirs. Jahrmarkt mit Minispielen. Bandprobe. Feste im Jahreslauf.
+- [x] Tag und Nacht am Fenster, Träume als Miniszenen, Musik passend zu Stimmung und Jahreszeit.
+- [x] Eigene Zeichnungen für alle Möbel, die noch geliehene Bilder nutzen.
 
 ## Etappe 5 · Geschichte und Rückblick
 
-- [ ] **Jahresrückblick „Unser Jahr mit Kylie“.** Schwerpunkt dieses Updates: animiertes Album mit Kapiteln, Übergängen, Zahlen, Fotos, Musik und persönlichem Schluss. Mit Pause, Zurück, reduzierter Bewegung und Export als Bilder. Zeigt nur echte Daten, auch bei wenig Daten schön.
-- [ ] Staffel 2 der Geschichte mit neuem Geheimnis, DE und EN, ohne KI vollständig spielbar.
+- [x] **Jahresrückblick „Unser Jahr mit Kylie“.** Schwerpunkt dieses Updates: animiertes Album mit Kapiteln, Übergängen, Zahlen, Fotos, Musik und persönlichem Schluss. Mit Pause, Zurück, reduzierter Bewegung und Export als Bilder. Zeigt nur echte Daten, auch bei wenig Daten schön.
+- [x] Staffel 2 der Geschichte mit neuem Geheimnis, DE und EN, ohne KI vollständig spielbar.
+
+Stand 23.12.2026, Etappe 4 und 5: Dorf, Album und Staffel 2 spielen auf dem Desktop, nicht in einem Fenster. Build ohne Warnungen, 365 Tests auf Deutsch und 365 auf Englisch, Kylie-Bildtest, Start mit frischem Spielstand und mit einem aus 7.3.0. Offen: Staffel 2 am echten Desktop ansehen, vom Album noch Speichern per Klick, Ton, Englisch und reduzierte Bewegung am echten Desktop, CPU-Last von Dorf und Album, die Tests mit echten Fenstern erneut, Gegenprüfung durch einen zweiten Agenten.
 
 ## Etappe 6 · Technik
 

@@ -342,8 +342,8 @@ pub(crate) fn market(c: &mut Canvas, air: &Air) {
     let mut a = Art::new(c);
     cottage(&mut a, 640.0, 156.0, 90.0, 54.0, 0xe9c6cf, 0x7d5aa0, night, air.t);
     cottage(&mut a, 60.0, 150.0, 84.0, 50.0, 0xf7e9d2, 0x4f7ea8, night, air.t);
-    who(a.c, REGULARS[3].look, "", 236.0, 206.0, 92.0, air.t);
-    who(a.c, REGULARS[1].look, "", 500.0, 206.0, 92.0, air.t + 1.7);
+    who(a.c, REGULARS[3].look, "", 236.0, 182.0, 92.0, air.t);
+    who(a.c, REGULARS[1].look, "", 500.0, 182.0, 92.0, air.t + 1.7);
     let mut a = Art::new(a.c);
     for (x, n, goods) in [(236.0, 0xe2616au32, [0xf4e2c0u32, 0xfff6e4, 0xf5c542, 0xf0cf83]), (500.0, 0x4f9b6d, [0x7cc68a, 0xfffaf0, 0xf5b942, 0x9bcf8a])] {
         a.rect(x - 98.0, 176.0, 196.0, 46.0, 4.0, 0xb98250);

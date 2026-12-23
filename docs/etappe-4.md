@@ -8,11 +8,15 @@ Grundsatz: zusehen und stöbern. Nichts verwelkt, läuft ab oder geht verloren. 
 | --- | --- |
 | Regeln und Daten (Garten, Angeln, Kochen, Café, Bahn, Jahrmarkt, Feste, Träume) | `src/game/village.rs` |
 | Zeichnungen der Orte und Traumbilder (`Canvas`, Zeit `t`) | `src/windows/village_art.rs` |
-| Seite „🏘 Dorf“ (Reiter 11) mit Karte und Orten | `src/dialogs/life_village.rs` |
+| Das Dorf auf dem Desktop: Karte, Orte, Bedienung | `src/app/village.rs`, `src/windows/desk_card.rs` |
 | Musik: Stücke erzeugen und abspielen | `src/music.rs` |
 | Traumblase über der schlafenden Kylie | `src/windows/dream.rs` |
 | Zimmer, Fensterblick | `src/windows/house.rs` |
 | Möbelbilder | `src/windows/furniture.rs` |
+
+## Wo es spielt
+
+Die Welt ist der Desktop. Das Dorf liegt hinter den Programmfenstern auf dem Hintergrund, Kylie läuft selbst hinein, angeklickt wird direkt im Bild. Ein kleines Kärtchen daneben zeigt Text und Knöpfe. Es gibt keinen Reiter „Dorf“ mehr. Bei Vollbild ist alles weg.
 
 ## Inhalt
 
