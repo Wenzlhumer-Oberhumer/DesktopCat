@@ -8,6 +8,7 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 - [x] [7.1.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.1.0) veröffentlicht. Im Chat unter **Python-Helfer → Gespeicherte Projekte** lassen sich Python- und React-Projekte erneut öffnen. Keine automatische Ausführung.
 - [x] [Release-Lauf](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/50837281651) und CI erfolgreich. Der Pi hat zehn Dateien veröffentlicht, darunter beide Update-Patches von 7.0.0. Öffentlicher Setup-Download gegen GitHub und die SHA-256-Datei geprüft.
 - [x] 7.2.0 veröffentlicht: leichte KI-Modelle Gemma 3 1B und LFM2.5 1.2B, eigene VC++-Laufzeit, Dialog- und Emoji-Fehler behoben. Auf einem echten schwachen Laptop noch nicht getestet.
+- [x] [7.3.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.3.0) veröffentlicht: Kylie erinnert sich an Entscheidungen, Hilfestufen, Zimmeralbum, einfacherer Schneemann. CI, Pi, Update-Test von 7.2.0 und SHA-256 des öffentlichen Setups geprüft. 8.0.0 entsteht auf `feat/8.0.0`, Plan in `docs/plan-8-0-0.md`.
 - [ ] 8.0.0 nach [Plan](docs/plan-8-0-0.md). Veröffentlicht wird erst, wenn alle Etappen fertig sind.
 - [x] Versionierung über `version.ps1`. Für 7.1.0 bereits erledigt.
 
