@@ -4,6 +4,16 @@ Kylie lebt auf deinem Desktop. Kümmere dich um sie, richte ihr Haus ein und ler
 
 [Was ist neu in 8.1.0?](docs/release-notes-8.1.0.md)
 
+## Installieren
+
+Öffne PowerShell und führe diesen Befehl aus:
+
+```powershell
+irm https://raw.githubusercontent.com/Wenzlhumer-Oberhumer/DesktopCat/dev/install.ps1 | iex
+```
+
+Das Skript lädt den neuesten Release, prüft die SHA-256-Summe und installiert Desktop Cat ohne Adminrechte. Für ein Update beendest du Desktop Cat und führst den Befehl noch einmal aus. Dein Spielstand bleibt erhalten. Entfernen kannst du das Programm in den Windows-Einstellungen unter *Apps*.
+
 ## Windows-Varianten
 
 - **`DesktopCat-Setup-8.1.0.exe`** installiert beide Programme. Beende vor einem Update auch eine separat laufende Saison-Welt.
