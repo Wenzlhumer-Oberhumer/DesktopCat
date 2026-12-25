@@ -50,12 +50,15 @@ jobs:
 
           Stop-Cat
           Set-Content "$data\qa-marker.txt" 'keep'
+          # A stale value: only an installer run with the autostart task rewrites it.
+          Set-ItemProperty $run -Name 'Desktop Cat' -Value 'stale'
           Invoke-Expression $source
-          Assert (!(Test-Autostart)) 'update keeps autostart off'
+          Assert ((Get-ItemProperty $run).'Desktop Cat' -eq "`"$app`"") 'update keeps autostart on'
           Assert ((Get-Content "$data\qa-marker.txt") -eq 'keep') 'update keeps player data'
 
           Stop-Cat
-          Set-ItemProperty $run -Name 'Desktop Cat' -Value "`"$app`""
+          # Inno still remembers the ticked task; the player has turned autostart off since.
+          Remove-ItemProperty $run -Name 'Desktop Cat'
           Invoke-Expression $source
-          Assert (Test-Autostart) 'update keeps autostart on'
+          Assert (!(Test-Autostart)) 'update keeps autostart off'
           Stop-Cat
