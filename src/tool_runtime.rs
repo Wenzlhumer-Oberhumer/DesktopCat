@@ -167,7 +167,15 @@ fn validate(root: &Path, dir: &Path, react: bool, approved: &str) -> Result<(), 
     }
     if react {
         for (name, text) in UI {
-            if read_limited(&dir.join(name), text.len())? != text { return Err(changed.into()); }
+            let saved = read_limited(&dir.join(name), 65_536)?.replace("\r\n", "\n");
+            if saved == text.replace("\r\n", "\n") { continue; }
+            // 7.1 saved a copy of the old form. Accept only that exact legacy
+            // template, and always serve the current embedded form from memory.
+            use sha2::{Digest, Sha256};
+            if name != "app.js" || format!("{:x}", Sha256::digest(saved.as_bytes()))
+                != "ac57502049908a416fcb55846438afed3deea6da08588b9d575ef9c5e56790cd" {
+                return Err(changed.into());
+            }
         }
     }
     Ok(())

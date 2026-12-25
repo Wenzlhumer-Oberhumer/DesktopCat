@@ -87,6 +87,10 @@ pub enum MenuCmd {
     ToggleGiant,
     ToggleExplore,
     TogglePranks,
+    StartBubbles,
+    StartSnowball,
+    NewStickyNote,
+    VisionLook,
 }
 
 pub struct MutexGuard(windows::Win32::Foundation::HANDLE);

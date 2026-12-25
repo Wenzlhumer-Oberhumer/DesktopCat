@@ -27,6 +27,7 @@ pub(super) struct DayUi {
     flipped: bool,
     open_capsule: Option<i64>,
     confirm_delete: Option<i64>,
+    note_draft: String,
     /// Database reads twice a second, not per frame.
     snap: Option<(std::time::Instant, Snap)>,
 }
@@ -185,6 +186,47 @@ impl DayUi {
             }
         });
         self.capsules(ui, s, now, store, changed);
+        section_card(ui, |ui| {
+            head(ui, "📝 Desktop-Notizzettel", "📝 Desktop sticky notes");
+            let notes = store.list_notes();
+            ui.horizontal(|ui| {
+                let w = (ui.available_width() - 105.0).max(80.0);
+                ui.add_sized(
+                    [w, 26.0],
+                    egui::TextEdit::singleline(&mut self.note_draft)
+                        .hint_text(bi("Kurze Notiz an den Desktop pinnen…", "Pin a quick note to the desktop…")),
+                );
+                if ui.button(bi("➕ Anpinnen", "➕ Pin")).clicked() && !self.note_draft.trim().is_empty() {
+                    let off = (notes.len() as i32 % 5) * 28;
+                    store.create_note(&self.note_draft, "yellow", 140 + off, 140 + off);
+                    self.note_draft.clear();
+                    actions.push(DialogAction::StickyNotesChanged);
+                    *changed = true;
+                }
+            });
+            for mut n in notes {
+                ui.push_id(("sticky_note", n.id), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        let mut done = n.done;
+                        let mut txt = RichText::new(&n.text).color(if done { COL_MUTED() } else { COL_TEXT() });
+                        if done {
+                            txt = txt.strikethrough();
+                        }
+                        if ui.checkbox(&mut done, txt).changed() {
+                            n.done = done;
+                            store.update_note(&n);
+                            actions.push(DialogAction::StickyNotesChanged);
+                            *changed = true;
+                        }
+                        if ui.small_button("🗑").on_hover_text(bi("Löschen", "Delete")).clicked() {
+                            store.delete_note(n.id);
+                            actions.push(DialogAction::StickyNotesChanged);
+                            *changed = true;
+                        }
+                    });
+                });
+            }
+        });
         section_card(ui, |ui| {
             head(ui, "🧘 Kurz strecken", "🧘 A quick stretch");
             muted(ui, bi("Eine Minute zusammen mit Kylie auf dem Desktop. Mach mit, so weit es sich gut anfühlt.", "One minute together with Kylie on the desktop. Join in as far as it feels good."));

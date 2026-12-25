@@ -41,21 +41,34 @@ pub(super) fn compute_auto_accessories(
     char_id: &str,
     weather: Option<&WeatherInfo>,
 ) -> Vec<String> {
-    if !cfg.get_bool("fun.weather_outfits", true) {
-        return Vec::new();
-    }
+    compute_auto_accessories_with_music(cfg, char_id, weather, false)
+}
+
+pub(super) fn compute_auto_accessories_with_music(
+    cfg: &Config,
+    char_id: &str,
+    weather: Option<&WeatherInfo>,
+    music_active: bool,
+) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    if let Some(acc) = seasonal_accessory(Local::now().date_naive()) {
-        if is_accessory_allowed(char_id, acc) {
-            out.push(acc.to_string());
-        }
-    }
-    if let Some(w) = weather {
-        for acc in weather_accessories(w.temp_c, &w.desc) {
-            if is_accessory_allowed(char_id, acc) && !out.iter().any(|x| x == acc) {
+    if cfg.get_bool("fun.weather_outfits", true) {
+        if let Some(acc) = seasonal_accessory(Local::now().date_naive()) {
+            if is_accessory_allowed(char_id, acc) {
                 out.push(acc.to_string());
             }
         }
+        if let Some(w) = weather {
+            for acc in weather_accessories(w.temp_c, &w.desc) {
+                if is_accessory_allowed(char_id, acc) && !out.iter().any(|x| x == acc) {
+                    out.push(acc.to_string());
+                }
+            }
+        }
+    }
+    if music_active && cfg.get_bool("fun.music_react", true) && is_accessory_allowed(char_id, "headphones")
+        && !out.iter().any(|x| x == "headphones")
+    {
+        out.push("headphones".to_string());
     }
     out
 }

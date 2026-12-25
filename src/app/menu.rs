@@ -33,8 +33,12 @@ impl App {
             mind,
             village,
             review,
+            bubbles,
+            snowball,
+            sticky_notes,
             ..
         } = self;
+        let mut vision_requested = false;
         // Both entry points share a single non-modal window.
         let mut pending_menu_at: Option<(i32, i32)> = None;
         for a in win_actions.iter() {
@@ -316,7 +320,41 @@ impl App {
                         &i18n::lang(),
                     )));
                 }
+                tray::MenuCmd::StartBubbles if !seasons_only && !cat_fullscreen_hidden => {
+                    bubbles.start();
+                    let (ax, ay) = pet.physics.head_anchor();
+                    bubble.show(
+                        crate::dialogs::bi(
+                            "🫧 Zerplatze so viele Seifenblasen wie möglich!",
+                            "🫧 Pop as many soap bubbles as you can!",
+                        ),
+                        ax,
+                        ay,
+                        Some(4.5),
+                    );
+                }
+                tray::MenuCmd::StartSnowball if !seasons_only && !cat_fullscreen_hidden => {
+                    snowball.spawn_near(pet.physics.x, pet.physics.y);
+                }
+                tray::MenuCmd::NewStickyNote if !seasons_only => {
+                    let mon = crate::gfx::layered_window::primary_monitor();
+                    store.create_note(
+                        crate::dialogs::bi("Neuer Notizzettel 🐾", "New sticky note 🐾"),
+                        "yellow",
+                        mon.work.0 + 120,
+                        mon.work.1 + 120,
+                    );
+                    sticky_notes.reload(store);
+                    dialogs.open(DialogPage::Day);
+                }
+                tray::MenuCmd::VisionLook => {
+                    vision_requested = true;
+                }
+                tray::MenuCmd::StartBubbles | tray::MenuCmd::StartSnowball | tray::MenuCmd::NewStickyNote => {}
             }
+        }
+        if vision_requested {
+            self.trigger_vision_look();
         }
     }
 }

@@ -6,6 +6,7 @@ impl App {
         let seasons_only = self.seasons_only;
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
         let bed_fullscreen_hidden = self.bed_fullscreen_hidden;
+        let mut vision_requested = false;
         // Dialog actions from background egui thread
         for d_act in self.dialogs.drain_actions() {
             let d_act = if let DialogAction::SwitchMode(mode) = d_act {
@@ -19,7 +20,7 @@ impl App {
             if let DialogAction::OnboardingFinished { benchmark } = &d_act {
                 self.start_first_benchmark(*benchmark);
             }
-            let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, tray_host, dialogs, current_weather, last_theme_check, win_actions, sw_events, mind, village, review, .. } = self;
+            let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, tray_host, dialogs, current_weather, last_theme_check, win_actions, sw_events, mind, village, review, sticky_notes, .. } = self;
             match d_act {
                 DialogAction::SwitchMode(_) => unreachable!("handled before refreshing the desktop"),
                 DialogAction::SendChat(msg) => win_actions.push(WindowAction::SendChat(msg)),
@@ -167,7 +168,18 @@ impl App {
                     play_sound("meow_purr", Some(&cfg));
                     let _ = add_friendship_points(&store, "play", None);
                 }
+                DialogAction::VisionLook => {
+                    vision_requested = true;
+                }
+                DialogAction::StickyNotesChanged => {
+                    if !seasons_only {
+                        sticky_notes.reload(store);
+                    }
+                }
             }
+        }
+        if vision_requested {
+            self.trigger_vision_look();
         }
     }
 

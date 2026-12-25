@@ -34,7 +34,7 @@ fn embedded_wallpaper_bytes(theme: ActiveTheme) -> &'static [u8] {
     }
 }
 
-fn theme_cache_slug(theme: ActiveTheme) -> &'static str {
+pub fn theme_cache_slug(theme: ActiveTheme) -> &'static str {
     match theme {
         ActiveTheme::Winter => "winter",
         ActiveTheme::Spring => "spring",
@@ -44,6 +44,109 @@ fn theme_cache_slug(theme: ActiveTheme) -> &'static str {
         ActiveTheme::NewYear => "new_year",
         ActiveTheme::StarryNight => "starry_night",
     }
+}
+
+pub fn custom_wallpaper_key(theme: ActiveTheme) -> String {
+    format!("season_world.custom_wallpapers.{}", theme_cache_slug(theme))
+}
+
+/// Returns the user-selected custom wallpaper path for `theme` if configured and still on disk.
+pub fn custom_wallpaper_path(cfg: &crate::config::Config, theme: ActiveTheme) -> Option<PathBuf> {
+    let raw = cfg.get_str(&custom_wallpaper_key(theme), "");
+    let p = PathBuf::from(raw.trim());
+    (!raw.trim().is_empty() && p.is_file()).then_some(p)
+}
+
+/// Opens a native Windows file dialog to pick an image file for a custom seasonal wallpaper.
+/// Loaded dynamically from `comdlg32.dll` so no extra `windows` crate features are required.
+#[cfg(target_os = "windows")]
+pub fn pick_image_file_dialog() -> Option<String> {
+    if is_test_or_smoke_mode() {
+        return None;
+    }
+    use std::ffi::c_void;
+    use windows::core::PCSTR;
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+
+    #[repr(C)]
+    struct OpenFileNameW {
+        l_struct_size: u32,
+        hwnd_owner: isize,
+        h_instance: isize,
+        lpstr_filter: *const u16,
+        lpstr_custom_filter: *mut u16,
+        n_max_custom_filter: u32,
+        n_filter_index: u32,
+        lpstr_file: *mut u16,
+        n_max_file: u32,
+        lpstr_file_title: *mut u16,
+        n_max_file_title: u32,
+        lpstr_initial_dir: *const u16,
+        lpstr_title: *const u16,
+        flags: u32,
+        n_file_offset: u16,
+        n_file_extension: u16,
+        lpstr_def_ext: *const u16,
+        l_cust_data: isize,
+        lpfn_hook: isize,
+        lp_template_name: *const u16,
+        pv_reserved: *mut c_void,
+        dw_reserved: u32,
+        flags_ex: u32,
+    }
+    type GetOpenFileNameWFn = unsafe extern "system" fn(*mut OpenFileNameW) -> i32;
+
+    const OFN_FILEMUSTEXIST: u32 = 0x0000_1000;
+    const OFN_PATHMUSTEXIST: u32 = 0x0000_0800;
+    const OFN_NOCHANGEDIR: u32 = 0x0000_0008;
+
+    unsafe {
+        let lib_name: Vec<u16> = "comdlg32.dll\0".encode_utf16().collect();
+        let hmod = LoadLibraryW(windows::core::PCWSTR(lib_name.as_ptr())).ok()?;
+        let proc = GetProcAddress(hmod, PCSTR(b"GetOpenFileNameW\0".as_ptr()))?;
+        let get_open_file_name: GetOpenFileNameWFn = std::mem::transmute(proc);
+
+        let filter: Vec<u16> = "Images (*.png;*.jpg;*.jpeg;*.webp;*.bmp)\0*.png;*.jpg;*.jpeg;*.webp;*.bmp\0All files (*.*)\0*.*\0\0"
+            .encode_utf16()
+            .collect();
+        let mut buf = vec![0u16; 1024];
+        let mut ofn = OpenFileNameW {
+            l_struct_size: std::mem::size_of::<OpenFileNameW>() as u32,
+            hwnd_owner: 0,
+            h_instance: 0,
+            lpstr_filter: filter.as_ptr(),
+            lpstr_custom_filter: std::ptr::null_mut(),
+            n_max_custom_filter: 0,
+            n_filter_index: 1,
+            lpstr_file: buf.as_mut_ptr(),
+            n_max_file: buf.len() as u32,
+            lpstr_file_title: std::ptr::null_mut(),
+            n_max_file_title: 0,
+            lpstr_initial_dir: std::ptr::null(),
+            lpstr_title: std::ptr::null(),
+            flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+            n_file_offset: 0,
+            n_file_extension: 0,
+            lpstr_def_ext: std::ptr::null(),
+            l_cust_data: 0,
+            lpfn_hook: 0,
+            lp_template_name: std::ptr::null(),
+            pv_reserved: std::ptr::null_mut(),
+            dw_reserved: 0,
+            flags_ex: 0,
+        };
+        if get_open_file_name(&mut ofn) == 0 {
+            return None;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let path = String::from_utf16_lossy(&buf[..end]);
+        (!path.is_empty()).then_some(path)
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn pick_image_file_dialog() -> Option<String> {
+    None
 }
 
 /// Decodes the embedded seasonal artwork JPEG for `theme` and scales it cleanly
@@ -249,9 +352,23 @@ fn wallpaper_cache_path(theme: ActiveTheme) -> PathBuf {
     dir.join(format!("season_{}_art_v2.png", theme_cache_slug(theme)))
 }
 
-fn save_seasonal_wallpaper_png(theme: ActiveTheme, w: u32, h: u32, wp_path: &Path) -> bool {
+fn save_seasonal_wallpaper_png(
+    theme: ActiveTheme,
+    w: u32,
+    h: u32,
+    wp_path: &Path,
+    custom_src: Option<&Path>,
+) -> bool {
     let tmp_path = wp_path.with_extension("png.tmp");
-    let saved_tmp = if let Some(img) = render_embedded_wallpaper(theme, w, h) {
+    let custom_img = custom_src.and_then(|p| {
+        image::open(p)
+            .ok()
+            .map(|img| img.resize_to_fill(w, h, image::imageops::FilterType::CatmullRom))
+    });
+    let saved_tmp = if let Some(img) = custom_img {
+        img.save_with_format(&tmp_path, image::ImageFormat::Png)
+            .is_ok()
+    } else if let Some(img) = render_embedded_wallpaper(theme, w, h) {
         img.save_with_format(&tmp_path, image::ImageFormat::Png)
             .is_ok()
     } else if let Some(pm) = generate_seasonal_wallpaper(theme, w, h) {
@@ -326,6 +443,15 @@ pub fn backup_original_theme_if_needed() {
 /// Immediately returns without touching Windows wallpaper or Registry in test
 /// or smoke-test mode. Always backs up the user's original theme first.
 pub fn apply_seasonal_theme(theme: ActiveTheme, apply_wallpaper: bool, apply_colors: bool) {
+    apply_seasonal_theme_with_custom(theme, apply_wallpaper, apply_colors, None);
+}
+
+pub fn apply_seasonal_theme_with_custom(
+    theme: ActiveTheme,
+    apply_wallpaper: bool,
+    apply_colors: bool,
+    custom_src: Option<&Path>,
+) {
     if is_test_or_smoke_mode() {
         return;
     }
@@ -338,17 +464,27 @@ pub fn apply_seasonal_theme(theme: ActiveTheme, apply_wallpaper: bool, apply_col
 
     #[cfg(target_os = "windows")]
     {
-        // Decode/resize embedded artwork before taking THEME_OP_LOCK so a concurrent
+        // Decode/resize embedded or custom artwork before taking THEME_OP_LOCK so a concurrent
         // restore or shutdown never blocks on image processing.
         let prepared_wp: Option<PathBuf> = if apply_wallpaper {
             let (w, h) = target_wallpaper_size();
-            let wp_path = wallpaper_cache_path(theme);
-            let needs_render = match image::image_dimensions(&wp_path) {
-                Ok((cw, ch)) => cw != w || ch != h,
-                Err(_) => true,
+            let wp_path = if custom_src.is_some() {
+                let dir = crate::paths::data_dir().join("wallpapers");
+                let _ = std::fs::create_dir_all(&dir);
+                dir.join(format!("season_{}_custom.png", theme_cache_slug(theme)))
+            } else {
+                wallpaper_cache_path(theme)
+            };
+            let needs_render = if custom_src.is_some() {
+                true
+            } else {
+                match image::image_dimensions(&wp_path) {
+                    Ok((cw, ch)) => cw != w || ch != h,
+                    Err(_) => true,
+                }
             };
             let ready = if needs_render {
-                save_seasonal_wallpaper_png(theme, w, h, &wp_path)
+                save_seasonal_wallpaper_png(theme, w, h, &wp_path, custom_src)
             } else {
                 true
             };

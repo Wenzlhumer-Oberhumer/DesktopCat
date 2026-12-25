@@ -68,6 +68,10 @@ pub enum DialogAction {
     GoStory,
     /// The yearly review opens on the desktop.
     OpenReview,
+    /// On-demand local vision ("Schau mal!") of the active window.
+    VisionLook,
+    /// Save or delete a desktop sticky note from the UI.
+    StickyNotesChanged,
 }
 
 enum DialogCmd {

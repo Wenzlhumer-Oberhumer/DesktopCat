@@ -69,6 +69,7 @@ impl State {
                     I::new(bi("Post","Post"), '\u{E715}', Run(OpenPost))
                 },
                 I::new(bi("Unser Tag","Our day"), '\u{E787}', Run(OpenDay)),
+                I::new(bi("Notizzettel anlegen","New sticky note"), '\u{E70B}', Run(NewStickyNote)),
                 I::new(bi("Unser Jahr","Our year"), '\u{E8F1}', Run(OpenReview)),
                 I::new(bi("Chat öffnen","Open chat"), '\u{E8BD}', Run(OpenChat)),
                 if self.indoors {
@@ -104,6 +105,8 @@ impl State {
                 I::new(bi("Polaroid aufnehmen","Take a Polaroid"), '\u{E722}', Run(Photo)),
             ],
             Games => vec![
+                I::new(bi("Seifenblasen-Spiel","Bubble pop game"), '\u{E735}', Run(StartBubbles)),
+                I::new(bi("Schneeball-Spiel","Snowball catch"), '\u{E9C8}', Run(StartSnowball)),
                 I::new(bi("Verstecken spielen","Hide and seek"), '\u{E721}', Run(HideAndSeek)),
                 I::new(bi("Tricks üben","Practise tricks"), '\u{E734}', Go(Tricks)),
                 I::new(bi("Spielzeug-Icon","Toy icon"), '\u{E8B7}', Run(ToggleToy)).checked(self.toy),
@@ -111,6 +114,7 @@ impl State {
             ],
             Tricks => crate::app::play::Trick::ALL.into_iter().map(|t| I::new(t.label(), '\u{E734}', Run(MenuCmd::Trick(t)))).collect(),
             Ai => vec![
+                I::new(bi("👁 Schau mal! (Vision)","👁 Take a look! (Vision)"), '\u{E7B3}', Run(VisionLook)),
                 I::new(bi("KI-Rätsel","AI riddle"), '\u{E897}', Run(AiRiddle)),
                 I::new(bi("Kurzgeschichte","Short story"), '\u{E82D}', Run(AiStory)),
                 I::new(bi("Aufmunterung","Cheer me up"), '\u{EB51}', Run(AiBoost)),

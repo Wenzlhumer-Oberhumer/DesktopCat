@@ -10,6 +10,7 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 - [x] 7.2.0 veröffentlicht: leichte KI-Modelle Gemma 3 1B und LFM2.5 1.2B, eigene VC++-Laufzeit, Dialog- und Emoji-Fehler behoben. Auf einem echten schwachen Laptop noch nicht getestet.
 - [x] [7.3.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.3.0) veröffentlicht: Kylie erinnert sich an Entscheidungen, Hilfestufen, Zimmeralbum, einfacherer Schneemann. CI, Pi, Update-Test von 7.2.0 und SHA-256 des öffentlichen Setups geprüft. 8.0.0 entsteht auf `feat/8.0.0`, Plan in `docs/plan-8-0-0.md`.
 - [x] [8.0.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v8.0.0) veröffentlicht: Etappen 1 bis 5 aus dem [Plan](docs/plan-8-0-0.md). CI, Pi, Update-Test von 7.3.0 und SHA-256 der drei öffentlichen Programme geprüft. Offene Handprüfungen stehen im Plan.
+- [ ] **8.1.0** vorbereitet & für Release-Pipeline getaggt: 14 lokale Modelle (11 Google-Gemma-Varianten) mit Post-Update Auto-Reconcile/Auto-Downgrade, optionales lokales Vision (`mmproj`), Spezies-Sounds, Musik-Reaktionen, globale Hotkeys, Saison-Welt 2.0 (Live-Wetter, Maus-Wind, Pfotenabdrücke, Tag/Nacht-Lichter, Monitor-Filter, App-Blacklist, eigene Hintergrundbilder), Seifenblasen- & Schneeball-Minispiele sowie Desktop-Notizzettel.
 - [ ] Etappe 6 (Mods, Spielstand-Übertragung, Sparmodus, größere Schrift) als eigenes Update.
 - [x] Versionierung über `version.ps1`. Für 7.1.0 bereits erledigt.
 

@@ -58,6 +58,16 @@ pub struct Fact {
     pub kind: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StickyNote {
+    pub id: i64,
+    pub text: String,
+    pub color: String,
+    pub x: i32,
+    pub y: i32,
+    pub done: bool,
+}
+
 #[derive(Clone)]
 pub struct MemoryStore {
     pub path: PathBuf,
@@ -737,6 +747,65 @@ impl MemoryStore {
         )).is_ok_and(|n| n == 1)
     }
 
+    pub fn list_notes(&self) -> Vec<StickyNote> {
+        let _g = self.lock.lock().unwrap();
+        let Ok(db) = self.conn() else { return Vec::new() };
+        let Ok(mut stmt) = db.prepare(
+            "SELECT id, COALESCE(text,''), COALESCE(color,'yellow'), COALESCE(x,120), COALESCE(y,120), COALESCE(done,0)
+             FROM notes ORDER BY id ASC",
+        ) else {
+            return Vec::new();
+        };
+        let Ok(rows) = stmt.query_map([], |r| {
+            Ok(StickyNote {
+                id: r.get(0)?,
+                text: r.get(1)?,
+                color: r.get(2)?,
+                x: r.get(3)?,
+                y: r.get(4)?,
+                done: r.get::<_, i64>(5)? != 0,
+            })
+        }) else {
+            return Vec::new();
+        };
+        rows.filter_map(Result::ok).collect()
+    }
+
+    pub fn create_note(&self, text: &str, color: &str, x: i32, y: i32) -> i64 {
+        let _g = self.lock.lock().unwrap();
+        let Ok(db) = self.conn() else { return 0 };
+        if db
+            .execute(
+                "INSERT INTO notes(text, color, x, y, done) VALUES(?1, ?2, ?3, ?4, 0)",
+                params![text.trim(), color, x, y],
+            )
+            .is_ok()
+        {
+            db.last_insert_rowid()
+        } else {
+            0
+        }
+    }
+
+    pub fn update_note(&self, note: &StickyNote) -> bool {
+        let _g = self.lock.lock().unwrap();
+        self.conn()
+            .and_then(|db| {
+                db.execute(
+                    "UPDATE notes SET text = ?1, color = ?2, x = ?3, y = ?4, done = ?5 WHERE id = ?6",
+                    params![note.text.trim(), note.color, note.x, note.y, i64::from(note.done), note.id],
+                )
+            })
+            .is_ok_and(|n| n == 1)
+    }
+
+    pub fn delete_note(&self, id: i64) -> bool {
+        let _g = self.lock.lock().unwrap();
+        self.conn()
+            .and_then(|db| db.execute("DELETE FROM notes WHERE id = ?1", params![id]))
+            .is_ok_and(|n| n == 1)
+    }
+
     /// Keep a small number of observations per source. Never save raw window titles.
     pub fn observe(&self, source: &str, text: &str) {
         if text.is_empty() || self.facts().iter().any(|f| f.kind == source && f.text == text) {
@@ -1125,5 +1194,33 @@ mod tests {
         assert_eq!(parsed["messages"].as_array().unwrap().len(), 4);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sticky_notes_crud_persists_text_color_pos_and_done() {
+        let store = crate::game::test_store("sticky_notes_crud");
+        let id = store.create_note("Tee trinken!", "yellow", 140, 220);
+        assert!(id > 0);
+        let mut notes = store.list_notes();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].text, "Tee trinken!");
+        assert_eq!(notes[0].color, "yellow");
+        assert!(!notes[0].done);
+
+        notes[0].text = "Grünen Tee trinken!".into();
+        notes[0].color = "mint".into();
+        notes[0].x = 300;
+        notes[0].y = 400;
+        notes[0].done = true;
+        assert!(store.update_note(&notes[0]));
+
+        let updated = store.list_notes();
+        assert_eq!(updated[0].text, "Grünen Tee trinken!");
+        assert_eq!(updated[0].color, "mint");
+        assert_eq!((updated[0].x, updated[0].y), (300, 400));
+        assert!(updated[0].done);
+
+        assert!(store.delete_note(id));
+        assert!(store.list_notes().is_empty());
     }
 }

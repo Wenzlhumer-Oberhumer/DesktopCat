@@ -51,7 +51,14 @@ pub fn defaults() -> Value {
             "interactive_props": true,
             "desktop_wallpaper": true,
             "windows_colors": true,
-            "effects": true
+            "effects": true,
+            "live_weather_fx": true,
+            "day_night_lights": false,
+            "mouse_wind": true,
+            "paw_prints": true,
+            "monitors": "all",
+            "app_blacklist": "",
+            "custom_wallpapers": {}
         },
         "furniture": {
             "bed_visible": true,
@@ -83,6 +90,7 @@ pub fn defaults() -> Value {
         "fun": {
             "weather_outfits": true,
             "pc_fever": true,
+            "music_react": true,
             "worn": ""
         },
         "care": {

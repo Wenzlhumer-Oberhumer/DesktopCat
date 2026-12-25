@@ -30,6 +30,12 @@ pub struct SeasonWorldConfig {
     pub windows_colors: bool,
     /// Master switch for overlay effects (snow, lights, props…), independent of wallpaper/colors.
     pub effects: bool,
+    pub live_weather_fx: bool,
+    pub day_night_lights: bool,
+    pub mouse_wind: bool,
+    pub paw_prints: bool,
+    pub monitors: String,
+    pub app_blacklist: String,
 }
 
 impl SeasonWorldConfig {
@@ -59,6 +65,12 @@ impl SeasonWorldConfig {
             desktop_wallpaper: get_bool("desktop_wallpaper", true),
             windows_colors: get_bool("windows_colors", true),
             effects: get_bool("effects", true),
+            live_weather_fx: get_bool("live_weather_fx", true),
+            day_night_lights: get_bool("day_night_lights", false),
+            mouse_wind: get_bool("mouse_wind", true),
+            paw_prints: get_bool("paw_prints", true),
+            monitors: get_str("monitors", "all"),
+            app_blacklist: get_str("app_blacklist", ""),
         }
     }
 }
@@ -286,6 +298,7 @@ pub struct SeasonWorldEngine {
     starter_spawned: bool,
     lmb_was_down: bool,
     effects_enabled: bool,
+    pub monitor_filter: String,
     /// Snowball being rolled with the mouse: (size 0..=1+, click-through window that draws it).
     rolling: Option<(f32, crate::gfx::layered_window::LayeredWindow)>,
     /// Size of the last unfinished ball: the next roll continues with it.
@@ -318,9 +331,15 @@ impl SeasonWorldEngine {
             starter_spawned: false,
             lmb_was_down: false,
             effects_enabled: cfg.effects,
+            monitor_filter: cfg.monitors.clone(),
             rolling: None,
             kept_ball: 0.0,
         };
+        engine.surfaces.app_blacklist = surfaces::parse_app_blacklist(&cfg.app_blacklist);
+        engine.overlay.fx.mouse_wind = cfg.mouse_wind;
+        engine.overlay.fx.paw_prints = cfg.paw_prints;
+        engine.overlay.fx.live_weather_fx = cfg.live_weather_fx;
+        engine.overlay.fx.day_night_lights = cfg.day_night_lights;
         if engine.effects_visible() && engine.props_enabled {
             engine.props.spawn_starter(engine.active_theme.prop_kind());
             engine.starter_spawned = true;
@@ -342,6 +361,12 @@ impl SeasonWorldEngine {
         self.lights_enabled = cfg.string_lights;
         self.patrol_enabled = cfg.patrol_clearer;
         self.props_enabled = cfg.interactive_props;
+        self.monitor_filter = cfg.monitors.clone();
+        self.surfaces.app_blacklist = surfaces::parse_app_blacklist(&cfg.app_blacklist);
+        self.overlay.fx.mouse_wind = cfg.mouse_wind;
+        self.overlay.fx.paw_prints = cfg.paw_prints;
+        self.overlay.fx.live_weather_fx = cfg.live_weather_fx;
+        self.overlay.fx.day_night_lights = cfg.day_night_lights;
         self.always_on_top = always_on_top;
         self.overlay.set_topmost(always_on_top);
         self.props.set_topmost(always_on_top);
@@ -443,6 +468,15 @@ impl SeasonWorldEngine {
     /// Cached here so the 60 FPS loop never touches cfg; the overlay eases into the change.
     pub fn set_snow(&mut self, profile: snow::SnowProfile) {
         self.snow = profile;
+    }
+
+    pub fn set_live_weather(&mut self, kind: crate::weather::LiveWeatherKind, reduced_motion: bool) {
+        self.overlay.fx.live_weather = kind;
+        self.overlay.fx.reduced_motion = reduced_motion;
+    }
+
+    pub fn stamp_paw_print(&mut self, x: f32, y: f32, facing_right: bool) {
+        self.overlay.stamp_paw_print(x, y, facing_right, self.active_theme);
     }
 
     pub fn clear_ledges(&mut self) {
@@ -568,8 +602,14 @@ impl SeasonWorldEngine {
         }
 
         let monitors = all_monitors();
-        let excluded_rects: Vec<(i32, i32, i32, i32)> = self
-            .fullscreen_monitors
+        let allowed = overlay::filter_monitor_indices(&monitors, &self.monitor_filter);
+        let mut effective_excluded = self.fullscreen_monitors.clone();
+        for idx in 0..monitors.len() {
+            if !allowed.contains(&idx) && !effective_excluded.contains(&idx) {
+                effective_excluded.push(idx);
+            }
+        }
+        let excluded_rects: Vec<(i32, i32, i32, i32)> = effective_excluded
             .iter()
             .filter_map(|&idx| monitors.get(idx).map(|m| m.full))
             .collect();
@@ -595,11 +635,11 @@ impl SeasonWorldEngine {
             self.patrol_enabled,
             &mut self.surfaces,
             &monitors,
-            &self.fullscreen_monitors,
+            &effective_excluded,
         );
 
         if self.props_enabled {
-            self.props.tick(&self.fullscreen_monitors, events);
+            self.props.tick(&effective_excluded, events);
         } else {
             self.props.hide_all();
         }
@@ -740,6 +780,29 @@ mod tests {
         tracker.prune_excluded(&[(0, 0, 1920, 1080)]);
         assert_eq!(tracker.ledges.len(), 1);
         assert_eq!(tracker.ledges[0].hwnd, 20);
+    }
+
+    #[test]
+    fn day_night_monitor_filter_and_blacklist_helpers() {
+        use crate::gfx::layered_window::MonitorRect;
+        assert!(overlay::lights_active_for_hour(false, 12));
+        assert!(!overlay::lights_active_for_hour(true, 12));
+        assert!(overlay::lights_active_for_hour(true, 19));
+        assert!(overlay::lights_active_for_hour(true, 3));
+
+        let mons = vec![
+            MonitorRect { full: (0, 0, 1920, 1080), work: (0, 0, 1920, 1040), is_primary: true },
+            MonitorRect { full: (1920, 0, 2560, 1440), work: (1920, 0, 2560, 1400), is_primary: false },
+        ];
+        assert_eq!(overlay::filter_monitor_indices(&mons, "all"), vec![0, 1]);
+        assert_eq!(overlay::filter_monitor_indices(&mons, "primary"), vec![0]);
+        assert_eq!(overlay::filter_monitor_indices(&mons, "secondary"), vec![1]);
+        assert_eq!(overlay::filter_monitor_indices(&mons, "2"), vec![1]);
+
+        assert_eq!(
+            surfaces::parse_app_blacklist("OBS64.exe, blender ; vlc.EXE\n"),
+            vec!["obs64", "blender", "vlc"]
+        );
     }
 }
 

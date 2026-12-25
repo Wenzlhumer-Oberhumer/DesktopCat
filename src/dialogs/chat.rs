@@ -145,7 +145,7 @@ pub fn ui(
         .frame(egui::Frame::new().inner_margin(Margin::symmetric(0, 8)))
         .show_inside(ui, |ui| {
             ui.horizontal(|ui| {
-                let w = ui.available_width() - 96.0;
+                let w = (ui.available_width() - 134.0).max(80.0);
                 let resp = ui.add_sized(
                     [w, 34.0],
                     egui::TextEdit::singleline(&mut st.input)
@@ -157,6 +157,12 @@ pub fn ui(
                 }
                 if !resp.has_focus() && !st.waiting {
                     resp.request_focus();
+                }
+                if ui.add_sized([32.0, 34.0], egui::Button::new("👁"))
+                    .on_hover_text(bi("Schau mal! (aktives Fenster lokal ansehen, Strg+Alt+V)", "Take a look! (local vision on active window, Ctrl+Alt+V)"))
+                    .clicked()
+                {
+                    actions.push(DialogAction::VisionLook);
                 }
                 if accent_button(ui, bi("Senden", "Send")).clicked() {
                     send = true;

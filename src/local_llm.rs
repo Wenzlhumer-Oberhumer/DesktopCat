@@ -14,18 +14,26 @@ const IDLE_UNLOAD: Duration = Duration::from_secs(60);
 const DEFAULT_QUANT: &str = "Q4_K_M";
 
 /// Ordered by answer quality, weakest first: the benchmark keeps the best one that runs fluently.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Model {
     Lfm1,
     Gemma1,
+    Gemma3_4B,
+    Gemma3nE2,
     GemmaE2,
     Qwen4,
+    Gemma3nE4,
     GemmaE4,
     Qwen9,
+    Gemma3_12B,
     Gemma12,
+    Gemma3_27B,
     Gemma26,
     Gemma31,
 }
+
+/// Catalog revision stamped in `ai.reconciled_catalog` once post-update auto-optimization ran.
+pub const MODEL_CATALOG_VERSION: &str = "8.1.0";
 
 /// Replies below this speed feel sluggish in a chat bubble.
 pub const FLUENT_TPS: f64 = 12.0;
@@ -39,31 +47,76 @@ impl Model {
     /// For laptops that cannot hold anything bigger. Tested CPU-only with German chats;
     /// Qwen 3.5 0.8B/2B were tried too and answered worse.
     pub const LIGHT: [Self; 2] = [Self::Lfm1, Self::Gemma1];
-    pub const ALL: [Self; 9] = [Self::Lfm1, Self::Gemma1, Self::GemmaE2, Self::Qwen4, Self::GemmaE4, Self::Qwen9, Self::Gemma12, Self::Gemma26, Self::Gemma31];
+    pub const ALL: [Self; 14] = [
+        Self::Lfm1,
+        Self::Gemma1,
+        Self::Gemma3_4B,
+        Self::Gemma3nE2,
+        Self::GemmaE2,
+        Self::Qwen4,
+        Self::Gemma3nE4,
+        Self::GemmaE4,
+        Self::Qwen9,
+        Self::Gemma3_12B,
+        Self::Gemma12,
+        Self::Gemma3_27B,
+        Self::Gemma26,
+        Self::Gemma31,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Lfm1 => "LFM2.5 1.2B",
             Self::Gemma1 => "Gemma 3 1B",
+            Self::Gemma3_4B => "Gemma 3 4B",
+            Self::Gemma3nE2 => "Gemma 3n E2B",
             Self::GemmaE2 => "Gemma 4 E2B",
             Self::Qwen4 => "Qwen 3.5 4B",
+            Self::Gemma3nE4 => "Gemma 3n E4B",
             Self::GemmaE4 => "Gemma 4 E4B",
             Self::Qwen9 => "Qwen 3.5 9B",
+            Self::Gemma3_12B => "Gemma 3 12B",
             Self::Gemma12 => "Gemma 4 12B",
+            Self::Gemma3_27B => "Gemma 3 27B",
             Self::Gemma26 => "Gemma 4 26B-A4B",
             Self::Gemma31 => "Gemma 4 31B",
         }
+    }
+
+    pub fn family(self) -> &'static str {
+        match self {
+            Self::Lfm1 => "LiquidAI",
+            Self::Qwen4 | Self::Qwen9 => "Qwen",
+            _ => "Google Gemma",
+        }
+    }
+
+    pub fn supports_vision(self) -> bool {
+        matches!(
+            self,
+            Self::Gemma3_4B
+                | Self::GemmaE2
+                | Self::GemmaE4
+                | Self::Gemma3_12B
+                | Self::Gemma12
+                | Self::Gemma3_27B
+        )
     }
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Lfm1 => "lfm2.5-1.2b",
             Self::Gemma1 => "gemma-3-1b",
+            Self::Gemma3_4B => "gemma-3-4b",
+            Self::Gemma3nE2 => "gemma-3n-e2b",
             Self::GemmaE2 => "gemma-4-e2b",
             Self::Qwen4 => "qwen3.5-4b",
+            Self::Gemma3nE4 => "gemma-3n-e4b",
             Self::GemmaE4 => "gemma-4-e4b",
             Self::Qwen9 => "qwen3.5-9b",
+            Self::Gemma3_12B => "gemma-3-12b",
             Self::Gemma12 => "gemma-4-12b",
+            Self::Gemma3_27B => "gemma-3-27b",
             Self::Gemma26 => "gemma-4-26b-a4b",
             Self::Gemma31 => "gemma-4-31b",
         }
@@ -74,11 +127,16 @@ impl Model {
         match self {
             Self::Lfm1 => 0.68,
             Self::Gemma1 => 0.75,
+            Self::Gemma3_4B => 2.32,
+            Self::Gemma3nE2 => 2.82,
             Self::GemmaE2 => 2.89,
             Self::Qwen4 => 2.55,
+            Self::Gemma3nE4 => 4.23,
             Self::GemmaE4 => 4.64,
             Self::Qwen9 => 5.29,
+            Self::Gemma3_12B => 6.80,
             Self::Gemma12 => 6.63,
+            Self::Gemma3_27B => 15.41,
             Self::Gemma26 => 15.78,
             Self::Gemma31 => 17.07,
         }
@@ -88,11 +146,16 @@ impl Model {
         match self {
             Self::Lfm1 => &["LiquidAI/LFM2.5-1.2B-Instruct-GGUF"],
             Self::Gemma1 => &["unsloth/gemma-3-1b-it-GGUF", "ggml-org/gemma-3-1b-it-GGUF"],
+            Self::Gemma3_4B => &["unsloth/gemma-3-4b-it-GGUF", "ggml-org/gemma-3-4b-it-GGUF"],
+            Self::Gemma3nE2 => &["unsloth/gemma-3n-E2B-it-GGUF"],
             Self::GemmaE2 => &["unsloth/gemma-4-E2B-it-GGUF"],
             Self::Qwen4 => &["unsloth/Qwen3.5-4B-GGUF", "lmstudio-community/Qwen3.5-4B-GGUF"],
+            Self::Gemma3nE4 => &["unsloth/gemma-3n-E4B-it-GGUF"],
             Self::GemmaE4 => &["unsloth/gemma-4-E4B-it-GGUF"],
             Self::Qwen9 => &["unsloth/Qwen3.5-9B-GGUF", "lmstudio-community/Qwen3.5-9B-GGUF"],
+            Self::Gemma3_12B => &["unsloth/gemma-3-12b-it-GGUF", "ggml-org/gemma-3-12b-it-GGUF"],
             Self::Gemma12 => &["unsloth/gemma-4-12b-it-GGUF"],
+            Self::Gemma3_27B => &["unsloth/gemma-3-27b-it-GGUF", "ggml-org/gemma-3-27b-it-GGUF"],
             Self::Gemma26 => &["unsloth/gemma-4-26B-A4B-it-GGUF"],
             Self::Gemma31 => &["unsloth/gemma-4-31B-it-GGUF"],
         }
@@ -112,6 +175,13 @@ impl Model {
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|m| m.id() == id)
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReconcilePlan {
+    Downgrade { from: Model, to: Model },
+    Upgrade { from: Model, to: Model },
+    InstallBest(Model),
 }
 
 pub struct Hardware {
@@ -153,11 +223,66 @@ impl Hardware {
             .unwrap_or(if self.can_load(Model::Qwen4) { Model::Qwen4 } else { Model::Gemma1 })
     }
 
-    /// Never empty: weak PCs still get the light models. PCs with a real GPU skip those downloads.
+    /// True if `m` is too heavy for this PC (won't load, measured too slow, or overflows GPU while a lighter model fits).
+    pub fn is_too_heavy(&self, m: Model, measured_tps: Option<f64>) -> bool {
+        if !self.can_load(m) {
+            return true;
+        }
+        if !m.is_light() && measured_tps.is_some_and(|tps| tps > 0.0 && tps < FLUENT_TPS) {
+            return true;
+        }
+        !m.is_light()
+            && !self.fits_gpu(m)
+            && !measured_tps.is_some_and(|tps| tps >= FLUENT_TPS)
+            && self.recommended() < m
+    }
+
+    /// Smart, capped candidate set (≤ 5 models) so benchmarks never download the whole 14-model catalog.
     pub fn candidates(&self) -> Vec<Model> {
         let strong = self.fits_gpu(Model::Qwen4);
-        let fit: Vec<Model> = Model::ALL.into_iter().filter(|&m| self.can_load(m) && !(strong && m.is_light())).collect();
-        if fit.is_empty() { Model::LIGHT.to_vec() } else { fit }
+        let rec = self.recommended();
+        let fit: Vec<Model> = Model::ALL
+            .into_iter()
+            .filter(|&m| self.can_load(m) && !(strong && m.is_light()))
+            .collect();
+        if fit.is_empty() {
+            return Model::LIGHT.to_vec();
+        }
+        if fit.len() <= 5 {
+            return fit;
+        }
+        // Keep the top-tier candidates near `recommended()` plus the largest loadable model (e.g. MoE on RAM+VRAM).
+        let mut out = Vec::new();
+        let push = |list: &mut Vec<Model>, m: Model| {
+            if !list.contains(&m) {
+                list.push(m);
+            }
+        };
+        if !strong {
+            push(&mut out, Model::Gemma1);
+        }
+        push(&mut out, rec);
+        // Add up to 2 slightly smaller GPU-fitting Gemma/Qwen alternatives for speed fallback.
+        for &m in fit.iter().rev() {
+            if m < rec && self.fits_gpu(m) && out.len() < 4 {
+                push(&mut out, m);
+            }
+        }
+        // Always include the strongest loadable model (e.g., Gemma 4 26B-A4B MoE split across RAM+VRAM).
+        if let Some(&biggest) = fit.last() {
+            if out.len() < 5 {
+                push(&mut out, biggest);
+            }
+        }
+        // Fill remaining slot with the next best candidate below rec if still under 5.
+        for &m in fit.iter().rev() {
+            if out.len() >= 5 {
+                break;
+            }
+            push(&mut out, m);
+        }
+        out.sort();
+        out
     }
 
     pub fn summary(&self) -> String {
@@ -166,15 +291,29 @@ impl Hardware {
     }
 }
 
-/// Manual choice (`ai.model` = id) wins; "auto" uses the benchmark winner, else the hardware guess.
+fn stored_tps(cfg: &Config, m: Model) -> Option<f64> {
+    let v = cfg.get_f64(&bench_key(m), 0.0);
+    (v > 0.0).then_some(v)
+}
+
+/// Manual choice (`ai.model` = id) wins; "auto" uses the best non-oversized installed model, else hardware recommendation.
 pub fn selected_model(cfg: &Config) -> Model {
     let choice = cfg.get_str("ai.model", "auto");
     let hw = Hardware::detect();
     Model::from_id(&choice)
-        .or_else(|| Model::from_id(&cfg.get_str("ai.bench_pick", "")).filter(|&m| find_model(cfg, m).is_some()))
-        // Upgraders keep chatting with what they already downloaded.
+        .or_else(|| {
+            Model::from_id(&cfg.get_str("ai.bench_pick", "")).filter(|&m| {
+                find_model(cfg, m).is_some() && !hw.is_too_heavy(m, stored_tps(cfg, m))
+            })
+        })
+        // Prefer the strongest installed model that fits this PC comfortably.
+        .or_else(|| {
+            Model::ALL.into_iter().rev().find(|&m| {
+                find_model(cfg, m).is_some() && !hw.is_too_heavy(m, stored_tps(cfg, m))
+            })
+        })
+        // Keep chatting with whatever is already on disk until background reconcile finishes.
         .or_else(|| Model::ALL.into_iter().rev().find(|&m| hw.can_load(m) && find_model(cfg, m).is_some()))
-        // 6.x-7.1 gave weak PCs the 4B model: keep it until a light one is downloaded.
         .or_else(|| find_model(cfg, Model::Qwen4).map(|_| Model::Qwen4))
         .unwrap_or_else(|| hw.recommended())
 }
@@ -414,6 +553,7 @@ struct RunningServer {
     port: u16,
     using_gpu: bool,
     model_path: PathBuf,
+    mmproj_path: Option<PathBuf>,
     last_used: Instant,
     #[cfg(target_os = "windows")]
     _job: Option<job_obj::JobHandle>,
@@ -488,6 +628,7 @@ impl LocalQwenManager {
     fn spawn_and_wait(
         exe: &Path,
         model: &Path,
+        mmproj: Option<&Path>,
         port: u16,
         ngl: i64,
         ctx_size: i64,
@@ -508,6 +649,9 @@ impl LocalQwenManager {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if let Some(mp) = mmproj {
+            cmd.arg("--mmproj").arg(mp);
+        }
         if ngl >= 0 {
             cmd.arg("-ngl").arg(ngl.to_string());
         }
@@ -548,6 +692,7 @@ impl LocalQwenManager {
                         port,
                         using_gpu: ngl != 0,
                         model_path: model.to_path_buf(),
+                        mmproj_path: mmproj.map(Path::to_path_buf),
                         last_used: Instant::now(),
                         #[cfg(target_os = "windows")]
                         _job: job,
@@ -594,12 +739,16 @@ impl LocalQwenManager {
         // Light models run fluently on the CPU, which is safer than a small integrated GPU.
         let ngl = if user_ngl == 0 || hw.vram == 0 || (want.is_light() && !hw.fits_gpu(want)) { 0 } else if hw.fits_gpu(want) { user_ngl } else { -1 };
         let ctx_size = cfg.get_i64("ai.local_ctx_size", 2048);
-        let load_secs = 45 + (want.download_gb() * 8.0) as u64;
+        let mmproj = if bench { None } else { find_mmproj(want) };
+        let load_secs = 45 + (want.download_gb() * 8.0) as u64 + if mmproj.is_some() { 15 } else { 0 };
 
         let old_srv = {
             let mut guard = self.state.lock().unwrap();
             if let Some(ref mut srv) = *guard {
-                if srv.child.try_wait().ok().flatten().is_none() && srv.model_path == model {
+                if srv.child.try_wait().ok().flatten().is_none()
+                    && srv.model_path == model
+                    && srv.mmproj_path == mmproj
+                {
                     srv.last_used = Instant::now();
                     return Ok(srv.port);
                 }
@@ -611,11 +760,11 @@ impl LocalQwenManager {
             let _ = old.child.wait();
         }
 
-        let srv = match Self::spawn_and_wait(&exe, &model, port, ngl, ctx_size, load_secs) {
+        let srv = match Self::spawn_and_wait(&exe, &model, mmproj.as_deref(), port, ngl, ctx_size, load_secs) {
             Ok(s) => s,
             Err(first_err) if ngl != 0 => {
                 // Retry on pure CPU (-ngl 0) if GPU/Vulkan failed
-                Self::spawn_and_wait(&exe, &model, port, 0, ctx_size, load_secs)
+                Self::spawn_and_wait(&exe, &model, mmproj.as_deref(), port, 0, ctx_size, load_secs)
                     .map_err(|e| format!("{first_err}; CPU-Fallback: {e}"))?
             }
             Err(e) => return Err(e),
@@ -716,6 +865,33 @@ impl LocalQwenManager {
             .and_then(|t| t.as_str())
             .unwrap_or("");
         Ok(strip_thinking_tags(content))
+    }
+
+    /// Multimodal local vision request ("Schau mal!") using OpenAI `image_url` data URI.
+    pub fn chat_with_image(
+        &self,
+        cfg: &Config,
+        system: &str,
+        user_text: &str,
+        jpeg_b64: &str,
+        timeout_s: f64,
+        max_tokens: i64,
+    ) -> Result<String, String> {
+        let model = selected_model(cfg);
+        if !model.supports_vision() || find_mmproj(model).is_none() {
+            return Err("Vision-Modul (mmproj) fehlt für dieses Modell".into());
+        }
+        let messages = vec![
+            json!({ "role": "system", "content": system }),
+            json!({
+                "role": "user",
+                "content": [
+                    { "type": "text", "text": user_text },
+                    { "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{jpeg_b64}") } }
+                ]
+            }),
+        ];
+        self.chat_messages(cfg, &messages, timeout_s, max_tokens)
     }
 }
 
@@ -934,11 +1110,406 @@ pub fn managed_download(cfg: &Config, model: Model) -> Option<PathBuf> {
 }
 
 pub fn delete_model(cfg: &Config, model: Model) -> bool {
-    managed_download(cfg, model).is_some_and(|p| std::fs::remove_file(p).is_ok())
+    managed_download(cfg, model).is_some_and(|p| {
+        let ok = std::fs::remove_file(p).is_ok();
+        if ok {
+            let _ = std::fs::remove_file(mmproj_path(model));
+        }
+        ok
+    })
 }
 
 pub fn is_downloaded(cfg: &Config, model: Model) -> bool {
     find_model(cfg, model).is_some()
+}
+
+pub fn mmproj_path(model: Model) -> PathBuf {
+    models_dir().join(format!("mmproj-{}.gguf", model.id()))
+}
+
+pub fn find_mmproj(model: Model) -> Option<PathBuf> {
+    if !model.supports_vision() {
+        return None;
+    }
+    let p = mmproj_path(model);
+    p.is_file().then_some(p)
+}
+
+pub fn is_vision_ready(cfg: &Config) -> bool {
+    let m = selected_model(cfg);
+    find_llama_server_exe().is_some() && find_model(cfg, m).is_some() && find_mmproj(m).is_some()
+}
+
+/// Pure planner over an explicit list of managed installed models (used by `plan_model_reconcile` and tests).
+pub fn plan_model_reconcile_for(
+    cfg: &Config,
+    hw: &Hardware,
+    installed: &[Model],
+) -> Option<ReconcilePlan> {
+    if !cfg.get_bool("ai.enabled", true) {
+        return None;
+    }
+    if cfg.get_str("ai.model", "auto") != "auto" {
+        return None;
+    }
+    if cfg.get_bool("ai.bench_cancelled", false) {
+        return None;
+    }
+    if cfg.get_str("ai.reconciled_catalog", "") == MODEL_CATALOG_VERSION {
+        return None;
+    }
+    let ext = PathBuf::from(cfg.get_str("ai.local_model_path", ""));
+    if ext.is_file() {
+        let managed_root = models_dir().canonicalize().ok();
+        let is_managed = managed_root
+            .as_ref()
+            .zip(ext.parent().and_then(|p| p.canonicalize().ok()))
+            .is_some_and(|(r, p)| *r == p);
+        if !is_managed {
+            return None;
+        }
+    }
+    let best = hw.recommended();
+    let Some(&highest) = installed.iter().max() else {
+        return offer_first_benchmark(cfg).then_some(ReconcilePlan::InstallBest(best));
+    };
+    if hw.is_too_heavy(highest, stored_tps(cfg, highest)) && best != highest {
+        return Some(ReconcilePlan::Downgrade {
+            from: highest,
+            to: best,
+        });
+    }
+    if highest < best && hw.fits_gpu(best) {
+        return Some(ReconcilePlan::Upgrade {
+            from: highest,
+            to: best,
+        });
+    }
+    None
+}
+
+/// Checks whether a post-update model reconciliation (auto-downgrade or auto-upgrade) should run.
+pub fn plan_model_reconcile(cfg: &Config, hw: &Hardware) -> Option<ReconcilePlan> {
+    let installed: Vec<Model> = Model::ALL
+        .into_iter()
+        .filter(|&m| managed_download(cfg, m).is_some())
+        .collect();
+    plan_model_reconcile_for(cfg, hw, &installed)
+}
+
+pub fn needs_post_update_reconcile(cfg: &Config, smoke_test: bool, seasons_only: bool) -> bool {
+    !smoke_test
+        && !seasons_only
+        && cfg.get_bool("first_run_done", false)
+        && plan_model_reconcile(cfg, Hardware::detect()).is_some()
+}
+
+/// Automatically downloads/benchmarks the optimal model for this PC after an update
+/// (including downgrading oversized managed GGUFs and deleting them safely).
+pub fn reconcile_installed_model(
+    cfg: &Config,
+    cancel: Arc<AtomicBool>,
+    mut on_progress: impl FnMut(DownloadProgress),
+) -> Result<Option<(ReconcilePlan, Model)>, String> {
+    let hw = Hardware::detect();
+    let Some(plan) = plan_model_reconcile(cfg, hw) else {
+        cfg.set_str("ai.reconciled_catalog", MODEL_CATALOG_VERSION);
+        cfg.save();
+        return Ok(None);
+    };
+    if BENCH_BUSY.swap(true, Ordering::SeqCst) {
+        return Err("Leistungstest läuft bereits".into());
+    }
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            global_qwen_manager().stop();
+            BENCH_BUSY.store(false, Ordering::SeqCst);
+        }
+    }
+    let _done = Done;
+    BENCH_CANCEL.store(false, Ordering::SeqCst);
+    let cancelled = || cancel.load(Ordering::Relaxed) || BENCH_CANCEL.load(Ordering::Relaxed);
+    let mut on_progress = |p: DownloadProgress| {
+        *BENCH_PROGRESS.lock().unwrap() = Some(p.clone());
+        on_progress(p);
+    };
+    global_qwen_manager().stop();
+
+    let (target, old_heavy) = match plan {
+        ReconcilePlan::Downgrade { from, to } => (to, Some(from)),
+        ReconcilePlan::Upgrade { from, to } => (to, Some(from)),
+        ReconcilePlan::InstallBest(to) => (to, None),
+    };
+
+    // Build fallback sequence starting at `target`, stepping down if actual tok/s is sluggish.
+    let mut seq = vec![target];
+    for m in [Model::GemmaE4, Model::Qwen4, Model::GemmaE2, Model::Gemma3_4B, Model::Gemma1, Model::Lfm1] {
+        if m < target && hw.can_load(m) && !seq.contains(&m) {
+            seq.push(m);
+        }
+    }
+    if !seq.contains(&Model::Gemma1) && hw.can_load(Model::Gemma1) {
+        seq.push(Model::Gemma1);
+    }
+    if !seq.contains(&Model::Lfm1) && hw.can_load(Model::Lfm1) {
+        seq.push(Model::Lfm1);
+    }
+
+    // Free space first when downgrading on a tight disk.
+    if matches!(plan, ReconcilePlan::Downgrade { .. }) {
+        if let Some(heavy) = old_heavy {
+            if find_model(cfg, target).is_none() && free_disk_gb(&models_dir()) < target.download_gb() + 2.0 {
+                delete_model(cfg, heavy);
+            }
+        }
+    }
+
+    let mut measured = Vec::new();
+    let mut winner: Option<(Model, f64)> = None;
+    for (i, &m) in seq.iter().enumerate() {
+        if cancelled() {
+            break;
+        }
+        let step = format!("[Opt {}/{}] {}", i + 1, seq.len(), m.label());
+        if find_model(cfg, m).is_none() && free_disk_gb(&models_dir()) < m.download_gb() + 1.5 {
+            continue;
+        }
+        let res = download_model(cfg, m, Arc::clone(&cancel), |mut p| {
+            p.stage = format!("{step} · {}", p.stage);
+            on_progress(p);
+        });
+        if let Err(e) = res {
+            crate::app::log_line(&format!("reconcile: {} download failed: {e}", m.label()));
+            continue;
+        }
+        on_progress(DownloadProgress {
+            stage: format!("{step} · messe Tempo…"),
+            downloaded: 0,
+            total: 0,
+        });
+        let tps = benchmark_model(cfg, m);
+        global_qwen_manager().stop();
+        match tps {
+            Ok(tps) => {
+                crate::app::log_line(&format!("reconcile: {} {tps:.1} tok/s", m.label()));
+                measured.push((m, tps));
+                cfg.set_value(&bench_key(m), json!((tps * 10.0).round() / 10.0));
+                if tps >= FLUENT_TPS || m.is_light() {
+                    winner = Some((m, tps));
+                    break;
+                }
+                if winner.as_ref().is_none_or(|(_, bt)| tps > *bt) {
+                    winner = Some((m, tps));
+                }
+            }
+            Err(e) => {
+                crate::app::log_line(&format!("reconcile: {} failed: {e}", m.label()));
+                if Some(m) != old_heavy {
+                    delete_model(cfg, m);
+                }
+            }
+        }
+    }
+    *BENCH_PROGRESS.lock().unwrap() = None;
+    if cancelled() {
+        return Err("Optimierung abgebrochen".into());
+    }
+    let (picked, _) = winner.ok_or("Kein passendes Modell lief auf diesem PC")?;
+    cfg.set_str("ai.bench_pick", picked.id());
+    cfg.set_str("ai.reconciled_catalog", MODEL_CATALOG_VERSION);
+    cfg.save();
+
+    // Remove superseded/oversized managed GGUFs (never touches external files or manual choice).
+    for m in Model::ALL {
+        if m != picked && Model::from_id(&cfg.get_str("ai.model", "")) != Some(m) {
+            if measured.iter().any(|(mm, _)| *mm == m)
+                || (matches!(plan, ReconcilePlan::Downgrade { from, .. } if from == m))
+                || (matches!(plan, ReconcilePlan::Upgrade { from, .. } if from == m && picked > m))
+            {
+                delete_model(cfg, m);
+            }
+        }
+    }
+    Ok(Some((plan, picked)))
+}
+
+/// Picks the best vision projector (`mmproj`) GGUF from a HuggingFace repo tree.
+pub fn select_hf_mmproj_file(tree_items: &[Value]) -> Option<(String, u64)> {
+    let mut best: Option<(u8, String, u64)> = None;
+    for item in tree_items {
+        if item.get("type").and_then(|t| t.as_str()) != Some("file") {
+            continue;
+        }
+        let path = item.get("path").and_then(|p| p.as_str()).unwrap_or("");
+        let low = path.to_lowercase();
+        if !low.ends_with(".gguf") || !low.contains("mmproj") {
+            continue;
+        }
+        let prio = if low.contains("bf16") {
+            3
+        } else if low.contains("f16") {
+            2
+        } else if low.contains("q8") {
+            1
+        } else {
+            0
+        };
+        let size = item.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
+        if best.as_ref().is_none_or(|(bp, _, _)| prio > *bp) {
+            best = Some((prio, path.to_string(), size));
+        }
+    }
+    best.map(|(_, p, s)| (p, s))
+}
+
+/// Downloads the optional `mmproj` vision projector for a vision-capable model.
+pub fn download_mmproj(
+    _cfg: &Config,
+    model: Model,
+    cancel: Arc<AtomicBool>,
+    mut on_progress: impl FnMut(DownloadProgress),
+) -> Result<PathBuf, String> {
+    if !model.supports_vision() {
+        return Err(format!("{} unterstützt kein Vision (mmproj)", model.label()));
+    }
+    let dest = mmproj_path(model);
+    if dest.is_file() {
+        return Ok(dest);
+    }
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(60))
+        .build();
+    let mut chosen: Option<(String, String, u64)> = None;
+    for repo in model.repos() {
+        let tree_url = format!("https://huggingface.co/api/models/{repo}/tree/main");
+        if let Ok(resp) = agent
+            .get(&tree_url)
+            .set("User-Agent", concat!("DesktopCat/", env!("CARGO_PKG_VERSION")))
+            .call()
+        {
+            if let Ok(tree) = resp.into_json::<Vec<Value>>() {
+                if let Some((filename, size)) = select_hf_mmproj_file(&tree) {
+                    chosen = Some(((*repo).to_string(), filename, size));
+                    break;
+                }
+            }
+        }
+    }
+    let (repo, filename, expected_size) = chosen
+        .ok_or_else(|| format!("Kein Vision-Modul (mmproj) für {} gefunden", model.label()))?;
+    let dl_url = format!("https://huggingface.co/{repo}/resolve/main/{filename}");
+    stream_to_file(
+        &agent,
+        &dl_url,
+        &dest,
+        &format!("Lade Vision-Modul ({})…", model.label()),
+        expected_size,
+        &cancel,
+        &mut on_progress,
+    )?;
+    global_qwen_manager().stop();
+    Ok(dest)
+}
+
+/// Captures the foreground window (or primary monitor fallback) into a resized JPEG base64 string.
+/// Only ever called on explicit user action ("Schau mal!" button or Ctrl+Alt+V).
+#[cfg(target_os = "windows")]
+pub fn capture_active_window_jpeg_b64() -> Result<String, String> {
+    use base64::Engine;
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
+        GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        SRCCOPY,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
+
+    let (x, y, w, h) = unsafe {
+        let hwnd = GetForegroundWindow();
+        let mut r = RECT::default();
+        if !hwnd.0.is_null()
+            && GetWindowRect(hwnd, &mut r).is_ok()
+            && r.right - r.left >= 64
+            && r.bottom - r.top >= 64
+        {
+            (r.left, r.top, r.right - r.left, r.bottom - r.top)
+        } else {
+            let mon = crate::gfx::layered_window::primary_monitor();
+            mon.full
+        }
+    };
+    let (w, h) = (w.clamp(1, 3840), h.clamp(1, 2160));
+    let mut bgra = vec![0u8; (w as usize) * (h as usize) * 4];
+    unsafe {
+        let hdc_src = GetDC(None);
+        if hdc_src.0.is_null() {
+            return Err("Bildschirm-DC nicht verfügbar".into());
+        }
+        let hdc_mem = CreateCompatibleDC(hdc_src);
+        let hbm = CreateCompatibleBitmap(hdc_src, w, h);
+        let old = SelectObject(hdc_mem, hbm);
+        let ok = BitBlt(hdc_mem, 0, 0, w, h, hdc_src, x, y, SRCCOPY).is_ok();
+        let mut bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let rows = if ok {
+            GetDIBits(
+                hdc_mem,
+                hbm,
+                0,
+                h as u32,
+                Some(bgra.as_mut_ptr() as *mut _),
+                &mut bi,
+                DIB_RGB_COLORS,
+            )
+        } else {
+            0
+        };
+        SelectObject(hdc_mem, old);
+        let _ = DeleteObject(hbm);
+        let _ = DeleteDC(hdc_mem);
+        ReleaseDC(None, hdc_src);
+        if rows <= 0 {
+            return Err("Screenshot fehlgeschlagen".into());
+        }
+    }
+    let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
+    for px in bgra.chunks_exact(4) {
+        rgb.push(px[2]);
+        rgb.push(px[1]);
+        rgb.push(px[0]);
+    }
+    let img = image::RgbImage::from_raw(w as u32, h as u32, rgb)
+        .ok_or_else(|| "Bildpuffer ungültig".to_string())?;
+    let dyn_img = image::DynamicImage::ImageRgb8(img);
+    let max_side = 768u32;
+    let scaled = if dyn_img.width() > max_side || dyn_img.height() > max_side {
+        dyn_img.resize(max_side, max_side, image::imageops::FilterType::Triangle)
+    } else {
+        dyn_img
+    };
+    let mut jpeg = Vec::new();
+    let mut cursor = std::io::Cursor::new(&mut jpeg);
+    scaled
+        .write_to(&mut cursor, image::ImageFormat::Jpeg)
+        .map_err(|e| format!("JPEG-Kodierung fehlgeschlagen: {e}"))?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(&jpeg))
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn capture_active_window_jpeg_b64() -> Result<String, String> {
+    Err("Vision-Screenshot ist nur unter Windows verfügbar".into())
 }
 
 pub fn select_llama_zip_asset(assets: &[Value]) -> Option<(String, String)> {
@@ -1278,8 +1849,9 @@ mod tests {
         assert_eq!(hw(4, 16).recommended(), Model::Qwen4);
         assert_eq!(hw(24, 32).recommended(), Model::Gemma31);
         assert_eq!(hw(8, 8).recommended(), Model::Qwen4);
-        // 8 GB GPU + 32 GB RAM can still load the big MoE split across RAM: the test measures it.
-        assert!(hw(8, 32).candidates().contains(&Model::Gemma26));
+        // Candidates stay capped (<= 5) so benchmarks never pull all 14 models at once.
+        assert!(hw(8, 32).candidates().len() <= 5);
+        assert!(hw(8, 32).candidates().contains(&Model::Gemma12));
         assert!(!hw(4, 8).candidates().contains(&Model::Gemma12));
         let path = std::env::temp_dir().join(format!("dc_models_{}.json", std::process::id()));
         let cfg = Config::load(&path);
@@ -1299,14 +1871,78 @@ mod tests {
         assert_eq!(hw(0, 16).recommended(), Model::Qwen4);
         assert!(hw(0, 16).candidates().contains(&Model::Gemma1));
         assert!(!hw(8, 16).candidates().iter().any(|m| m.is_light()));
+
+        // All 14 IDs are unique and match their GGUF filenames without cross-matching.
+        let mut ids = std::collections::HashSet::new();
+        for m in Model::ALL {
+            assert!(ids.insert(m.id()), "duplicate model id: {}", m.id());
+            assert!(m.matches(Path::new(&format!("{}-it-Q4_K_M.gguf", m.id()))));
+            assert!(!m.matches(Path::new(&format!("mmproj-{}-it-Q4_K_M.gguf", m.id()))));
+        }
+        assert_eq!(Model::ALL.len(), 14);
+        assert!(Model::Gemma3_4B.matches(Path::new("gemma-3-4b-it-Q4_K_M.gguf")));
+        assert!(Model::Gemma3nE2.matches(Path::new("gemma-3n-E2B-it-Q4_K_M.gguf")));
+        assert!(Model::Gemma3nE4.matches(Path::new("gemma-3n-E4B-it-Q4_K_M.gguf")));
+        assert!(Model::Gemma3_12B.matches(Path::new("gemma-3-12b-it-Q4_K_M.gguf")));
+        assert!(Model::Gemma3_27B.matches(Path::new("gemma-3-27b-it-Q4_K_M.gguf")));
         assert!(Model::Gemma1.matches(Path::new("gemma-3-1b-it-Q4_K_M.gguf")));
         assert!(Model::Lfm1.matches(Path::new("LFM2.5-1.2B-Instruct-Q4_K_M.gguf")));
         assert!(Model::GemmaE4.matches(Path::new("gemma-4-E4B-it-Q4_K_M.gguf")));
         assert!(Model::Gemma26.matches(Path::new("gemma-4-26B-A4B-it-UD-Q4_K_M.gguf")));
+        assert!(!Model::Gemma3_4B.matches(Path::new("gemma-3-12b-it-Q4_K_M.gguf")));
         assert!(!Model::GemmaE4.matches(Path::new("mmproj-gemma-4-E4B-it-Q4_K_M.gguf")));
         assert!(!Model::Qwen4.matches(Path::new("Qwen3.5-9B-Q4_K_M.gguf")));
         assert!(!Model::Gemma12.matches(Path::new("gemma-4-12bx-Q4_K_M.gguf")));
+        assert!(Model::Gemma3_4B.supports_vision());
+        assert!(Model::GemmaE4.supports_vision());
+        assert!(!Model::Gemma1.supports_vision());
+        assert!(!Model::Qwen4.supports_vision());
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn post_update_reconcile_downgrades_heavy_and_respects_manual_choice() {
+        let hw = |v: u64, r: u64| Hardware { vram: v * GIB, ram: r * GIB, threads: 8 };
+        // Weak PC (8 GiB RAM, 0 VRAM) cannot hold Qwen4 or Gemma12 -> too heavy.
+        assert!(hw(0, 8).is_too_heavy(Model::Qwen4, None));
+        assert!(hw(0, 8).is_too_heavy(Model::Gemma12, None));
+        assert!(!hw(0, 8).is_too_heavy(Model::Gemma1, None));
+        // Strong PC with sluggish measured TPS downgrades, while fluent MoE stays.
+        assert!(hw(8, 32).is_too_heavy(Model::Gemma31, Some(5.0)));
+        assert!(!hw(8, 32).is_too_heavy(Model::Gemma26, Some(18.0)));
+
+        let store = crate::game::test_store("reconcile_plan");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        cfg.set_bool("ai.enabled", true);
+        cfg.set_str("ai.model", "auto");
+        cfg.set_str("ai.reconciled_catalog", "");
+
+        let plan_weak = plan_model_reconcile_for(&cfg, &hw(0, 8), &[Model::Qwen4]);
+        assert_eq!(plan_weak, Some(ReconcilePlan::Downgrade { from: Model::Qwen4, to: Model::Gemma1 }));
+
+        let plan_strong = plan_model_reconcile_for(&cfg, &hw(12, 32), &[Model::Qwen4]);
+        assert_eq!(plan_strong, Some(ReconcilePlan::Upgrade { from: Model::Qwen4, to: Model::Gemma12 }));
+
+        // Manual choice is NEVER overridden.
+        cfg.set_str("ai.model", Model::Qwen4.id());
+        assert_eq!(plan_model_reconcile_for(&cfg, &hw(0, 8), &[Model::Qwen4]), None);
+
+        // Already reconciled for this catalog version -> no re-run.
+        cfg.set_str("ai.model", "auto");
+        cfg.set_str("ai.reconciled_catalog", MODEL_CATALOG_VERSION);
+        assert_eq!(plan_model_reconcile_for(&cfg, &hw(0, 8), &[Model::Qwen4]), None);
+    }
+
+    #[test]
+    fn mmproj_selector_prefers_bf16_and_ignores_text_weights() {
+        let tree = vec![
+            json!({"type": "file", "path": "gemma-3-4b-it-Q4_K_M.gguf", "size": 2500000000u64}),
+            json!({"type": "file", "path": "mmproj-Q8_0.gguf", "size": 500000000u64}),
+            json!({"type": "file", "path": "mmproj-F16.gguf", "size": 800000000u64}),
+            json!({"type": "file", "path": "mmproj-BF16.gguf", "size": 850000000u64}),
+        ];
+        assert_eq!(select_hf_mmproj_file(&tree).unwrap().0, "mmproj-BF16.gguf");
+        assert!(select_hf_mmproj_file(&tree[..1]).is_none());
     }
 
     #[cfg(target_os = "windows")]

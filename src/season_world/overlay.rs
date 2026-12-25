@@ -4,12 +4,105 @@ use std::time::{Duration, Instant};
 use rand::Rng;
 use tiny_skia::{Color, Pixmap};
 
+use chrono::Timelike;
 use crate::gfx::layered_window::{LayeredWindow, MonitorRect, Presenter};
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use crate::gfx::{Brush, Canvas, CurvePath, Pen, RectF};
 use crate::season_world::surfaces::{SurfaceTracker, WindowLedge, BIN_PX};
 use crate::season_world::ActiveTheme;
 use crate::season_world::snow::{SnowProfile, SnowTransition};
+use crate::weather::LiveWeatherKind;
+
+/// Runtime toggles for Saison-Welt 2.0 overlay FX.
+#[derive(Debug, Clone, Copy)]
+pub struct OverlayFx {
+    pub mouse_wind: bool,
+    pub paw_prints: bool,
+    pub live_weather_fx: bool,
+    pub live_weather: LiveWeatherKind,
+    pub day_night_lights: bool,
+    pub reduced_motion: bool,
+}
+
+impl Default for OverlayFx {
+    fn default() -> Self {
+        Self {
+            mouse_wind: true,
+            paw_prints: true,
+            live_weather_fx: true,
+            live_weather: LiveWeatherKind::None,
+            day_night_lights: false,
+            reduced_motion: false,
+        }
+    }
+}
+
+/// Pure helper: string lights shine all day unless `day_night_lights` limits them to 18:00–06:59.
+pub fn lights_active_for_hour(day_night_lights: bool, hour: u32) -> bool {
+    !day_night_lights || hour >= 18 || hour < 7
+}
+
+/// Returns monitor indices matching `filter` ("all", "primary", "secondary", or 1-based CSV like "1,3").
+pub fn filter_monitor_indices(monitors: &[MonitorRect], filter: &str) -> Vec<usize> {
+    let f = filter.trim().to_ascii_lowercase();
+    if f.is_empty() || f == "all" {
+        return (0..monitors.len()).collect();
+    }
+    if f == "primary" {
+        return monitors
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.is_primary)
+            .map(|(i, _)| i)
+            .collect();
+    }
+    if f == "secondary" {
+        return monitors
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| !m.is_primary)
+            .map(|(i, _)| i)
+            .collect();
+    }
+    let picked: Vec<usize> = f
+        .split([',', ';', ' '])
+        .filter_map(|tok| tok.trim().parse::<usize>().ok())
+        .filter_map(|one_based| one_based.checked_sub(1))
+        .filter(|&idx| idx < monitors.len())
+        .collect();
+    if picked.is_empty() {
+        (0..monitors.len()).collect()
+    } else {
+        picked
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PawPrint {
+    pub x: f32,
+    pub y: f32,
+    pub facing_right: bool,
+    pub age: f32,
+    pub max_age: f32,
+    pub theme: ActiveTheme,
+}
+
+#[derive(Debug, Clone)]
+struct RainDrop {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    len: f32,
+}
+
+#[derive(Debug, Clone)]
+struct RainSplash {
+    x: f32,
+    y: f32,
+    age: f32,
+    max_age: f32,
+}
 
 #[derive(Debug, Clone)]
 struct Particle {
@@ -24,6 +117,8 @@ struct Particle {
     life: f32,
     max_life: f32,
     hue: u8,
+    wind_vx: f32,
+    wind_vy: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +167,12 @@ struct Frame {
     rockets: Vec<FireworkRocket>,
     fireworks: Vec<FireworkBurst>,
     patrol: Option<PatrolClearer>,
+    paw_prints: Vec<PawPrint>,
+    rain_drops: Vec<RainDrop>,
+    rain_splashes: Vec<RainSplash>,
+    lightning_alpha: f32,
+    live_weather: LiveWeatherKind,
+    show_sunbeams: bool,
     phase: f32,
 }
 
@@ -145,6 +246,13 @@ pub struct OverlayRenderer {
     patrol: Option<PatrolClearer>,
     patrol_cooldown: f32,
     light_phase: f32,
+    pub fx: OverlayFx,
+    prev_cursor: Option<(i32, i32)>,
+    paw_prints: Vec<PawPrint>,
+    rain_drops: Vec<RainDrop>,
+    rain_splashes: Vec<RainSplash>,
+    lightning_alpha: f32,
+    lightning_cooldown: f32,
     last_tick: Instant,
     last_render: Instant,
     /// Set when a tracked window moved: repaint this frame instead of waiting for the 30 FPS slot.
@@ -163,10 +271,34 @@ impl OverlayRenderer {
             patrol: None,
             patrol_cooldown: 8.0,
             light_phase: 0.0,
+            fx: OverlayFx::default(),
+            prev_cursor: None,
+            paw_prints: Vec::with_capacity(48),
+            rain_drops: Vec::new(),
+            rain_splashes: Vec::new(),
+            lightning_alpha: 0.0,
+            lightning_cooldown: 14.0,
             last_tick: Instant::now(),
             last_render: crate::ago(Duration::from_secs(1)),
             force_render: false,
         }
+    }
+
+    pub fn stamp_paw_print(&mut self, x: f32, y: f32, facing_right: bool, theme: ActiveTheme) {
+        if !self.fx.paw_prints {
+            return;
+        }
+        if self.paw_prints.len() >= 48 {
+            self.paw_prints.remove(0);
+        }
+        self.paw_prints.push(PawPrint {
+            x,
+            y,
+            facing_right,
+            age: 0.0,
+            max_age: 8.0,
+            theme,
+        });
     }
 
     pub fn hwnds(&self) -> Vec<isize> {
@@ -287,6 +419,8 @@ impl OverlayRenderer {
                 life: 0.0,
                 max_life: rng.gen_range(0.85..1.45),
                 hue: i as u8 % 4,
+                wind_vx: 0.0,
+                wind_vy: 0.0,
             });
         }
     }
@@ -544,6 +678,8 @@ impl OverlayRenderer {
                                     life: 0.0,
                                     max_life: 0.72,
                                     hue: rng.gen_range(0..4),
+                                    wind_vx: 0.0,
+                                    wind_vy: 0.0,
                                 });
                             }
                         }
@@ -604,13 +740,110 @@ impl OverlayRenderer {
             fw.life < fw.max_life && !fs_rects.iter().any(|&r| point_in_rect(fw.x, fw.y, r))
         });
 
+        // Mouse-wind physics: fast cursor sweeps gently push nearby ambient particles.
+        let cursor_impulse = if self.fx.mouse_wind && !self.fx.reduced_motion {
+            let (cx, cy) = crate::gfx::layered_window::cursor_pos();
+            let prev = self.prev_cursor.replace((cx, cy));
+            prev.map(|(px, py)| {
+                let dvx = ((cx - px) as f32 / dt).clamp(-900.0, 900.0);
+                let dvy = ((cy - py) as f32 / dt).clamp(-900.0, 900.0);
+                (cx as f32, cy as f32, dvx, dvy)
+            })
+        } else {
+            self.prev_cursor = None;
+            None
+        };
+
+        // Advance fading paw prints.
+        for pp in &mut self.paw_prints {
+            pp.age += dt;
+        }
+        self.paw_prints.retain(|pp| pp.age < pp.max_age);
+
+        // Live real-time weather FX (rain + ledge splashes + soft storm lightning glow).
+        let active_weather = if self.fx.live_weather_fx {
+            self.fx.live_weather
+        } else {
+            LiveWeatherKind::None
+        };
+        if matches!(active_weather, LiveWeatherKind::Rain | LiveWeatherKind::Storm) {
+            let want_drops = if active_weather == LiveWeatherKind::Storm { 95 } else { 60 };
+            if self.rain_drops.len() < want_drops {
+                let spawn = (want_drops - self.rain_drops.len()).min(8);
+                for _ in 0..spawn {
+                    let m = active_monitors[rng.gen_range(0..active_monitors.len())];
+                    let s = m.dpi_scale();
+                    self.rain_drops.push(RainDrop {
+                        x: m.full.0 as f32 + rng.gen_range(-40.0..m.full.2 as f32 + 40.0),
+                        y: m.full.1 as f32 - rng.gen_range(10.0..80.0),
+                        vx: if active_weather == LiveWeatherKind::Storm { -160.0 * s } else { -85.0 * s },
+                        vy: rng.gen_range(520.0..760.0) * s,
+                        len: rng.gen_range(14.0..26.0) * s,
+                    });
+                }
+            }
+            let mut new_splashes = Vec::new();
+            for d in &mut self.rain_drops {
+                let prev_y = d.y;
+                d.x += d.vx * dt;
+                d.y += d.vy * dt;
+                if !fs_rects.iter().any(|&r| point_in_rect(d.x, d.y, r)) {
+                    for l in &surfaces.ledges {
+                        let top = l.rect.1 as f32;
+                        if prev_y <= top + 2.0 && d.y >= top - 2.0
+                            && l.visible_spans.iter().any(|&(sa, sb)| d.x >= sa as f32 && d.x <= sb as f32)
+                        {
+                            if self.rain_splashes.len() + new_splashes.len() < 40 {
+                                new_splashes.push(RainSplash { x: d.x, y: top, age: 0.0, max_age: 0.36 });
+                            }
+                            d.y = 1.0e9;
+                            break;
+                        }
+                    }
+                }
+            }
+            self.rain_splashes.extend(new_splashes);
+            self.rain_drops.retain(|d| {
+                !fs_rects.iter().any(|&r| point_in_rect(d.x, d.y, r))
+                    && active_monitors.iter().any(|m| d.y <= (m.full.1 + m.full.3) as f32 + 40.0)
+            });
+            if active_weather == LiveWeatherKind::Storm && !self.fx.reduced_motion {
+                self.lightning_cooldown -= dt;
+                if self.lightning_cooldown <= 0.0 {
+                    self.lightning_alpha = 0.14;
+                    self.lightning_cooldown = rng.gen_range(12.0..24.0);
+                }
+            }
+        } else {
+            self.rain_drops.clear();
+        }
+        for sp in &mut self.rain_splashes {
+            sp.age += dt;
+        }
+        self.rain_splashes.retain(|sp| sp.age < sp.max_age);
+        self.lightning_alpha = (self.lightning_alpha - dt * 0.45).max(0.0);
+
         // Advance particles + segment-crossing ledge accumulation
         let dep_amount = snow.deposit_amount();
+        let wind_decay = (-dt * 2.5).exp();
         for p in &mut self.particles {
             let flake = p.depth < 2;
             let speed = if flake { snow.speed / 100.0 } else { 1.0 };
             p.life += dt * speed;
             let prev_y = p.y;
+            if let Some((cx, cy, dvx, dvy)) = cursor_impulse.filter(|_| flake) {
+                let dx = p.x - cx;
+                let dy = p.y - cy;
+                let d2 = dx * dx + dy * dy;
+                let r = 160.0;
+                if d2 < r * r && (dvx.abs() + dvy.abs()) > 80.0 {
+                    let w = 1.0 - d2.sqrt() / r;
+                    p.wind_vx = (p.wind_vx + dvx * w * 0.16).clamp(-240.0, 240.0);
+                    p.wind_vy = (p.wind_vy + dvy * w * 0.10).clamp(-180.0, 180.0);
+                }
+            }
+            p.wind_vx *= wind_decay;
+            p.wind_vy *= wind_decay;
             if p.depth == 2 && theme != ActiveTheme::StarryNight {
                 p.vy += 320.0 * dt;
             } else if matches!(
@@ -624,8 +857,8 @@ impl OverlayRenderer {
             let wind = if flake {
                 snow.wind * (1.0 + 0.25 * (self.light_phase * 1.8 + p.y * 0.003).sin())
             } else { 0.0 };
-            p.x += (p.vx + wind) * dt;
-            p.y += p.vy * speed * dt;
+            p.x += (p.vx + wind + p.wind_vx) * dt;
+            p.y += (p.vy * speed + p.wind_vy) * dt;
             p.rot += p.vrot * dt;
 
             if ledges_enabled
@@ -677,6 +910,12 @@ impl OverlayRenderer {
         self.force_render = false;
         self.last_render = now;
 
+        let hour = chrono::Local::now().hour();
+        let draw_lights = lights_enabled && lights_active_for_hour(self.fx.day_night_lights, hour);
+        let show_sunbeams = self.fx.live_weather_fx
+            && self.fx.live_weather == LiveWeatherKind::Sunny
+            && (7..=18).contains(&hour);
+        let frame_weather = if self.fx.live_weather_fx { self.fx.live_weather } else { LiveWeatherKind::None };
         for (idx, ov) in self.windows.iter_mut().enumerate() {
             if fullscreen_monitors.contains(&idx) {
                 ov.win.hide();
@@ -687,13 +926,19 @@ impl OverlayRenderer {
                 theme,
                 snow,
                 ledges_enabled,
-                lights_enabled,
+                lights_enabled: draw_lights,
                 particles_enabled,
                 ledges: surfaces.ledges.clone(),
                 particles: self.particles.clone(),
                 rockets: self.rockets.clone(),
                 fireworks: self.fireworks.clone(),
                 patrol: self.patrol.clone(),
+                paw_prints: self.paw_prints.clone(),
+                rain_drops: self.rain_drops.clone(),
+                rain_splashes: self.rain_splashes.clone(),
+                lightning_alpha: self.lightning_alpha,
+                live_weather: frame_weather,
+                show_sunbeams,
                 phase: self.light_phase,
             };
             // ponytail: drop the frame if the worker is still drawing the last one (keeps main loop at 60 FPS).
@@ -765,6 +1010,8 @@ fn spawn_particle(theme: ActiveTheme, mon: &MonitorRect, rng: &mut impl Rng) -> 
             life: 0.0,
             max_life: 20.0,
             hue,
+            wind_vx: 0.0,
+            wind_vy: 0.0,
         },
         ActiveTheme::Spring => {
             // 18% fluttering colorful butterflies (hue = 3), 82% tumbling 5-petal sakura blossoms & pollen
@@ -807,6 +1054,8 @@ fn spawn_particle(theme: ActiveTheme, mon: &MonitorRect, rng: &mut impl Rng) -> 
                 life: 0.0,
                 max_life: 18.0,
                 hue: if is_butterfly { 3 } else { rng.gen_range(0..3) },
+                wind_vx: 0.0,
+                wind_vy: 0.0,
             }
         }
         ActiveTheme::Summer => Particle {
@@ -825,6 +1074,8 @@ fn spawn_particle(theme: ActiveTheme, mon: &MonitorRect, rng: &mut impl Rng) -> 
             life: 0.0,
             max_life: rng.gen_range(5.5..9.5),
             hue,
+            wind_vx: 0.0,
+            wind_vy: 0.0,
         },
         ActiveTheme::Autumn => Particle {
             x,
@@ -842,6 +1093,8 @@ fn spawn_particle(theme: ActiveTheme, mon: &MonitorRect, rng: &mut impl Rng) -> 
             life: 0.0,
             max_life: 17.0,
             hue,
+            wind_vx: 0.0,
+            wind_vy: 0.0,
         },
         ActiveTheme::Halloween => {
             let is_bat = hue == 0 && depth == 1;
@@ -873,6 +1126,8 @@ fn spawn_particle(theme: ActiveTheme, mon: &MonitorRect, rng: &mut impl Rng) -> 
                 life: 0.0,
                 max_life: rng.gen_range(6.5..12.0),
                 hue,
+                wind_vx: 0.0,
+                wind_vy: 0.0,
             }
         }
         ActiveTheme::NewYear => Particle {
@@ -887,6 +1142,8 @@ fn spawn_particle(theme: ActiveTheme, mon: &MonitorRect, rng: &mut impl Rng) -> 
             life: 0.0,
             max_life: 15.0,
             hue,
+            wind_vx: 0.0,
+            wind_vy: 0.0,
         },
         ActiveTheme::StarryNight => {
             let shooting = rng.gen::<f32>() < 0.055;
@@ -918,6 +1175,8 @@ fn spawn_particle(theme: ActiveTheme, mon: &MonitorRect, rng: &mut impl Rng) -> 
                     rng.gen_range(3.5..8.0)
                 },
                 hue,
+                wind_vx: 0.0,
+                wind_vy: 0.0,
             }
         }
     }
@@ -972,6 +1231,12 @@ fn draw_scene(c: &mut Canvas, f: &Frame) {
         ref rockets,
         ref fireworks,
         ref patrol,
+        ref paw_prints,
+        ref rain_drops,
+        ref rain_splashes,
+        lightning_alpha,
+        live_weather,
+        show_sunbeams,
         phase,
     } = *f;
     let patrol = patrol.as_ref();
@@ -1056,6 +1321,85 @@ fn draw_scene(c: &mut Canvas, f: &Frame) {
         }
         let scale = if p.depth < 2 { s * snow.size / 100.0 } else { s };
         draw_particle(c, theme, p, px, py, scale, phase);
+    }
+
+    // 5. Layer 5: Fading pet paw prints stamped along snowbanks / ledges
+    for pp in paw_prints {
+        let px = pp.x - ox;
+        let py = pp.y - oy;
+        if px < -24.0 * s || px > mwf + 24.0 * s || py < -24.0 * s || py > mhf + 24.0 * s {
+            continue;
+        }
+        let alpha = ((1.0 - pp.age / pp.max_age).clamp(0.0, 1.0) * 185.0) as u8;
+        let col = match pp.theme {
+            ActiveTheme::Winter | ActiveTheme::StarryNight => Color::from_rgba8(140, 175, 220, alpha),
+            ActiveTheme::Summer => Color::from_rgba8(190, 152, 102, alpha),
+            ActiveTheme::Autumn => Color::from_rgba8(140, 82, 42, alpha),
+            _ => Color::from_rgba8(215, 160, 185, alpha),
+        };
+        let b = Brush::Solid(col);
+        c.draw_ellipse_center(px, py - 2.0 * s, 3.8 * s, 2.6 * s, Some(&b), None);
+        let dir = if pp.facing_right { 1.0 } else { -1.0 };
+        for (dx, dy) in [(3.2, -5.8), (0.2, -6.8), (-2.6, -5.6)] {
+            c.draw_ellipse_center(px + dx * dir * s, py + dy * s, 1.5 * s, 1.5 * s, Some(&b), None);
+        }
+    }
+
+    // 6. Layer 6: Live weather desktop FX (sunbeams, rain, splashes, soft storm glow)
+    if show_sunbeams {
+        let beam_col = Color::from_rgba8(255, 236, 170, 22);
+        let b = Brush::Solid(beam_col);
+        for i in 0..3 {
+            let x0 = mwf * (0.62 + i as f32 * 0.12);
+            let w = (48.0 + i as f32 * 18.0) * s;
+            let mut p = CurvePath::new();
+            p.move_to(x0, 0.0);
+            p.line_to(x0 + w, 0.0);
+            p.line_to(x0 + w - 220.0 * s, mhf * 0.65);
+            p.line_to(x0 - 220.0 * s, mhf * 0.65);
+            p.close();
+            c.draw_path(&p, Some(&b), None);
+        }
+    }
+    if matches!(live_weather, LiveWeatherKind::Rain | LiveWeatherKind::Storm) {
+        let drop_pen = Pen::round(Color::from_rgba8(186, 220, 255, 130), 1.3 * s);
+        for d in rain_drops {
+            let dx = d.x - ox;
+            let dy = d.y - oy;
+            if dx < -40.0 * s || dx > mwf + 40.0 * s || dy < -40.0 * s || dy > mhf + 40.0 * s {
+                continue;
+            }
+            let norm = (d.vx * d.vx + d.vy * d.vy).sqrt().max(1.0);
+            let ex = dx - d.vx / norm * d.len;
+            let ey = dy - d.vy / norm * d.len;
+            c.draw_line(dx, dy, ex, ey, drop_pen.clone());
+        }
+        for sp in rain_splashes {
+            let sx = sp.x - ox;
+            let sy = sp.y - oy;
+            if sx < -20.0 * s || sx > mwf + 20.0 * s || sy < -20.0 * s || sy > mhf + 20.0 * s {
+                continue;
+            }
+            let t = (sp.age / sp.max_age).clamp(0.0, 1.0);
+            let pen = Pen::round(Color::from_rgba8(210, 232, 255, ((1.0 - t) * 150.0) as u8), 1.1 * s);
+            c.draw_ellipse_center(sx, sy, (2.0 + t * 9.0) * s, (1.0 + t * 2.5) * s, None, Some(pen));
+        }
+        if lightning_alpha > 0.005 {
+            let a = (lightning_alpha.clamp(0.0, 0.16) * 255.0) as u8;
+            c.draw_rect(RectF::new(0.0, 0.0, mwf, mhf * 0.35), Some(&Brush::Solid(Color::from_rgba8(230, 240, 255, a))), None);
+        }
+    }
+    if live_weather == LiveWeatherKind::Snow && theme != ActiveTheme::Winter {
+        let flake_b = Brush::Solid(Color::from_rgba8(245, 250, 255, 195));
+        for i in 0..28i32 {
+            let fx_base = hash01(i * 37 + 11);
+            let fy_off = hash01(i * 91 + 7);
+            let spd = 0.06 + hash01(i * 53 + 3) * 0.08;
+            let x = ((fx_base + (phase * 0.08 + i as f32).sin() * 0.025).rem_euclid(1.0)) * mwf;
+            let y = ((fy_off + phase * spd).rem_euclid(1.0)) * mhf;
+            let r = (2.0 + hash01(i * 19 + 5) * 2.2) * s;
+            c.draw_ellipse_center(x, y, r, r, Some(&flake_b), None);
+        }
     }
 
 }

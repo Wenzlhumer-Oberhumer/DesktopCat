@@ -5,7 +5,7 @@ impl App {
     pub(super) fn tick_world(&mut self) {
         let seasons_only = self.seasons_only;
         let smoke_test = self.smoke_test;
-        let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, last_full_t, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, last_zorder_fix, sw_events, play, review, .. } = self;
+        let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, last_full_t, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, last_zorder_fix, sw_events, play, review, bubbles, snowball, sticky_notes, last_paw_pos, .. } = self;
         // Seasonal desktop wallpaper & Windows accent color (throttled, background thread)
         // Automatically applies when enabled and cleanly restores wallpaper/colors on deactivation.
         if !smoke_test && last_theme_check.elapsed() >= Duration::from_secs(2) {
@@ -15,10 +15,11 @@ impl App {
             // Going inside suspends the world without changing outdoor preferences.
             let wp = swc.desktop_wallpaper && season_world.mode.shows_world();
             let colors = swc.windows_colors && season_world.mode.shows_world();
-            let (prev_theme, prev_wp, prev_colors) = match *last_theme_apply {
-                Some((t, w, c)) => (Some(t), w, c),
-                None => (None, false, false),
+            let (prev_theme, prev_wp, prev_colors, prev_custom) = match last_theme_apply.as_ref() {
+                Some((t, w, c, cp)) => (Some(*t), *w, *c, cp.clone()),
+                None => (None, false, false, None),
             };
+            let custom_wp = crate::season_world::desktop_theme::custom_wallpaper_path(cfg, season_world.active_theme);
             let wp_turned_off = prev_wp && !wp;
             let colors_turned_off = prev_colors && !colors;
 
@@ -41,11 +42,14 @@ impl App {
                 }
                 *last_theme_apply = None;
             } else {
-                let need_apply_wp = wp && (!prev_wp || prev_theme != Some(season_world.active_theme));
+                let need_apply_wp = wp
+                    && (!prev_wp
+                        || prev_theme != Some(season_world.active_theme)
+                        || prev_custom != custom_wp);
                 let need_apply_colors =
                     colors && (!prev_colors || prev_theme != Some(season_world.active_theme));
                 if wp_turned_off || colors_turned_off || need_apply_wp || need_apply_colors {
-                    *last_theme_apply = Some((season_world.active_theme, wp, colors));
+                    *last_theme_apply = Some((season_world.active_theme, wp, colors, custom_wp.clone()));
                     let theme_now = season_world.active_theme;
                     std::thread::spawn(move || {
                         if wp_turned_off {
@@ -55,10 +59,11 @@ impl App {
                             let _ = crate::season_world::desktop_theme::restore_original_colors();
                         }
                         if need_apply_wp || need_apply_colors {
-                            crate::season_world::desktop_theme::apply_seasonal_theme(
+                            crate::season_world::desktop_theme::apply_seasonal_theme_with_custom(
                                 theme_now,
                                 need_apply_wp,
                                 need_apply_colors,
+                                custom_wp.as_deref(),
                             );
                         }
                     });
@@ -68,7 +73,7 @@ impl App {
 
         // Tick Season World first so per-monitor fullscreen_monitors() stays fresh
         // (~200ms cadence inside SeasonWorldEngine::tick) even in CatOnly or paused mode.
-        let ignore = [
+        let mut ignore = vec![
             pet.win.id(),
             bed.win.id(),
             yarn.win.id(),
@@ -78,7 +83,30 @@ impl App {
             icard.win.id(),
             update_prompt.win.id(),
         ];
+        ignore.extend(sticky_notes.hwnds());
         season_world.tick(&ignore, &mut *sw_events);
+        // Stamp fading paw prints as the pet walks across taskbars/ledges.
+        if !seasons_only
+            && season_world.effects_visible()
+            && !*cat_fullscreen_hidden
+            && matches!(pet.physics.state, PetState::WalkRight | PetState::WalkLeft)
+        {
+            let sz = pet.physics.window_size() as f32;
+            let foot_x = pet.physics.x + sz * 0.5;
+            let foot_y = pet.physics.y + sz - 10.0;
+            let should_stamp = match *last_paw_pos {
+                Some((px, py)) => (foot_x - px).hypot(foot_y - py) >= 28.0,
+                None => true,
+            };
+            if should_stamp {
+                *last_paw_pos = Some((foot_x, foot_y));
+                season_world.stamp_paw_print(
+                    foot_x,
+                    foot_y,
+                    pet.physics.state == PetState::WalkRight,
+                );
+            }
+        }
         // ponytail: re-assert Z-order every 0.5s (cheap) — other windows/raises can reshuffle it.
         if last_zorder_fix.elapsed() >= Duration::from_millis(500) {
             *last_zorder_fix = Instant::now();
@@ -133,6 +161,8 @@ impl App {
                 input_bar.hide();
                 icard.hide();
                 laser.stop();
+                bubbles.stop();
+                snowball.hide();
             } else if *cat_fullscreen_hidden {
                 *cat_fullscreen_hidden = false;
                 pet.set_fullscreen_hidden(false);

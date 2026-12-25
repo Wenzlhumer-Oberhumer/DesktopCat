@@ -363,6 +363,28 @@ impl App {
 
         if last_idle_unload_t.elapsed() >= Duration::from_secs(5) {
             *last_idle_unload_t = Instant::now();
+            let live_wx = current_weather
+                .as_ref()
+                .map(|w| w.live_kind())
+                .unwrap_or(crate::weather::LiveWeatherKind::None);
+            season_world.set_live_weather(live_wx, cfg.get_bool("ui.reduced_motion", false));
+            let music_on = !seasons_only
+                && cfg.get_bool("fun.music_react", true)
+                && crate::context::is_music_active(&ctx_tracker.current);
+            if music_on
+                && !cat_fullscreen_hidden
+                && matches!(pet.physics.state, PetState::Idle | PetState::Sit)
+                && self.last_music_dance.elapsed() >= Duration::from_secs(30)
+            {
+                self.last_music_dance = Instant::now();
+                pet.physics.set_reaction(PetState::Dance, 2.4);
+            }
+            pet.set_weather_accessories(compute_auto_accessories_with_music(
+                &cfg,
+                &pet.character_id,
+                current_weather.as_ref(),
+                music_on,
+            ));
             if let Some(q) = store.get_stat("quest_toast").filter(|q| !q.is_empty()) {
                 store.set_stat("quest_toast", "");
                 if !cat_fullscreen_hidden {

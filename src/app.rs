@@ -16,8 +16,8 @@ use crate::daily::{bedtime_due, should_ask_curious};
 use crate::dialogs::{DialogAction, DialogHost, DialogPage};
 use crate::fun::{add_friendship_points, points_per_event, shutter_wav};
 use crate::gfx::layered_window::{
-    all_monitors, cursor_pos, drain_events, enable_dpi_awareness, open_path_or_url, pump_messages, register_chat_hotkey, take_hotkey,
-    virtual_screen_rect, MonitorRect,
+    all_monitors, cursor_pos, drain_events, drain_hotkeys, enable_dpi_awareness, open_path_or_url,
+    pump_messages, register_global_hotkeys, virtual_screen_rect, HotkeyAction, MonitorRect,
 };
 use crate::i18n;
 use crate::local_llm::{global_qwen_manager, LocalStatus};
@@ -31,7 +31,7 @@ use crate::season_world::{
     WorldMode,
 };
 use crate::seasonal_events::record_quest_event;
-use crate::sound::{play_sound, play_wav_bytes};
+use crate::sound::{play_character_sound, play_sound, play_wav_bytes};
 use crate::sprites::{render_icon, SpriteLibrary, CHARACTERS};
 use crate::updater::{check_latest_release, download_and_verify, launch_installer, UpdateCheckResult};
 use crate::weather::{fetch_weather, WeatherInfo};
@@ -133,7 +133,7 @@ struct App {
     next_chatter_at: Instant,
     last_bedtime_shown: Option<f64>,
     paused_fullscreen: bool,
-    last_theme_apply: Option<(ActiveTheme, bool, bool)>,
+    last_theme_apply: Option<(ActiveTheme, bool, bool, Option<PathBuf>)>,
     last_theme_check: Instant,
     cat_fullscreen_hidden: bool,
     bed_fullscreen_hidden: bool,
@@ -164,6 +164,11 @@ struct App {
     music_at: Instant,
     invite_at: Instant,
     play: play::Play,
+    bubbles: crate::windows::minigames::BubbleGame,
+    snowball: crate::windows::minigames::SnowballGame,
+    sticky_notes: crate::windows::sticky_notes::StickyNotesManager,
+    last_paw_pos: Option<(f32, f32)>,
+    last_music_dance: Instant,
     /// Good moment for pranks, refreshed twice a second.
     calm: (Instant, bool),
     giant: bool,
@@ -213,6 +218,122 @@ fn apply_visibility(
 }
 
 impl App {
+    /// Automatically optimizes (or downgrades) the managed local model once per catalog version.
+    fn start_post_update_reconcile(&self) {
+        if cfg!(test)
+            || !crate::local_llm::needs_post_update_reconcile(
+                &self.cfg,
+                self.smoke_test,
+                self.seasons_only,
+            )
+        {
+            return;
+        }
+        let (cfg, tx) = (self.cfg.clone(), self.bg_tx.clone());
+        std::thread::spawn(move || {
+            let en = cfg.get_str("language", "de") == "en";
+            match crate::local_llm::reconcile_installed_model(&cfg, Default::default(), |_| {}) {
+                Ok(Some((plan, m))) => {
+                    let msg = match plan {
+                        crate::local_llm::ReconcilePlan::Downgrade { from, .. } if en => format!(
+                            "Adjusted local AI for smoother replies: {} → {} 🐾",
+                            from.label(),
+                            m.label()
+                        ),
+                        crate::local_llm::ReconcilePlan::Downgrade { from, .. } => format!(
+                            "Lokale KI für flüssige Antworten angepasst: {} → {} 🐾",
+                            from.label(),
+                            m.label()
+                        ),
+                        crate::local_llm::ReconcilePlan::Upgrade { from, .. } if en => format!(
+                            "Upgraded local AI for your PC: {} → {} 🐾",
+                            from.label(),
+                            m.label()
+                        ),
+                        crate::local_llm::ReconcilePlan::Upgrade { from, .. } => format!(
+                            "Lokale KI auf {} verbessert (vorher {}) 🐾",
+                            m.label(),
+                            from.label()
+                        ),
+                        crate::local_llm::ReconcilePlan::InstallBest(_) if en => {
+                            format!("Ready! I’ll use {} on your PC 🐾", m.label())
+                        }
+                        crate::local_llm::ReconcilePlan::InstallBest(_) => {
+                            format!("Fertig! Ich nutze jetzt {} auf deinem PC 🐾", m.label())
+                        }
+                    };
+                    let _ = tx.send(BgResult::Brain(msg));
+                }
+                Ok(None) => {}
+                Err(e) => log_line(&format!("post-update model reconcile skipped: {e}")),
+            }
+        });
+    }
+
+    /// Explicit on-demand local Vision ("Schau mal!") of the currently active window.
+    pub(super) fn trigger_vision_look(&mut self) {
+        if self.seasons_only || self.cat_fullscreen_hidden {
+            return;
+        }
+        let en = i18n::lang() == "en";
+        if !crate::local_llm::is_vision_ready(&self.cfg) {
+            let model = crate::local_llm::selected_model(&self.cfg);
+            let msg = if en {
+                format!(
+                    "👁 Vision isn’t ready yet ({}). Open Settings → AI Brain to pick a Vision-capable Gemma model and download mmproj.",
+                    model.label()
+                )
+            } else {
+                format!(
+                    "👁 Vision ist noch nicht aktiv ({}). Wähle unter Einstellungen → KI-Gehirn ein Vision-fähiges Gemma-Modell und lade mmproj herunter.",
+                    model.label()
+                )
+            };
+            let (ax, ay) = self.pet.physics.head_anchor();
+            self.bubble.show(&msg, ax, ay, Some(7.0));
+            return;
+        }
+        let cfg_bg = self.cfg.clone();
+        let revision = self.store.mode_revision();
+        let tx = self.bg_tx.clone();
+        let (ax, ay) = self.pet.physics.head_anchor();
+        self.bubble.show(
+            if en { "👁 Looking at your window…" } else { "👁 Schau mir kurz dein Fenster an…" },
+            ax,
+            ay,
+            Some(30.0),
+        );
+        self.pet.physics.set_working(30.0);
+        std::thread::spawn(move || {
+            let jpeg = match crate::local_llm::capture_active_window_jpeg_b64() {
+                Ok(b) => b,
+                Err(e) => {
+                    let _ = tx.send(BgResult::ChatReply {
+                        revision,
+                        reply: format!("👁 {e}"),
+                        save_epoch: None,
+                    });
+                    return;
+                }
+            };
+            let sys = if en {
+                "You are a cute desktop pet. Briefly comment (1-2 friendly sentences, English) on what is visible in this screenshot."
+            } else {
+                "Du bist ein süßes Desktop-Haustier. Kommentiere kurz und freundlich (1-2 Sätze, Deutsch), was in diesem Screenshot zu sehen ist."
+            };
+            let prompt = if en { "Take a look! What do you see?" } else { "Schau mal! Was siehst du hier?" };
+            let reply = match crate::local_llm::global_qwen_manager().chat_with_image(&cfg_bg, sys, prompt, &jpeg, 60.0, 140) {
+                Ok(r) => r,
+                Err(e) => format!("👁 {e}"),
+            };
+            let _ = tx.send(BgResult::ChatReply {
+                revision,
+                reply,
+                save_epoch: None,
+            });
+        });
+    }
+
     /// The one-shot request travels with the final onboarding click. Restarting
     /// DesktopCat can never replay a cancelled or interrupted download.
     fn start_first_benchmark(&self, requested: bool) {
@@ -437,7 +558,7 @@ pub fn run_app(seasons_only: bool) {
     let next_chatter_at = Instant::now() + Duration::from_secs(rand::thread_rng().gen_range(240..420));
     let last_bedtime_shown: Option<f64> = None;
     let paused_fullscreen = false;
-    let last_theme_apply: Option<(ActiveTheme, bool, bool)> = None;
+    let last_theme_apply: Option<(ActiveTheme, bool, bool, Option<PathBuf>)> = None;
     let last_theme_check = crate::ago(Duration::from_secs(10));
     let cat_fullscreen_hidden = false;
     let bed_fullscreen_hidden = false;
@@ -463,8 +584,15 @@ pub fn run_app(seasons_only: bool) {
     let companion_meet = Instant::now();
     let room_raw = String::new();
     let room: Vec<crate::windows::furniture::Furniture> = Vec::new();
-    register_chat_hotkey(); // Ctrl+Alt+C opens the chat (#15)
+    if !smoke_test && !cfg!(test) {
+        register_global_hotkeys();
+    }
     crate::season_world::surfaces::win_events::install();
+
+    let mut sticky_notes = crate::windows::sticky_notes::StickyNotesManager::new(always_on_top);
+    if !smoke_test && !seasons_only {
+        sticky_notes.reload(&store);
+    }
 
     let last_cfg_flush = Instant::now();
     let next_frame = Instant::now();
@@ -479,6 +607,11 @@ pub fn run_app(seasons_only: bool) {
         music_at: Instant::now(),
         invite_at: Instant::now(),
         play: play::Play::new(always_on_top),
+        bubbles: crate::windows::minigames::BubbleGame::new(always_on_top),
+        snowball: crate::windows::minigames::SnowballGame::new(always_on_top),
+        sticky_notes,
+        last_paw_pos: None,
+        last_music_dance: crate::ago(Duration::from_secs(30)),
         calm: (Instant::now(), false),
         giant,
         seasons_only, smoke_test, cfg, store, opacity, always_on_top, multi_monitor, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, photo_flash, season_world, tray_host, dialogs, pending_update, current_weather, last_care_t, last_friend_t, last_full_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, running, tick_count, frame, streaming_reply, cfg_dirty, last_zorder_fix, ctx_tracker, collectible, companions_raw, companions, companion_meet, room_raw, room, last_cfg_flush, mind: mind::Mind::new(),
@@ -496,6 +629,7 @@ pub fn run_app(seasons_only: bool) {
     if std::env::var_os("DESKTOPCAT_TEST").is_some() && std::env::var("DESKTOPCAT_GO").is_ok_and(|m| review::parse_chat_intent(&m)) {
         app.review.open(&app.cfg, &app.store);
     }
+    app.start_post_update_reconcile();
     let mut pet_rev = app.cfg.get_i64("game.pet_rev", 0);
     while app.running && !EXIT_REQUESTED.load(Ordering::SeqCst) {
         app.handle_input();
@@ -516,6 +650,32 @@ pub fn run_app(seasons_only: bool) {
         app.tick_mind();
         app.tick_story();
         app.tick_cozy();
+        if let Some(score) = app.bubbles.tick() {
+            let (ax, ay) = app.pet.physics.head_anchor();
+            let msg = if i18n::lang() == "en" {
+                format!("🫧 Bubble round over! You popped {score} bubbles! 🎉")
+            } else {
+                format!("🫧 Seifenblasen-Runde vorbei! Du hast {score} Blasen zerplatzt! 🎉")
+            };
+            if !app.cat_fullscreen_hidden && !app.seasons_only {
+                app.bubble.show(&msg, ax, ay, Some(6.0));
+                app.pet.physics.set_reaction(PetState::Success, 2.4);
+            }
+        }
+        if app.snowball.active {
+            let sz = app.pet.physics.window_size() as f32;
+            let caught = app.snowball.tick(
+                app.pet.physics.x + sz * 0.5,
+                app.pet.physics.y + sz * 0.5,
+                sz * 0.36,
+            );
+            if caught {
+                let _ = app.store.increment_stat("snowballs_caught", 1);
+                let _ = add_friendship_points(&app.store, "play", None);
+                play_sound("snow_crunch", Some(&app.cfg));
+                app.pet.physics.set_reaction(PetState::Success, 1.4);
+            }
+        }
 
         // Fixed 60 FPS pacing: sleep only the remainder of this frame.
         app.next_frame += app.frame;

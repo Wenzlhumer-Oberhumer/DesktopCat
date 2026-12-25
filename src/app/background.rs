@@ -100,7 +100,7 @@ impl App {
                         }
                         // "Talking" animation while the bubble types the reply out.
                         pet.physics.set_working(reply.chars().count() as f32 / 38.0 + 0.4);
-                        play_sound("meow", Some(&cfg));
+                        play_character_sound(&pet.character_id, Some(&cfg));
                     }
                 }
                 BgResult::Thought(n) => {

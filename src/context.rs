@@ -37,6 +37,30 @@ pub struct DesktopSnapshot {
     pub on_battery: bool,
 }
 
+/// True when the active desktop snapshot indicates music/media playback.
+pub fn is_music_active(snap: &DesktopSnapshot) -> bool {
+    if snap.activity == "media" {
+        return true;
+    }
+    let app = snap.app.to_lowercase();
+    [
+        "spotify",
+        "apple music",
+        "itunes",
+        "tidal",
+        "youtube music",
+        "soundcloud",
+        "deezer",
+        "foobar2000",
+        "musicbee",
+        "winamp",
+        "vlc",
+        "amazon music",
+    ]
+    .iter()
+    .any(|needle| app.contains(needle))
+}
+
 /// What is in front right now, as far as the player allows it.
 pub struct ContextTracker {
     pub current: DesktopSnapshot,
@@ -361,5 +385,17 @@ mod tests {
     fn app_names_are_friendly() {
         assert_eq!(app_name_from_path(r"C:\Program Files\Microsoft VS Code\Code.exe"), "VS Code");
         assert_eq!(app_name_from_path(r"C:\x\Spotify.exe"), "Spotify");
+    }
+
+    #[test]
+    fn music_detection_matches_media_and_players() {
+        let mut s = DesktopSnapshot::default();
+        assert!(!is_music_active(&s));
+        s.app = "Spotify".into();
+        assert!(is_music_active(&s));
+        s.app = "VS Code".into();
+        assert!(!is_music_active(&s));
+        s.activity = "media".into();
+        assert!(is_music_active(&s));
     }
 }

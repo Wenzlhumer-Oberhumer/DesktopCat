@@ -747,18 +747,65 @@ mod imp {
         }
     }
 
-    /// Set when the global chat hotkey (Ctrl+Alt+C) fires; read via `take_hotkey()`.
-    pub static HOTKEY_HIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum HotkeyAction {
+        Chat,
+        ToggleGhost,
+        ToggleSeason,
+        Polaroid,
+        VisionLook,
+    }
 
-    pub fn register_chat_hotkey() {
+    /// Bitmask of triggered global hotkeys; drained via `drain_hotkeys()`.
+    pub static HOTKEY_MASK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    const HK_CHAT_BIT: u32 = 1 << 0;
+    const HK_GHOST_BIT: u32 = 1 << 1;
+    const HK_SEASON_BIT: u32 = 1 << 2;
+    const HK_POLAROID_BIT: u32 = 1 << 3;
+    const HK_VISION_BIT: u32 = 1 << 4;
+
+    pub fn register_global_hotkeys() {
         use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
+        let mods = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
         unsafe {
-            let _ = RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'C' as u32);
+            let _ = RegisterHotKey(None, 1, mods, b'C' as u32);
+            let _ = RegisterHotKey(None, 2, mods, b'K' as u32);
+            let _ = RegisterHotKey(None, 3, mods, b'G' as u32);
+            let _ = RegisterHotKey(None, 4, mods, b'S' as u32);
+            let _ = RegisterHotKey(None, 5, mods, b'P' as u32);
+            let _ = RegisterHotKey(None, 6, mods, b'V' as u32);
         }
     }
 
+    pub fn register_chat_hotkey() {
+        register_global_hotkeys();
+    }
+
     pub fn take_hotkey() -> bool {
-        HOTKEY_HIT.swap(false, std::sync::atomic::Ordering::Relaxed)
+        let prev = HOTKEY_MASK.fetch_and(!HK_CHAT_BIT, std::sync::atomic::Ordering::Relaxed);
+        (prev & HK_CHAT_BIT) != 0
+    }
+
+    pub fn drain_hotkeys() -> Vec<HotkeyAction> {
+        let mask = HOTKEY_MASK.swap(0, std::sync::atomic::Ordering::Relaxed);
+        let mut out = Vec::new();
+        if (mask & HK_CHAT_BIT) != 0 {
+            out.push(HotkeyAction::Chat);
+        }
+        if (mask & HK_GHOST_BIT) != 0 {
+            out.push(HotkeyAction::ToggleGhost);
+        }
+        if (mask & HK_SEASON_BIT) != 0 {
+            out.push(HotkeyAction::ToggleSeason);
+        }
+        if (mask & HK_POLAROID_BIT) != 0 {
+            out.push(HotkeyAction::Polaroid);
+        }
+        if (mask & HK_VISION_BIT) != 0 {
+            out.push(HotkeyAction::VisionLook);
+        }
+        out
     }
 
     pub fn pump_messages() {
@@ -766,7 +813,17 @@ mod imp {
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 if msg.message == windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY {
-                    HOTKEY_HIT.store(true, std::sync::atomic::Ordering::Relaxed);
+                    let bit = match msg.wParam.0 {
+                        1 | 2 => HK_CHAT_BIT,
+                        3 => HK_GHOST_BIT,
+                        4 => HK_SEASON_BIT,
+                        5 => HK_POLAROID_BIT,
+                        6 => HK_VISION_BIT,
+                        _ => 0,
+                    };
+                    if bit != 0 {
+                        HOTKEY_MASK.fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
+                    }
                     continue;
                 }
                 let _ = TranslateMessage(&msg);

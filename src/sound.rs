@@ -221,6 +221,160 @@ fn gen_snow_crunch() -> Vec<u8> {
     float_to_wav(&out)
 }
 
+fn gen_bark() -> Vec<u8> {
+    let dur = 0.22;
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / SAMPLE_RATE as f64;
+        let env = if t < 0.03 { t / 0.03 } else { (-(t - 0.03) * 18.0).exp() };
+        let f = 360.0 - 180.0 * (t / dur);
+        let p = 2.0 * PI * f * t;
+        let s = 0.65 * p.sin() + 0.3 * (2.0 * p).sin() + 0.15 * (3.0 * p).sin();
+        out.push(s * env * 0.78);
+    }
+    float_to_wav(&out)
+}
+
+fn gen_ribbit() -> Vec<u8> {
+    let dur = 0.28;
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / SAMPLE_RATE as f64;
+        let pulse = (2.0 * PI * 28.0 * t).sin().max(0.0);
+        let env = (t / dur * PI).sin();
+        let f = 220.0 + 140.0 * (t / dur);
+        let s = (2.0 * PI * f * t).sin() * (0.4 + 0.6 * pulse);
+        out.push(s * env * 0.75);
+    }
+    float_to_wav(&out)
+}
+
+fn gen_honk() -> Vec<u8> {
+    let dur = 0.24;
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / SAMPLE_RATE as f64;
+        let env = (t / dur * PI).sin().powf(0.6);
+        let f = 430.0 - 40.0 * (t / dur);
+        let p = 2.0 * PI * f * t;
+        let s = 0.5 * p.sin() + 0.35 * (2.0 * p).sin() + 0.22 * (3.0 * p).sin() + 0.1 * (4.0 * p).sin();
+        out.push(s * env * 0.62);
+    }
+    float_to_wav(&out)
+}
+
+fn gen_dragon_purr() -> Vec<u8> {
+    let dur = 0.48;
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / SAMPLE_RATE as f64;
+        let env = (t / dur * PI).sin().powf(0.5);
+        let mod_lfo = 0.55 + 0.45 * (2.0 * PI * 19.0 * t).sin();
+        let s = 0.6 * (2.0 * PI * 92.0 * t).sin() + 0.3 * (2.0 * PI * 138.0 * t).sin() + 0.2 * (2.0 * PI * 54.0 * t).sin();
+        out.push(s * mod_lfo * env * 0.78);
+    }
+    float_to_wav(&out)
+}
+
+fn gen_beep() -> Vec<u8> {
+    let dur = 0.18;
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / SAMPLE_RATE as f64;
+        let f = if t < 0.08 { 880.0 } else { 1174.66 };
+        let lt = if t < 0.08 { t } else { t - 0.08 };
+        let env = (lt / 0.09 * PI).clamp(0.0, PI).sin();
+        let s = 0.75 * (2.0 * PI * f * t).sin() + 0.25 * (6.0 * PI * f * t).sin();
+        out.push(s * env * 0.55);
+    }
+    float_to_wav(&out)
+}
+
+fn gen_yip() -> Vec<u8> {
+    let dur = 0.18;
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / SAMPLE_RATE as f64;
+        let env = (t / dur * PI).sin().powf(0.9);
+        let f = 780.0 + 480.0 * (t / dur * PI).sin();
+        out.push((0.8 * (2.0 * PI * f * t).sin() + 0.2 * (4.0 * PI * f * t).sin()) * env * 0.65);
+    }
+    float_to_wav(&out)
+}
+
+fn gen_nibble() -> Vec<u8> {
+    let dur = 0.22;
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / SAMPLE_RATE as f64;
+        let c = (t % 0.07) / 0.07;
+        let env = (c * PI).sin() * (-c * 3.0).exp();
+        let f = 1350.0 + 300.0 * (2.0 * PI * 40.0 * t).sin();
+        out.push((2.0 * PI * f * t).sin() * env * 0.55);
+    }
+    float_to_wav(&out)
+}
+
+fn gen_ghost_boo() -> Vec<u8> {
+    let dur = 0.52;
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / SAMPLE_RATE as f64;
+        let env = (t / dur * PI).sin().powf(0.9);
+        let f = 380.0 + 70.0 * (t / dur * PI).sin() + 18.0 * (2.0 * PI * 6.0 * t).sin();
+        out.push((0.85 * (2.0 * PI * f * t).sin() + 0.15 * (4.0 * PI * f * t).sin()) * env * 0.55);
+    }
+    float_to_wav(&out)
+}
+
+fn gen_raccoon_chitter() -> Vec<u8> {
+    let dur = 0.26;
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / SAMPLE_RATE as f64;
+        let gate = (2.0 * PI * 24.0 * t).sin().max(0.0);
+        let env = (t / dur * PI).sin();
+        let f = 1200.0 + 500.0 * (2.0 * PI * 14.0 * t).sin();
+        out.push((2.0 * PI * f * t).sin() * gate * env * 0.52);
+    }
+    float_to_wav(&out)
+}
+
+fn gen_panda_bleat() -> Vec<u8> {
+    let dur = 0.28;
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / SAMPLE_RATE as f64;
+        let env = (t / dur * PI).sin().powf(0.75);
+        let f = 620.0 + 180.0 * (t / dur * PI).sin() + 25.0 * (2.0 * PI * 16.0 * t).sin();
+        out.push((0.75 * (2.0 * PI * f * t).sin() + 0.25 * (4.0 * PI * f * t).sin()) * env * 0.58);
+    }
+    float_to_wav(&out)
+}
+
+fn gen_axolotl_bloop() -> Vec<u8> {
+    let dur = 0.24;
+    let n = (SAMPLE_RATE as f64 * dur) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f64 / SAMPLE_RATE as f64;
+        let env = (t / dur * PI).sin();
+        let f = 420.0 + 620.0 * (t / dur).powf(0.6);
+        out.push((2.0 * PI * f * t).sin() * env * 0.65);
+    }
+    float_to_wav(&out)
+}
+
 fn sounds() -> &'static HashMap<&'static str, Vec<u8>> {
     static SOUNDS: OnceLock<HashMap<&'static str, Vec<u8>>> = OnceLock::new();
     SOUNDS.get_or_init(|| {
@@ -237,8 +391,43 @@ fn sounds() -> &'static HashMap<&'static str, Vec<u8>> {
         m.insert("chime", gen_chime());
         m.insert("firework_pop", gen_firework_pop());
         m.insert("snow_crunch", gen_snow_crunch());
+        m.insert("bark", gen_bark());
+        m.insert("ribbit", gen_ribbit());
+        m.insert("honk", gen_honk());
+        m.insert("dragon_purr", gen_dragon_purr());
+        m.insert("beep", gen_beep());
+        m.insert("yip", gen_yip());
+        m.insert("nibble", gen_nibble());
+        m.insert("ghost_boo", gen_ghost_boo());
+        m.insert("raccoon_chitter", gen_raccoon_chitter());
+        m.insert("panda_bleat", gen_panda_bleat());
+        m.insert("axolotl_bloop", gen_axolotl_bloop());
         m
     })
+}
+
+/// Maps every built-in character (or custom character via its body id) to its species sound.
+pub fn sound_for_character(char_id: &str) -> &'static str {
+    let base = crate::sprites::custom::body_id(char_id);
+    match base {
+        "cat_mochi" | "cat_luna" => "meow",
+        "dog_shiba" | "dog_balu" => "bark",
+        "fantasy_drago" => "dragon_purr",
+        "fantasy_byte" => "beep",
+        "fantasy_spooky" => "ghost_boo",
+        "fantasy_axolotl" => "axolotl_bloop",
+        "animal_penguin" => "honk",
+        "animal_bunny" | "animal_cocoa_bunny" | "animal_hamster" => "nibble",
+        "animal_fox" | "animal_arctic_fox" => "yip",
+        "animal_panda" => "panda_bleat",
+        "animal_raccoon" => "raccoon_chitter",
+        "animal_frog" => "ribbit",
+        _ => "meow",
+    }
+}
+
+pub fn play_character_sound(char_id: &str, cfg: Option<&Config>) -> bool {
+    play_sound(sound_for_character(char_id), cfg)
 }
 
 pub fn sound_bytes(name: &str) -> Option<&'static [u8]> {
@@ -289,12 +478,17 @@ mod tests {
     fn all_wav_sounds_valid_riff() {
         for name in [
             "meow", "purr", "pop", "chomp", "water", "squeak", "meow_purr", "chirp", "yawn",
-            "chime", "firework_pop", "snow_crunch",
+            "chime", "firework_pop", "snow_crunch", "bark", "ribbit", "honk", "dragon_purr",
+            "beep", "yip", "nibble", "ghost_boo", "raccoon_chitter", "panda_bleat", "axolotl_bloop",
         ] {
             let b = sound_bytes(name).expect(name);
             assert!(b.len() > 44);
             assert_eq!(&b[..4], b"RIFF");
             assert_eq!(&b[8..12], b"WAVE");
+        }
+        for ch in crate::sprites::CHARACTERS {
+            let key = sound_for_character(ch.id);
+            assert!(sound_bytes(key).is_some(), "missing sound {key} for {}", ch.id);
         }
     }
 }

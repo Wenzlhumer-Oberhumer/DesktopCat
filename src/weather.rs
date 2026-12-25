@@ -1,10 +1,65 @@
 use serde_json::Value;
 use std::time::Duration;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveWeatherKind {
+    None,
+    Rain,
+    Storm,
+    Snow,
+    Sunny,
+}
+
 #[derive(Debug, Clone)]
 pub struct WeatherInfo {
     pub temp_c: Option<f64>,
     pub desc: String,
+}
+
+impl WeatherInfo {
+    pub fn live_kind(&self) -> LiveWeatherKind {
+        let d = self.desc.to_lowercase();
+        if ["gewitter", "thunder", "storm", "blitz", "sturm"]
+            .iter()
+            .any(|w| d.contains(w))
+        {
+            LiveWeatherKind::Storm
+        } else if ["schnee", "snow", "blizzard", "sleet", "graupel"]
+            .iter()
+            .any(|w| d.contains(w))
+        {
+            LiveWeatherKind::Snow
+        } else if ["regen", "rain", "schauer", "shower", "drizzle", "niesel"]
+            .iter()
+            .any(|w| d.contains(w))
+        {
+            LiveWeatherKind::Rain
+        } else if ["sonn", "sunny", "klar", "clear", "heiter"]
+            .iter()
+            .any(|w| d.contains(w))
+        {
+            LiveWeatherKind::Sunny
+        } else {
+            LiveWeatherKind::None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_weather_kind_parses_de_and_en() {
+        let kind = |s: &str| WeatherInfo { temp_c: Some(12.0), desc: s.into() }.live_kind();
+        assert_eq!(kind("Starker Regen"), LiveWeatherKind::Rain);
+        assert_eq!(kind("Light drizzle"), LiveWeatherKind::Rain);
+        assert_eq!(kind("Gewitter mit Hagel"), LiveWeatherKind::Storm);
+        assert_eq!(kind("Thunderstorm nearby"), LiveWeatherKind::Storm);
+        assert_eq!(kind("Leichter Schneefall"), LiveWeatherKind::Snow);
+        assert_eq!(kind("Sonnig und klar"), LiveWeatherKind::Sunny);
+        assert_eq!(kind("Bewölkt"), LiveWeatherKind::None);
+    }
 }
 
 fn url_encode_path(s: &str) -> String {

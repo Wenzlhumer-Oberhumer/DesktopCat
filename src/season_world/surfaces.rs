@@ -180,9 +180,19 @@ pub fn subtract_occlusion(
     spans
 }
 
+/// Parses a comma/semicolon/newline-separated list of excluded app executable names.
+pub fn parse_app_blacklist(raw: &str) -> Vec<String> {
+    raw.split([',', ';', '\n', '\r'])
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.strip_suffix(".exe").unwrap_or(&s).to_string())
+        .collect()
+}
+
 pub struct SurfaceTracker {
     pub ledges: Vec<WindowLedge>,
     pub seed_new: bool,
+    pub app_blacklist: Vec<String>,
     heights_cache: HashMap<isize, Vec<f32>>,
     last_scan: Instant,
 }
@@ -192,6 +202,7 @@ impl SurfaceTracker {
         Self {
             ledges: Vec::new(),
             seed_new: true,
+            app_blacklist: Vec::new(),
             heights_cache: HashMap::new(),
             last_scan: crate::ago(Duration::from_secs(5)),
         }
@@ -244,7 +255,7 @@ impl SurfaceTracker {
         for l in &self.ledges {
             self.heights_cache.insert(l.hwnd, l.heightfield.clone());
         }
-        let raw = enumerate_ledges(ignore_hwnds, excluded_rects);
+        let raw = enumerate_ledges(ignore_hwnds, excluded_rects, &self.app_blacklist);
         let mut next = Vec::with_capacity(raw.len());
         for (hwnd, rect, visible_spans, is_taskbar) in raw {
             let mut ledge = WindowLedge::new(hwnd, rect, is_taskbar);
@@ -308,7 +319,7 @@ pub struct Shelf {
 }
 
 pub fn windows_now() -> Vec<Shelf> {
-    enumerate_ledges(&[], &[])
+    enumerate_ledges(&[], &[], &[])
         .into_iter()
         .filter(|l| !l.3 && l.0 > 0)
         .map(|(hwnd, rect, spans, _)| Shelf { hwnd, rect, spans })
@@ -447,9 +458,38 @@ pub fn synthesize_missing_taskbars(
 }
 
 #[cfg(target_os = "windows")]
+fn hwnd_exe_stem(hwnd: windows::Win32::Foundation::HWND) -> Option<String> {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 {
+            return None;
+        }
+        let ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut pbuf = [0u16; 512];
+        let mut len = pbuf.len() as u32;
+        let ok = QueryFullProcessImageNameW(ph, PROCESS_NAME_WIN32, PWSTR(pbuf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(ph);
+        if !ok {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&pbuf[..len as usize]);
+        let file = path.rsplit(['\\', '/']).next().unwrap_or(&path).to_ascii_lowercase();
+        Some(file.strip_suffix(".exe").unwrap_or(&file).to_string())
+    }
+}
+
+#[cfg(target_os = "windows")]
 fn enumerate_ledges(
     ignore_hwnds: &[isize],
     excluded_rects: &[(i32, i32, i32, i32)],
+    blacklist: &[String],
 ) -> Vec<(isize, (i32, i32, i32, i32), Vec<(i32, i32)>, bool)> {
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
     use windows::Win32::Graphics::Dwm::{
@@ -462,8 +502,9 @@ fn enumerate_ledges(
 
     struct CollectCtx<'a> {
         ignore: &'a [isize],
-        // (hwnd, rect, is_taskbar) in top-to-bottom Z-order
-        windows: Vec<(isize, (i32, i32, i32, i32), bool)>,
+        blacklist: &'a [String],
+        // (hwnd, rect, is_taskbar, is_blacklisted) in top-to-bottom Z-order
+        windows: Vec<(isize, (i32, i32, i32, i32), bool, bool)>,
     }
 
     unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -525,12 +566,16 @@ fn enumerate_ledges(
             return BOOL(1);
         }
 
-        ctx.windows.push((id, (r.left, r.top, w, h), is_taskbar));
+        let is_blacklisted = !is_taskbar
+            && !ctx.blacklist.is_empty()
+            && hwnd_exe_stem(hwnd).is_some_and(|stem| ctx.blacklist.iter().any(|b| b == &stem));
+        ctx.windows.push((id, (r.left, r.top, w, h), is_taskbar, is_blacklisted));
         BOOL(1)
     }
 
     let mut ctx = CollectCtx {
         ignore: ignore_hwnds,
+        blacklist,
         windows: Vec::new(),
     };
     unsafe {
@@ -542,12 +587,16 @@ fn enumerate_ledges(
     let mut occluders: Vec<(i32, i32, i32, i32)> = excluded_rects.to_vec();
     let mut normal_count = 0usize;
 
-    for (hwnd, raw_rect, is_taskbar) in ctx.windows {
+    for (hwnd, raw_rect, is_taskbar, is_blacklisted) in ctx.windows {
         let rect = if is_taskbar {
             raw_rect
         } else {
             clamp_window_rect_to_monitors(raw_rect, &monitors)
         };
+        if is_blacklisted {
+            occluders.push(rect);
+            continue;
+        }
         let (x, y, w, _) = rect;
         let spans = if is_taskbar {
             if excluded_rects.is_empty() {
@@ -577,6 +626,7 @@ fn enumerate_ledges(
 fn enumerate_ledges(
     _ignore_hwnds: &[isize],
     excluded_rects: &[(i32, i32, i32, i32)],
+    _blacklist: &[String],
 ) -> Vec<(isize, (i32, i32, i32, i32), Vec<(i32, i32)>, bool)> {
     let monitors = all_monitors();
     let mut result = Vec::new();

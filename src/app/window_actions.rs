@@ -14,7 +14,11 @@ impl App {
                 WindowAction::Petted => {
                     let stats = pet_pet(&cfg);
                     pet.physics.care_avg = ((stats.hunger + stats.happiness) as f32) * 0.5;
-                    play_sound("purr", Some(&cfg));
+                    if pet.character_id.starts_with("cat_") {
+                        play_sound("purr", Some(&cfg));
+                    } else {
+                        play_character_sound(&pet.character_id, Some(&cfg));
+                    }
                     let _ = add_friendship_points(&store, "bubble", None);
                     crate::game::bonds::learn(store, 1, "cuddly", 1, Local::now().date_naive());
                     if let Some(line) = mischief.petted() {
@@ -46,7 +50,7 @@ impl App {
                 }
                 // Double-click = big chat window; replies also show in the bubble.
                 WindowAction::DoubleClickedCat => {
-                    play_sound("meow_purr", Some(&cfg));
+                    play_character_sound(&pet.character_id, Some(&cfg));
                     { global_qwen_manager().prewarm(&cfg); dialogs.open(DialogPage::Chat) };
                 }
                 // The giant size is only for today and never becomes the saved one.

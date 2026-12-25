@@ -247,6 +247,58 @@ pub fn ui(
                     cfg.save();
                     actions.push(DialogAction::SeasonChanged);
                 }
+
+                ui.add_space(6.0);
+                let mut live_wx = cfg.get_bool("season_world.live_weather_fx", true);
+                let mut day_night = cfg.get_bool("season_world.day_night_lights", false);
+                let mut mouse_wind = cfg.get_bool("season_world.mouse_wind", true);
+                let mut paw_prints = cfg.get_bool("season_world.paw_prints", true);
+                let mut fx2 = false;
+                fx2 |= ui.checkbox(&mut live_wx, bi("🌦 Live-Wetter-Effekte (Regen, Gewitter-Glimmen, Sonne)", "🌦 Live weather FX (rain, storm glow, sunbeams)")).changed();
+                fx2 |= ui.checkbox(&mut day_night, bi("🌙 Lichterkette nur abends & nachts (18–07 Uhr)", "🌙 String lights only evening & night (18:00–07:00)")).changed();
+                fx2 |= ui.checkbox(&mut mouse_wind, bi("💨 Maus-Wind-Physik (Cursor weht Flocken/Blüten)", "💨 Mouse-wind physics (cursor blows flakes/petals)")).changed();
+                fx2 |= ui.checkbox(&mut paw_prints, bi("🐾 Pfotenabdrücke im Schnee/Sand/Laub", "🐾 Paw prints in snow/sand/leaves")).changed();
+                if fx2 {
+                    cfg.set_bool("season_world.live_weather_fx", live_wx);
+                    cfg.set_bool("season_world.day_night_lights", day_night);
+                    cfg.set_bool("season_world.mouse_wind", mouse_wind);
+                    cfg.set_bool("season_world.paw_prints", paw_prints);
+                    cfg.save();
+                    actions.push(DialogAction::SeasonChanged);
+                }
+
+                ui.add_space(6.0);
+                let mon_cur = cfg.get_str("season_world.monitors", "all");
+                let mut mon_next = mon_cur.clone();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(bi("Monitore:", "Monitors:"));
+                    egui::ComboBox::from_id_salt("sw_monitors")
+                        .selected_text(match mon_cur.as_str() {
+                            "primary" => bi("Nur Hauptmonitor", "Primary only"),
+                            "secondary" => bi("Nur Zweitmonitor", "Secondary only"),
+                            _ => bi("Alle Monitore", "All monitors"),
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut mon_next, "all".into(), bi("Alle Monitore", "All monitors"));
+                            ui.selectable_value(&mut mon_next, "primary".into(), bi("Nur Hauptmonitor", "Primary only"));
+                            ui.selectable_value(&mut mon_next, "secondary".into(), bi("Nur Zweitmonitor", "Secondary only"));
+                        });
+                });
+                if mon_next != mon_cur {
+                    cfg.set_str("season_world.monitors", &mon_next);
+                    cfg.save();
+                    actions.push(DialogAction::SeasonChanged);
+                }
+
+                let mut bl = cfg.get_str("season_world.app_blacklist", "");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(bi("App-Blacklist (ohne Schnee/Lichter):", "App blacklist (no snow/lights):"));
+                    if ui.add(egui::TextEdit::singleline(&mut bl).hint_text("z. B. obs64.exe, blender.exe").desired_width(220.0)).changed() {
+                        cfg.set_str("season_world.app_blacklist", &bl);
+                        cfg.save();
+                        actions.push(DialogAction::SeasonChanged);
+                    }
+                });
             });
 
             section_card(ui, |ui| {
@@ -295,6 +347,29 @@ pub fn ui(
                     actions.push(DialogAction::SeasonChanged);
                 }
                 ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    let key = crate::season_world::desktop_theme::custom_wallpaper_key(resolved);
+                    let cur_custom = cfg.get_str(&key, "");
+                    if ui
+                        .button(bi("🖼 Eigenes Bild für diese Saison…", "🖼 Custom image for this season…"))
+                        .clicked()
+                    {
+                        if let Some(path) = crate::season_world::desktop_theme::pick_image_file_dialog() {
+                            cfg.set_str(&key, &path);
+                            cfg.set_bool("season_world.desktop_wallpaper", true);
+                            cfg.save();
+                            actions.push(DialogAction::SeasonChanged);
+                        }
+                    }
+                    if !cur_custom.is_empty()
+                        && ui.button(bi("↺ Standardbild", "↺ Default image")).clicked()
+                    {
+                        cfg.set_str(&key, "");
+                        cfg.save();
+                        actions.push(DialogAction::SeasonChanged);
+                    }
+                });
+                ui.add_space(4.0);
                 if ui
                     .button(bi(
                         "↩ Alles auf Original",

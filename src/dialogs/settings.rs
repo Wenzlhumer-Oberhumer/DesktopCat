@@ -50,6 +50,7 @@ pub struct SettingsState {
     pub sound_enabled: bool,
     pub night_mode: bool,
     pub weather_outfits: bool,
+    pub music_react: bool,
     pub weather_city: String,
     pub autostart: bool,
     pub bedtime: String,
@@ -84,6 +85,7 @@ impl SettingsState {
             sound_enabled: cfg.get_bool("pet.sound_enabled", true),
             night_mode: cfg.get_bool("night_mode", true),
             weather_outfits: cfg.get_bool("fun.weather_outfits", true),
+            music_react: cfg.get_bool("fun.music_react", true),
             weather_city: city,
             autostart: cfg.get_bool("autostart", true),
             bedtime: cfg.get_str("daily.bedtime", "23:00"),
@@ -117,6 +119,7 @@ impl SettingsState {
         cfg.set_bool("pet.sound_enabled", self.sound_enabled);
         cfg.set_bool("night_mode", self.night_mode);
         cfg.set_bool("fun.weather_outfits", self.weather_outfits);
+        cfg.set_bool("fun.music_react", self.music_react);
         cfg.set_str("daily.weather_city", self.weather_city.trim());
         cfg.set_bool("autostart", self.autostart);
         cfg.set_str("daily.bedtime", self.bedtime.trim());
@@ -286,6 +289,13 @@ fn general_tab(
                 "🌦 Auto weather & seasonal outfits",
             ),
         );
+        ui.checkbox(
+            &mut st.music_react,
+            bi(
+                "🎵 Auf Musik reagieren (Kopfhörer & gelegentliches Mitwippen)",
+                "🎵 React to music (headphones & occasional bobbing)",
+            ),
+        );
         let mut falling_particles = cfg.get_bool("season_world.particles", true);
         if ui
             .checkbox(
@@ -318,6 +328,23 @@ fn general_tab(
             &mut st.autostart,
             bi("Mit Windows automatisch starten", "Start automatically with Windows"),
         );
+    });
+
+    section_card(ui, |ui| {
+        ui.label(RichText::new(bi("⌨ Globale Tastenkürzel", "⌨ Global Hotkeys")).strong().color(COL_TEXT()));
+        egui::Grid::new("hotkeys_grid").num_columns(2).spacing([14.0, 4.0]).show(ui, |ui| {
+            for (keys, de, en) in [
+                ("Strg+Alt+C / K", "Chat öffnen", "Open chat"),
+                ("Strg+Alt+G", "Durchklick-Modus (Ghost)", "Click-through mode (Ghost)"),
+                ("Strg+Alt+S", "Saison-Effekte an/aus", "Toggle season effects"),
+                ("Strg+Alt+P", "Polaroid aufnehmen", "Take a Polaroid"),
+                ("Strg+Alt+V", "👁 Schau mal! (lokales Vision)", "👁 Take a look! (local Vision)"),
+            ] {
+                ui.label(RichText::new(keys).strong().color(COL_ACCENT_TEXT()));
+                ui.label(RichText::new(bi(de, en)).color(COL_MUTED()));
+                ui.end_row();
+            }
+        });
     });
 
     section_card(ui, |ui| {
@@ -533,7 +560,7 @@ fn accent_chip(ui: &mut egui::Ui, selected: bool, rgb: crate::theme::Rgb, name: 
     resp.on_hover_text(name).clicked()
 }
 
-fn spawn_download(st: &SettingsState, cfg: &Config, bench: bool, model: Model) {
+fn spawn_download(st: &SettingsState, cfg: &Config, mode: DownloadMode, model: Model) {
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut g = st.dl_shared.lock().unwrap();
@@ -546,21 +573,45 @@ fn spawn_download(st: &SettingsState, cfg: &Config, bench: bool, model: Model) {
     let shared = Arc::clone(&st.dl_shared);
     std::thread::spawn(move || {
         let progress = |prog| shared.lock().unwrap().progress = Some(prog);
-        let msg = if bench {
-            match local_llm::run_full_benchmark(&cfg_bg, cancel, progress) {
+        let msg = match mode {
+            DownloadMode::Benchmark => match local_llm::run_full_benchmark(&cfg_bg, cancel, progress) {
                 Ok(m) => format!("✅ {} · {}", bi("Gewählt", "Picked"), m.label()),
                 Err(e) => format!("❌ {e}"),
-            }
-        } else {
-            match local_llm::download_model(&cfg_bg, model, cancel, progress) {
+            },
+            DownloadMode::Reconcile => match local_llm::reconcile_installed_model(&cfg_bg, cancel, progress) {
+                Ok(Some((plan, m))) => match plan {
+                    local_llm::ReconcilePlan::Downgrade { from, .. } => format!(
+                        "✅ {} {} → {}",
+                        bi("Automatisch angepasst", "Auto-adjusted"),
+                        from.label(),
+                        m.label()
+                    ),
+                    _ => format!("✅ {} · {}", bi("Optimiert", "Optimized"), m.label()),
+                },
+                Ok(None) => bi("✅ Bereits optimal für diesen PC", "✅ Already optimal for this PC").into(),
+                Err(e) => format!("❌ {e}"),
+            },
+            DownloadMode::Single => match local_llm::download_model(&cfg_bg, model, cancel, progress) {
                 Ok(_) => format!("✅ {} {}", model.label(), bi("bereit", "ready")),
                 Err(e) => format!("❌ {e}"),
-            }
+            },
+            DownloadMode::Mmproj => match local_llm::download_mmproj(&cfg_bg, model, cancel, progress) {
+                Ok(_) => format!("✅ Vision ({}) {}", model.label(), bi("bereit", "ready")),
+                Err(e) => format!("❌ {e}"),
+            },
         };
         let mut g = shared.lock().unwrap();
         g.active = false;
         g.last_message = msg;
     });
+}
+
+#[derive(Clone, Copy)]
+enum DownloadMode {
+    Benchmark,
+    Reconcile,
+    Single,
+    Mmproj,
 }
 
 fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut SettingsState) {
@@ -588,7 +639,10 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                 ui.selectable_value(&mut new_choice, "auto".to_string(), &auto_label);
                 for m in Model::ALL {
                     let tps = cfg.get_f64(&local_llm::bench_key(m), 0.0);
-                    let mut line = format!("{} · {:.1} GB", m.label(), m.download_gb());
+                    let mut line = format!("{} ({}) · {:.1} GB", m.label(), m.family(), m.download_gb());
+                    if m.supports_vision() {
+                        line += " · 👁";
+                    }
                     if tps > 0.0 {
                         line += &format!(" · {tps:.0} tok/s");
                     }
@@ -642,12 +696,24 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
         } else {
             ui.horizontal_wrapped(|ui| {
                 if accent_button(ui, bi("🏁 Leistungstest starten", "🏁 Run performance test")).clicked() {
-                    spawn_download(st, cfg, true, active);
+                    spawn_download(st, cfg, DownloadMode::Benchmark, active);
+                }
+                if ui.button(bi("🔄 Für diesen PC optimieren", "🔄 Optimize for this PC")).clicked() {
+                    cfg.set_str("ai.reconciled_catalog", "");
+                    cfg.save();
+                    spawn_download(st, cfg, DownloadMode::Reconcile, active);
                 }
                 if !local_llm::is_downloaded(cfg, active)
                     && ui.button(format!("⬇ {} {}", active.label(), bi("laden", "download"))).clicked()
                 {
-                    spawn_download(st, cfg, false, active);
+                    spawn_download(st, cfg, DownloadMode::Single, active);
+                }
+                if active.supports_vision()
+                    && local_llm::is_downloaded(cfg, active)
+                    && local_llm::find_mmproj(active).is_none()
+                    && ui.button(bi("👁 Vision (mmproj) laden", "👁 Download Vision (mmproj)")).clicked()
+                {
+                    spawn_download(st, cfg, DownloadMode::Mmproj, active);
                 }
                 let spare: Vec<Model> = Model::ALL.into_iter().filter(|&m| m != active && local_llm::managed_download(cfg, m).is_some()).collect();
                 if !spare.is_empty() && ui.button(bi("🧹 Andere Modelle löschen", "🧹 Delete other models")).clicked() {
@@ -656,6 +722,14 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                     }
                 }
             });
+            if active.supports_vision() {
+                let v_txt = if local_llm::find_mmproj(active).is_some() {
+                    bi("👁 Vision bereit — nutze „Schau mal!“ im Chat oder Strg+Alt+V.", "👁 Vision ready — use “Take a look!” in chat or Ctrl+Alt+V.")
+                } else {
+                    bi("👁 Vision optional verfügbar (mmproj kann oben geladen werden).", "👁 Vision optionally available (download mmproj above).")
+                };
+                ui.label(RichText::new(v_txt).color(COL_MUTED()).size(11.5));
+            }
             if !dl.last_message.is_empty() {
                 ui.label(RichText::new(&dl.last_message).color(COL_MUTED()));
             }
