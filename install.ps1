@@ -35,7 +35,7 @@ function Install-DesktopCat {
         }
 
         # The installer would tick autostart again on its own, so say what the player has now.
-        $run = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Desktop Cat' -ErrorAction SilentlyContinue
+        $run = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Desktop Cat', 'Mochi' -ErrorAction SilentlyContinue
         $tasks = if ($run) { 'autostart' } else { '!autostart' }
         $p = Start-Process -FilePath $exe -PassThru -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
             '/NOCLOSEAPPLICATIONS', '/NORESTARTAPPLICATIONS', "/MERGETASKS=$tasks"

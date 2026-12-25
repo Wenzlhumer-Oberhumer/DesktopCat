@@ -17,7 +17,7 @@ function Invoke-WebRequest([string]$Uri, [string]$OutFile, [switch]$UseBasicPars
     if ($Uri.EndsWith('.sha256')) { [IO.File]::WriteAllText($OutFile, "$($script:hash)  $setup`r`n") }
     else { [IO.File]::WriteAllText($OutFile, 'fake setup') }
 }
-function Get-ItemProperty { if ($script:runValue) { [pscustomobject]@{ 'Desktop Cat' = 'x' } } }
+function Get-ItemProperty($Path, [string[]]$Name) { if ($Name -contains $script:runValue) { [pscustomobject]@{ $script:runValue = 'x' } } }
 # No -Wait parameter on purpose: using it must fail here.
 function Start-Process([string]$FilePath, [string[]]$ArgumentList, [switch]$PassThru) {
     if ($args) { throw "unexpected Start-Process arguments: $args" }
@@ -27,7 +27,7 @@ function Start-Process([string]$FilePath, [string[]]$ArgumentList, [switch]$Pass
 }
 function Assert([bool]$Ok, [string]$What) { if (!$Ok) { throw "FAILED: $What (error: $script:err)" } }
 function Invoke-Case([hashtable]$Set = @{}) {
-    $script:offline = $false; $script:missing = @(); $script:runValue = $false; $script:exitCode = 0
+    $script:offline = $false; $script:missing = @(); $script:runValue = ''; $script:exitCode = 0
     $sha = [Security.Cryptography.SHA256]::Create()
     $script:hash = -join ($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes('fake setup')) | ForEach-Object { $_.ToString('x2') })
     $script:started = @(); $script:folder = $null; $script:err = $null
@@ -47,8 +47,11 @@ Assert (!$err -and $started.Count -eq 1) 'valid release installs once'
 Assert (($started[0] -join ' ') -ceq "$base /MERGETASKS=!autostart") 'autostart is off by default'
 Assert ($out -match 'Desktop Cat 9\.9\.9') 'reports the version'
 
-Invoke-Case @{ runValue = $true }
+Invoke-Case @{ runValue = 'Desktop Cat' }
 Assert (($started[0] -join ' ') -ceq "$base /MERGETASKS=autostart") 'existing autostart is kept'
+
+Invoke-Case @{ runValue = 'Mochi' }
+Assert (($started[0] -join ' ') -ceq "$base /MERGETASKS=autostart") 'legacy Mochi autostart is kept'
 
 Invoke-Case @{ hash = '0' * 64 }
 Assert ($err -match 'SHA-256' -and !$started) 'wrong hash starts nothing'
