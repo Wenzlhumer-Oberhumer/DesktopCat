@@ -1,0 +1,61 @@
+name: Install script
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - install.ps1
+      - .github/workflows/install-script.yml
+  pull_request:
+    paths:
+      - install.ps1
+      - .github/workflows/install-script.yml
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: powershell
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Get-Content -Raw install.ps1
+          $app = "$env:LOCALAPPDATA\Programs\Mochi\DesktopCat.exe"
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $data = "$env:APPDATA\Mochi"
+          function Assert([bool]$Ok, [string]$What) { if (!$Ok) { throw "FAILED: $What" }; "ok: $What" }
+          function Test-Autostart { $null -ne (Get-ItemProperty $run -Name 'Desktop Cat' -ErrorAction SilentlyContinue) }
+          function Stop-Cat { Get-Process DesktopCat -ErrorAction SilentlyContinue | Stop-Process -Force -PassThru | Wait-Process }
+
+          # Anonymous API calls from shared runners often hit the rate limit.
+          $PSDefaultParameterValues['Invoke-RestMethod:Headers'] = @{ Authorization = "Bearer $env:GITHUB_TOKEN" }
+          Invoke-Expression $source
+          Assert (Test-Path $app) 'fresh install'
+          Assert (!(Test-Autostart)) 'fresh install leaves autostart off'
+          for ($i = 0; $i -lt 60 -and !(Test-Path "$data\config.json"); $i++) { Start-Sleep 1 }
+          Assert ($null -ne (Get-Process DesktopCat -ErrorAction SilentlyContinue)) 'Kylie runs while the script has returned'
+
+          $message = ''
+          try { Invoke-Expression $source } catch { $message = "$_" }
+          Assert ($message -match 'Bitte beende') 'running app blocks the update'
+          Assert ($null -ne (Get-Process DesktopCat -ErrorAction SilentlyContinue)) 'Kylie was not killed'
+
+          Stop-Cat
+          Set-Content "$data\qa-marker.txt" 'keep'
+          Invoke-Expression $source
+          Assert (!(Test-Autostart)) 'update keeps autostart off'
+          Assert ((Get-Content "$data\qa-marker.txt") -eq 'keep') 'update keeps player data'
+
+          Stop-Cat
+          Set-ItemProperty $run -Name 'Desktop Cat' -Value "`"$app`""
+          Invoke-Expression $source
+          Assert (Test-Autostart) 'update keeps autostart on'
+          Stop-Cat
