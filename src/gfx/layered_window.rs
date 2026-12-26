@@ -1280,7 +1280,93 @@ mod imp {
 pub use imp::*;
 
 #[cfg(not(target_os = "windows"))]
-pub fn enable_dpi_awareness() {}
+mod imp_unix {
+    use super::*;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum HotkeyAction {
+        Chat,
+        ToggleGhost,
+        ToggleSeason,
+        Polaroid,
+        VisionLook,
+    }
+
+    pub struct LayeredWindow {
+        id: isize,
+        visible: bool,
+    }
+
+    pub struct Presenter;
+
+    impl Presenter {
+        pub fn present(&mut self, _pm: &Pixmap, _x: i32, _y: i32, _global_alpha: f32) {}
+    }
+
+    impl LayeredWindow {
+        pub fn new_composited(_title: &str, _topmost: bool) -> Self {
+            Self::new(_title, _topmost, true, true)
+        }
+        pub fn new(_title: &str, _topmost: bool, _click_through: bool, _no_activate: bool) -> Self {
+            use std::sync::atomic::{AtomicIsize, Ordering};
+            static NEXT_ID: AtomicIsize = AtomicIsize::new(1);
+            Self { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), visible: false }
+        }
+        pub fn id(&self) -> isize { self.id }
+        pub fn presenter(&self) -> Presenter { Presenter }
+        pub fn is_visible(&self) -> bool { self.visible }
+        pub fn set_cursor(&self, _shape: CursorShape) {}
+        pub fn set_capture(&self, _on: bool) {}
+        pub fn show(&mut self) { self.visible = true; }
+        pub fn hide(&mut self) { self.visible = false; }
+        pub fn raise(&self, _topmost: bool) {}
+        pub fn set_topmost(&self, _topmost: bool) {}
+        pub fn place_below(&self, _above: isize) {}
+        pub fn set_click_through(&self, _on: bool) {}
+        pub fn force_foreground(&self) {}
+        pub fn present(&mut self, _pm: &Pixmap, _x: i32, _y: i32, _global_alpha: f32) {}
+    }
+
+    pub fn enable_dpi_awareness() {}
+    pub fn register_global_hotkeys() {}
+    pub fn register_chat_hotkey() {}
+    pub fn take_hotkey() -> bool { false }
+    pub fn drain_hotkeys() -> Vec<HotkeyAction> { Vec::new() }
+    pub fn pump_messages() {}
+
+    pub fn all_monitors() -> Vec<MonitorRect> {
+        vec![primary_monitor()]
+    }
+
+    pub fn primary_monitor() -> MonitorRect {
+        MonitorRect {
+            full: (0, 0, 1920, 1080),
+            work: (0, 0, 1920, 1040),
+            is_primary: true,
+        }
+    }
+
+    pub fn desktop_seen(_rect: (i32, i32, i32, i32)) -> bool { true }
+    pub fn monitor_for_point(_x: i32, _y: i32) -> MonitorRect { primary_monitor() }
+    pub fn virtual_screen_rect() -> (i32, i32, i32, i32) { (0, 0, 1920, 1080) }
+    pub fn cursor_pos() -> (i32, i32) { (960, 540) }
+    pub fn fullscreen_monitor_indices(_ignore_hwnds: &[isize]) -> Vec<usize> { Vec::new() }
+    pub fn is_fullscreen_foreground() -> bool { false }
+    pub fn capture_screen_bgra(_x: i32, _y: i32, _w: i32, _h: i32) -> Option<Pixmap> { None }
+    pub fn clipboard_get_text() -> Option<String> { None }
+    pub fn clipboard_set_pixmap_white(_pm: &Pixmap) -> bool { false }
+    pub fn double_click_time_ms() -> u64 { 400 }
+
+    pub fn open_path_or_url(target: &str) {
+        #[cfg(target_os = "macos")]
+        let _ = std::process::Command::new("open").arg(target).spawn();
+        #[cfg(target_os = "linux")]
+        let _ = std::process::Command::new("xdg-open").arg(target).spawn();
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub use imp_unix::*;
 
 #[cfg(test)]
 mod tests {

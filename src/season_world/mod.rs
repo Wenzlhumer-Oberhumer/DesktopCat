@@ -614,7 +614,7 @@ impl SeasonWorldEngine {
             .filter_map(|&idx| monitors.get(idx).map(|m| m.full))
             .collect();
 
-        self.surfaces.seed_new = self.snow.growth > 0.0;
+        self.surfaces.seed_new = self.particles_enabled && self.snow.growth > 0.0 && self.snow.density > 0.0;
         self.surfaces.maybe_scan(&ignore, &excluded_rects);
         if self.surfaces.track_positions() {
             self.overlay.force_render = true;
@@ -803,6 +803,18 @@ mod tests {
             surfaces::parse_app_blacklist("OBS64.exe, blender ; vlc.EXE\n"),
             vec!["obs64", "blender", "vlc"]
         );
+    }
+
+    #[test]
+    fn snow_off_suppresses_bank_growth_and_precipitation() {
+        let mut ledge = surfaces::WindowLedge::new(1, (0, 200, 320, 40), false);
+        ledge.visible_spans = vec![(0, 320)];
+        let off = snow::SnowProfile::preset("off").unwrap();
+        off.advance_bank(&mut ledge, 60.0, false);
+        assert!(ledge.heightfield.iter().all(|&h| h == 0.0));
+        assert!(!overlay::precipitation_allowed(false, 100.0));
+        assert!(!overlay::precipitation_allowed(true, 0.0));
+        assert!(overlay::precipitation_allowed(true, 55.0));
     }
 }
 

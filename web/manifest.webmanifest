@@ -1,0 +1,39 @@
+{
+  "name": "Desktop Cat",
+  "short_name": "Desktop Cat",
+  "description": "Kylie & Saison-Welt — dein gemütlicher Desktop-Gefährte für Windows, macOS, Linux, Chromebook & Android.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1a1c24",
+  "theme_color": "#1a1c24",
+  "orientation": "any",
+  "categories": ["lifestyle", "entertainment", "utilities"],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Seifenblasen spielen",
+      "short_name": "Blasen",
+      "url": "./?tab=play"
+    },
+    {
+      "name": "Downloads & Updates",
+      "short_name": "Updates",
+      "url": "./?tab=downloads"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Desktop Cat</string>
+    <string name="overlay_channel_name">Floating-Katze</string>
+    <string name="overlay_notification_title">Kylie schwebt auf deinem Bildschirm</string>
+    <string name="overlay_notification_text">Tippe, um Desktop Cat zu öffnen.</string>
+</resources>

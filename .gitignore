@@ -8,6 +8,15 @@
 /runtime/
 /models/
 
+# Android build artifacts & secrets (never commit keystores!)
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/app/src/main/assets/www/
+/android/local.properties
+*.jks
+*.keystore
+
 # OS / Editor
 .DS_Store
 Thumbs.db

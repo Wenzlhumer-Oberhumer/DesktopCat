@@ -42,6 +42,11 @@ pub fn lights_active_for_hour(day_night_lights: bool, hour: u32) -> bool {
     !day_night_lights || hour >= 18 || hour < 7
 }
 
+/// Pure helper: ambient snow/rain/storm precipitation only draws when falling particles are enabled.
+pub fn precipitation_allowed(particles_enabled: bool, density: f32) -> bool {
+    particles_enabled && density > 0.0
+}
+
 /// Returns monitor indices matching `filter` ("all", "primary", "secondary", or 1-based CSV like "1,3").
 pub fn filter_monitor_indices(monitors: &[MonitorRect], filter: &str) -> Vec<usize> {
     let f = filter.trim().to_ascii_lowercase();
@@ -606,9 +611,10 @@ impl OverlayRenderer {
         let winter = theme == ActiveTheme::Winter;
         let snow = self.transition.step(profile, dt);
         let mult = snow.density / 100.0;
+        let precip_ok = precipitation_allowed(particles_enabled, snow.density);
         if ledges_enabled {
             for ledge in &mut surfaces.ledges {
-                snow.advance_bank(ledge, dt, winter);
+                snow.advance_bank(ledge, dt, winter && precip_ok);
             }
         }
         let target_count = if particles_enabled {
@@ -761,8 +767,14 @@ impl OverlayRenderer {
         self.paw_prints.retain(|pp| pp.age < pp.max_age);
 
         // Live real-time weather FX (rain + ledge splashes + soft storm lightning glow).
+        // Precipitation respects the user's "particles off / snow off" setting across updates.
         let active_weather = if self.fx.live_weather_fx {
-            self.fx.live_weather
+            match self.fx.live_weather {
+                LiveWeatherKind::Rain | LiveWeatherKind::Storm | LiveWeatherKind::Snow if !precip_ok => {
+                    LiveWeatherKind::None
+                }
+                other => other,
+            }
         } else {
             LiveWeatherKind::None
         };
@@ -915,7 +927,7 @@ impl OverlayRenderer {
         let show_sunbeams = self.fx.live_weather_fx
             && self.fx.live_weather == LiveWeatherKind::Sunny
             && (7..=18).contains(&hour);
-        let frame_weather = if self.fx.live_weather_fx { self.fx.live_weather } else { LiveWeatherKind::None };
+        let frame_weather = if self.fx.live_weather_fx { active_weather } else { LiveWeatherKind::None };
         for (idx, ov) in self.windows.iter_mut().enumerate() {
             if fullscreen_monitors.contains(&idx) {
                 ov.win.hide();

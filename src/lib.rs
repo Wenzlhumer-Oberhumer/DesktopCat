@@ -11,6 +11,8 @@ pub mod planner;
 pub mod quests;
 pub mod voice;
 pub mod daily;
+#[cfg(not(target_os = "windows"))]
+pub mod desktop_unix;
 pub mod dialogs;
 pub mod fun;
 pub mod game;

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#1a1c24" />
+  <meta name="description" content="Desktop Cat — Kylie & Saison-Welt für Windows, macOS, Linux, Chromebook & Android." />
+  <title>Desktop Cat</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="icons/icon-192.png" alt="Kylie" class="brand-icon" />
+        <div>
+          <strong id="petTitle">Kylie</strong>
+          <span class="sub" id="appVersionBadge">v8.2.0</span>
+        </div>
+      </div>
+      <nav class="tabs" aria-label="Navigation">
+        <button class="tab active" data-tab="stage">Gefährte</button>
+        <button class="tab" data-tab="seasons">Saison-Welt</button>
+        <button class="tab" data-tab="notes">Notizen</button>
+        <button class="tab" data-tab="downloads">Downloads</button>
+      </nav>
+      <div class="topbar-actions">
+        <button id="installPwaBtn" class="btn accent hidden" type="button">Als App installieren</button>
+        <button id="androidOverlayBtn" class="btn hidden" type="button">Floating-Katze</button>
+      </div>
+    </header>
+
+    <div id="updateBanner" class="banner hidden" role="status">
+      <span id="updateBannerText">Neue Version verfügbar!</span>
+      <button id="updateApplyBtn" class="btn accent" type="button">Jetzt aktualisieren</button>
+    </div>
+
+    <main class="content">
+      <!-- Companion Stage -->
+      <section id="tab-stage" class="panel active">
+        <div class="stage-wrap">
+          <canvas id="stageCanvas" width="960" height="460" aria-label="Desktop Cat Bühne"></canvas>
+          <div id="speechBubble" class="bubble hidden"></div>
+        </div>
+        <div class="stats-row">
+          <div class="stat">
+            <span>🍲 Hunger</span>
+            <div class="bar"><div id="hungerBar" class="fill"></div></div>
+            <strong id="hungerVal">80%</strong>
+          </div>
+          <div class="stat">
+            <span>💖 Glück</span>
+            <div class="bar"><div id="happyBar" class="fill pink"></div></div>
+            <strong id="happyVal">88%</strong>
+          </div>
+          <div class="stat">
+            <span>🫧 Blasen</span>
+            <strong id="bubblesScore">0</strong>
+          </div>
+        </div>
+        <div class="actions-row">
+          <button id="petBtn" class="btn accent" type="button">🤗 Streicheln</button>
+          <button id="feedBtn" class="btn" type="button">🐟 Füttern</button>
+          <button id="bubblesBtn" class="btn" type="button">🫧 Seifenblasen</button>
+          <button id="soundToggleBtn" class="btn" type="button">🔊 Sound: An</button>
+          <select id="speciesSelect" class="select" aria-label="Tier wählen"></select>
+        </div>
+        <form id="chatForm" class="chat-row">
+          <input id="chatInput" type="text" placeholder="Schreib Kylie etwas… (z.B. „kein Schnee“ oder „leichter Schnee“)" />
+          <button class="btn accent" type="submit">Senden</button>
+        </form>
+        <div id="chatLog" class="chat-log"></div>
+      </section>
+
+      <!-- Season World -->
+      <section id="tab-seasons" class="panel">
+        <div class="card">
+          <h2>Saison-Welt &amp; Wetter</h2>
+          <p class="muted">Deine Einstellungen (auch „Kein Schnee / Partikel aus“) bleiben über jedes Update erhalten.</p>
+          <div class="grid-themes" id="themeButtons"></div>
+          <div class="controls-grid">
+            <label class="switch-row">
+              <input type="checkbox" id="particlesToggle" />
+              <span>Schnee &amp; Partikel anzeigen</span>
+            </label>
+            <label class="range-row">
+              <span>Dichte: <strong id="densityVal">50%</strong></span>
+              <input type="range" id="densitySlider" min="0" max="100" value="50" />
+            </label>
+            <label class="range-row">
+              <span>Wind: <strong id="windVal">10</strong></span>
+              <input type="range" id="windSlider" min="-80" max="80" value="10" />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sticky Notes -->
+      <section id="tab-notes" class="panel">
+        <div class="card">
+          <h2>Kleine Notizen</h2>
+          <form id="noteForm" class="chat-row">
+            <input id="noteInput" type="text" placeholder="Neue Notiz schreiben…" />
+            <button class="btn accent" type="submit">+ Notiz</button>
+          </form>
+          <ul id="notesList" class="notes-list"></ul>
+        </div>
+      </section>
+
+      <!-- Downloads & Updates -->
+      <section id="tab-downloads" class="panel">
+        <div class="card">
+          <h2>Desktop Cat herunterladen &amp; updaten</h2>
+          <p class="muted" id="releaseMeta">Aktuelle Version wird geladen…</p>
+          <div class="dl-grid">
+            <article class="dl-card">
+              <h3>Windows</h3>
+              <p class="muted">Eine einzige Setup-EXE. Alle Einstellungen bleiben beim Update erhalten.</p>
+              <a id="dlWin" class="btn accent" href="https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/latest" target="_blank" rel="noopener">Setup-EXE laden</a>
+              <code class="cmd">irm https://raw.githubusercontent.com/Wenzlhumer-Oberhumer/DesktopCat/dev/install.ps1 | iex</code>
+            </article>
+            <article class="dl-card">
+              <h3>macOS</h3>
+              <p class="muted">Natives App-Bundle als DMG mit eingebautem Auto-Updater.</p>
+              <a id="dlMac" class="btn" href="https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/latest" target="_blank" rel="noopener">macOS DMG laden</a>
+              <code class="cmd">curl -fsSL https://raw.githubusercontent.com/Wenzlhumer-Oberhumer/DesktopCat/dev/install.sh | sh</code>
+            </article>
+            <article class="dl-card">
+              <h3>Linux &amp; Chromebook (Linux)</h3>
+              <p class="muted">Für Ubuntu, Debian, Arch &amp; Chromebook Crostini.</p>
+              <a id="dlLinux" class="btn" href="https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/latest" target="_blank" rel="noopener">Linux tar.gz laden</a>
+              <code class="cmd">curl -fsSL https://raw.githubusercontent.com/Wenzlhumer-Oberhumer/DesktopCat/dev/install.sh | sh</code>
+            </article>
+            <article class="dl-card">
+              <h3>Android &amp; ChromeOS</h3>
+              <p class="muted">Echte APK mit schwebender Floating-Katze &amp; Auto-Updater.</p>
+              <a id="dlAndroid" class="btn" href="https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/latest" target="_blank" rel="noopener">Android APK laden</a>
+              <button id="androidCheckUpdateBtn" class="btn hidden" type="button">APK-Update prüfen</button>
+            </article>
+          </div>
+          <div class="card-foot">
+            <button id="checkReleaseBtn" class="btn" type="button">Nach Updates suchen</button>
+            <span id="updateStatus" class="muted"></span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

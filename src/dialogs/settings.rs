@@ -864,4 +864,6 @@ pub fn set_windows_autostart(enable: bool) {
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn set_windows_autostart(_enable: bool) {}
+pub fn set_windows_autostart(enable: bool) {
+    crate::paths::set_autostart(enable);
+}

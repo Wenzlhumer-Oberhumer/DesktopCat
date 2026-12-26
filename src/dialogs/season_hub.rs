@@ -491,6 +491,12 @@ fn particle_card(ui: &mut egui::Ui, cfg: &Config, theme: ActiveTheme, actions: &
         p.store(cfg);
     }
     if commit {
+        if p.density == 0.0 && p.growth == 0.0 {
+            cfg.set_bool("season_world.particles", false);
+            actions.push(DialogAction::ClearSeasonLedges);
+        } else if before.density == 0.0 && p.density > 0.0 {
+            cfg.set_bool("season_world.particles", true);
+        }
         cfg.save();
         actions.push(DialogAction::SeasonChanged);
     }

@@ -44,22 +44,12 @@ $seasonsExeSrc = "target\release\DesktopCat-SeasonsOnly.exe"
 if (!(Test-Path $catExeSrc)) { throw "Missing $catExeSrc" }
 if (!(Test-Path $seasonsExeSrc)) { throw "Missing $seasonsExeSrc" }
 
-# Stage folder for Inno Setup & portable usage
+# Stage folder for Inno Setup (both modes bundled inside the ONE DesktopCat-Setup EXE)
 Copy-Item $catExeSrc (Join-Path $appStage "DesktopCat.exe") -Force
 Copy-Item $seasonsExeSrc (Join-Path $appStage "DesktopCat-SeasonsOnly.exe") -Force
 if (Test-Path "assets") {
     Copy-Item "assets" (Join-Path $appStage "assets") -Recurse -Force
 }
-
-# Standalone release executables for GitHub Releases
-$catReleaseExe = Join-Path $distRoot "DesktopCat-Cat+Seasons-$Version.exe"
-$seasonsReleaseExe = Join-Path $distRoot "DesktopCat-SeasonsOnly-$Version.exe"
-Copy-Item $catExeSrc $catReleaseExe -Force
-Copy-Item $seasonsExeSrc $seasonsReleaseExe -Force
-
-Write-Host "Built standalone EXEs:" -ForegroundColor Green
-Write-Host "  - $catReleaseExe"
-Write-Host "  - $seasonsReleaseExe"
 
 function Set-ReleaseSignature([string]$File) {
     if ($env:DC_SIGN_CMD) {
@@ -82,11 +72,8 @@ if (-not $SkipInstaller) {
 
     $iscc = if ($IsccPath) { (Get-Item -LiteralPath $IsccPath).FullName } else { $isccCandidates | Select-Object -First 1 }
     if ($iscc) {
-        # Installed files, standalone downloads and delta targets must have identical bytes.
-        Set-ReleaseSignature $catReleaseExe
-        Set-ReleaseSignature $seasonsReleaseExe
-        Copy-Item -LiteralPath $catReleaseExe -Destination (Join-Path $appStage 'DesktopCat.exe') -Force
-        Copy-Item -LiteralPath $seasonsReleaseExe -Destination (Join-Path $appStage 'DesktopCat-SeasonsOnly.exe') -Force
+        Set-ReleaseSignature (Join-Path $appStage 'DesktopCat.exe')
+        Set-ReleaseSignature (Join-Path $appStage 'DesktopCat-SeasonsOnly.exe')
         Write-Host "Running Inno Setup ($iscc)..." -ForegroundColor Cyan
         & $iscc "/DAppVersion=$Version" "installer\mochi.iss"
         if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
@@ -94,6 +81,7 @@ if (-not $SkipInstaller) {
         $setupExe = Join-Path $distRoot "DesktopCat-Setup-$Version.exe"
         if (!(Test-Path -LiteralPath $setupExe -PathType Leaf)) { throw "Missing $setupExe" }
         Set-ReleaseSignature $setupExe
+        Write-Host "Built single Windows Setup EXE: $setupExe" -ForegroundColor Green
     } elseif ($Release) {
         throw "ISCC.exe is required for releases"
     } else {
@@ -101,43 +89,13 @@ if (-not $SkipInstaller) {
     }
 }
 
-# Build a patch for each corresponding executable in the latest stable release.
-$repo = "Wenzlhumer-Oberhumer/DesktopCat"
-$previous = $null
-if (Get-Command gh -ErrorAction SilentlyContinue) {
-    $json = gh release view --repo $repo --json tagName,assets 2>$null
-    if ($LASTEXITCODE -eq 0) {
-        $previous = $json | ConvertFrom-Json
-    } elseif ($Release) {
-        $stable = gh release list --repo $repo --exclude-drafts --exclude-pre-releases --limit 1 --json tagName
-        if ($LASTEXITCODE -ne 0 -or ($stable | ConvertFrom-Json)) { throw "Cannot query latest stable release" }
-    }
-} elseif ($Release) {
-    throw "GitHub CLI is required to discover previous releases"
-}
-if ($previous -and $previous.tagName -cmatch '^v([0-9]+\.[0-9]+\.[0-9]+)$' -and [version]$Matches[1] -lt [version]$Version) {
-    $prevVer = $Matches[1]
-    $oldDir = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("dc-prev-" + [guid]::NewGuid()))).FullName
-    foreach ($prefix in "DesktopCat-Cat+Seasons", "DesktopCat-SeasonsOnly") {
-        $name = "$prefix-$prevVer.exe"
-        if ($previous.assets.name -cnotcontains $name) { continue }
-        gh release download $previous.tagName --repo $repo -D $oldDir -p $name
-        if ($LASTEXITCODE -ne 0) { throw "Cannot download $name" }
-        $oldExe = Join-Path $oldDir $name
-        $expected = ($previous.assets | Where-Object name -CEQ $name).digest
-        if ($expected -and "sha256:$((Get-FileHash -LiteralPath $oldExe).Hash)" -ne $expected) {
-            throw "Unexpected digest for $name"
-        }
-        $newExe = Join-Path $distRoot "$prefix-$Version.exe"
-        $patch = Join-Path $distRoot "$prefix-$prevVer-to-$Version.patch"
-        $p = Start-Process -FilePath $catExeSrc -ArgumentList "--mkpatch", "`"$oldExe`"", "`"$newExe`"", "`"$patch`"" -Wait -PassThru -WindowStyle Hidden
-        if ($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath $patch)) { throw "mkpatch failed for $prefix" }
-    }
+# Keep only the single Setup EXE (+ release notes & .sha256 sidecars) in dist/ for clean releases.
+if (Test-Path -LiteralPath $appStage) {
+    Remove-Item -LiteralPath $appStage -Recurse -Force
 }
 if ($Release) {
     Copy-Item -LiteralPath "docs/release-notes-$Version.md" -Destination $distRoot
 }
-# Always hash the final bytes, including first releases with no delta base.
 foreach ($file in Get-ChildItem -LiteralPath $distRoot -File) {
     if (!$file.Length) { throw "Empty file: $($file.Name)" }
     $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLowerInvariant()

@@ -1,7 +1,9 @@
 use super::*;
 mod items;
 mod paint;
+#[cfg(target_os = "windows")]
 mod popup;
+#[cfg(target_os = "windows")]
 pub(super) use popup::Popup;
 
 impl App {
@@ -214,7 +216,18 @@ impl App {
                 tray::MenuCmd::SnowPreset(key) => {
                     if let Some(p) = crate::season_world::snow::SnowProfile::preset(key) {
                         p.store(&cfg);
+                        if key == "off" {
+                            cfg.set_bool("season_world.particles", false);
+                            season_world.clear_ledges();
+                        } else {
+                            cfg.set_bool("season_world.particles", true);
+                        }
                         cfg.save();
+                        let mut swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
+                        if seasons_only {
+                            swc.mode = "world_only".to_string();
+                        }
+                        season_world.apply_config(&swc, pet.always_on_top);
                         season_world.set_snow(p);
                     }
                 }

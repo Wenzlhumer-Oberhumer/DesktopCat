@@ -132,6 +132,7 @@ fn capture(profile: &str, cases: &'static [(&'static str, DialogPage, [f32;2])],
 /// Regression (first start): after a dialog was hidden (onboarding's last button, the title-bar X),
 /// `DialogHost::open` must show it again. A hidden eframe window gets no frames on Windows.
 #[test]
+#[cfg(target_os = "windows")]
 #[ignore = "opens a native Windows dialog briefly"]
 fn hidden_dialog_reopens() {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};

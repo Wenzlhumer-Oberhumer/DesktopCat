@@ -12,21 +12,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  check:
     if: github.repository == 'Wenzlhumer-Oberhumer/DesktopCat' && github.event.created && !github.event.deleted && !github.event.forced
-    runs-on: windows-latest
-    timeout-minutes: 90
+    runs-on: ubuntu-latest
     outputs:
-      commit: ${{ steps.check.outputs.commit }}
-      artifact: ${{ steps.upload.outputs.artifact-id }}
+      commit: ${{ steps.meta.outputs.commit }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-
       - name: Check release tag, version and branch history
-        id: check
+        id: meta
         shell: pwsh
         run: |
           ./version.ps1 check
@@ -42,12 +40,24 @@ jobs:
               git merge-base --is-ancestor $head "refs/remotes/origin/$branch"
               if ($LASTEXITCODE -eq 0) {
                   "commit=$head" >> $env:GITHUB_OUTPUT
+                  "version=$version" >> $env:GITHUB_OUTPUT
                   exit 0
               }
           }
           throw 'Tagged commit must be reachable from dev or main'
 
+  build-windows:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 90
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Prepare portable Inno Setup 6.7.4
         shell: pwsh
         run: |
@@ -61,29 +71,154 @@ jobs:
               '/PORTABLE=1','/CURRENTUSER','/NOICONS','/VERYSILENT','/SUPPRESSMSGBOXES',
               '/NOCLOSEAPPLICATIONS','/NORESTARTAPPLICATIONS','/NORESTART',('/DIR="' + $dir + '"'))
           if ($process.ExitCode -ne 0) { throw 'Failed to prepare ISCC' }
-
-      - name: Run locked tests and package final files
+      - name: Run locked tests and package single Windows Setup EXE
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           $env:DESKTOPCAT_DATA_DIR = Join-Path $env:RUNNER_TEMP 'test-profile'
           .\build.ps1 -Release -IsccPath "$env:RUNNER_TEMP\inno\ISCC.exe"
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: desktopcat-${{ github.run_id }}-${{ github.run_attempt }}
+          name: desktopcat-win-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: error
           retention-days: 7
           path: |
-            dist/*.exe
-            dist/*.patch
-            dist/*.sha256
+            dist/DesktopCat-Setup-*.exe
+            dist/DesktopCat-Setup-*.exe.sha256
             dist/release-notes-*.md
+            dist/release-notes-*.md.sha256
+
+  build-macos:
+    needs: check
+    runs-on: macos-latest
+    timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build and package macOS DMG
+        env:
+          VER: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          cargo build --release --bin DesktopCat --locked
+          mkdir -p dist dmg_root "dmg_root/Desktop Cat.app/Contents/MacOS" "dmg_root/Desktop Cat.app/Contents/Resources"
+          cp target/release/DesktopCat "dmg_root/Desktop Cat.app/Contents/MacOS/DesktopCat"
+          chmod +x "dmg_root/Desktop Cat.app/Contents/MacOS/DesktopCat"
+          cat > "dmg_root/Desktop Cat.app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Desktop Cat</string>
+            <key>CFBundleDisplayName</key><string>Desktop Cat</string>
+            <key>CFBundleIdentifier</key><string>de.nairolf.desktopcat</string>
+            <key>CFBundleExecutable</key><string>DesktopCat</string>
+            <key>CFBundleVersion</key><string>${VER}</string>
+            <key>CFBundleShortVersionString</key><string>${VER}</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+          ln -s /Applications dmg_root/Applications
+          DMG="DesktopCat-macOS-${VER}.dmg"
+          hdiutil create -volname "Desktop Cat" -srcfolder dmg_root -ov -format UDZO "dist/${DMG}"
+          (cd dist && shasum -a 256 "${DMG}" > "${DMG}.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: desktopcat-mac-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            dist/DesktopCat-macOS-*.dmg
+            dist/DesktopCat-macOS-*.dmg.sha256
+
+  build-linux:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux UI & audio dev libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libgl1-mesa-dev libasound2-dev pkg-config
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build and package Linux tar.gz
+        env:
+          VER: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          cargo build --release --bin DesktopCat --locked
+          mkdir -p dist pkg_root
+          cp target/release/DesktopCat pkg_root/DesktopCat
+          cp install.sh README.md pkg_root/
+          chmod +x pkg_root/DesktopCat pkg_root/install.sh
+          TAR="DesktopCat-Linux-x86_64-${VER}.tar.gz"
+          tar -czf "dist/${TAR}" -C pkg_root .
+          (cd dist && sha256sum "${TAR}" > "${TAR}.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: desktopcat-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            dist/DesktopCat-Linux-x86_64-*.tar.gz
+            dist/DesktopCat-Linux-x86_64-*.tar.gz.sha256
+
+  build-android:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - name: Sync Web PWA assets and build APK
+        env:
+          VER: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf android/app/src/main/assets/www
+          mkdir -p android/app/src/main/assets/www dist
+          cp -r web/. android/app/src/main/assets/www/
+          gradle -p android assembleRelease "-PappVersion=${VER}" --no-daemon
+          APK="DesktopCat-Android-${VER}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/${APK}"
+          (cd dist && sha256sum "${APK}" > "${APK}.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: desktopcat-android-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            dist/DesktopCat-Android-*.apk
+            dist/DesktopCat-Android-*.apk.sha256
 
   publish:
-    needs: build
+    needs: [check, build-windows, build-macos, build-linux, build-android]
     runs-on: [self-hosted, linux, ARM64, raspberry-pi, desktopcat-release]
     permissions:
       contents: write
@@ -92,15 +227,15 @@ jobs:
       # No source checkout or execution of downloaded files on the Pi.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.build.outputs.artifact }}
+          artifact-ids: ${{ needs.build-windows.outputs.artifact }},${{ needs.build-macos.outputs.artifact }},${{ needs.build-linux.outputs.artifact }},${{ needs.build-android.outputs.artifact }}
           merge-multiple: true
           digest-mismatch: error
           path: ${{ runner.temp }}/desktopcat-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Verify payload and publish a new release
+      - name: Verify payload and publish unified multi-OS release
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          COMMIT: ${{ needs.build.outputs.commit }}
+          COMMIT: ${{ needs.check.outputs.commit }}
           BUNDLE: ${{ runner.temp }}/desktopcat-${{ github.run_id }}-${{ github.run_attempt }}
         with:
           script: |
@@ -127,26 +262,24 @@ jobs:
             const releases = await github.paginate(api.listReleases, { ...repo, per_page: 100 })
             if (releases.some(r => r.tag_name === tag)) throw Error('Release or draft already exists')
 
-            const prefixes = ['DesktopCat-Cat+Seasons', 'DesktopCat-SeasonsOnly']
-            const payload = [...prefixes, 'DesktopCat-Setup'].map(p => p + '-' + version + '.exe')
             if (releases.some(r => !r.draft && !r.prerelease)) {
               const { data: previous } = await api.getLatestRelease(repo)
               if (!versionTag.test(previous.tag_name)) throw Error('Unexpected latest release tag')
               const from = previous.tag_name.slice(1)
-              const order = version.localeCompare(from, 'en', { numeric: true })
-              if (order <= 0) throw Error('Version must increase')
-              for (const prefix of prefixes) {
-                if (previous.assets.some(a => a.name === prefix + '-' + from + '.exe')) {
-                  payload.push(prefix + '-' + from + '-to-' + version + '.patch')
-                }
-              }
+              if (version.localeCompare(from, 'en', { numeric: true }) <= 0) throw Error('Version must increase')
             }
 
+            const payload = [
+              'DesktopCat-Setup-' + version + '.exe',
+              'DesktopCat-macOS-' + version + '.dmg',
+              'DesktopCat-Linux-x86_64-' + version + '.tar.gz',
+              'DesktopCat-Android-' + version + '.apk',
+            ]
             const notes = 'release-notes-' + version + '.md'
             const expected = [...payload, notes].flatMap(name => [name, name + '.sha256'])
             const entries = fs.readdirSync(process.env.BUNDLE, { withFileTypes: true })
             if (entries.length !== expected.length || entries.some(e => !e.isFile() || !expected.includes(e.name))) {
-              throw Error('Missing or unexpected release files')
+              throw Error('Missing or unexpected release files: ' + entries.map(e => e.name).join(', '))
             }
             const read = name => fs.readFileSync(path.join(process.env.BUNDLE, name))
             const hash = data => createHash('sha256').update(data).digest('hex')
@@ -184,3 +317,26 @@ jobs:
             }
             await checkTag()
             await api.updateRelease({ ...release, draft: false })
+
+  deploy-pages:
+    needs: publish
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4

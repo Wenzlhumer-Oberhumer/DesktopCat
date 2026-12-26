@@ -461,13 +461,41 @@ pub fn play_sound(name: &str, cfg: Option<&Config>) -> bool {
 }
 
 #[cfg(not(target_os = "windows"))]
+pub fn play_wav_bytes(data: &[u8]) -> bool {
+    if crate::paths::is_test_mode() {
+        return true;
+    }
+    let owned = data.to_vec();
+    std::thread::spawn(move || {
+        let path = std::env::temp_dir().join(format!("dc-sfx-{}.wav", std::process::id()));
+        if std::fs::write(&path, &owned).is_err() {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        let _ = std::process::Command::new("afplay").arg(&path).status();
+        #[cfg(target_os = "linux")]
+        {
+            let ok = std::process::Command::new("paplay").arg(&path).status().is_ok_and(|s| s.success());
+            if !ok {
+                let _ = std::process::Command::new("aplay").args(["-q"]).arg(&path).status();
+            }
+        }
+        let _ = std::fs::remove_file(&path);
+    });
+    true
+}
+
+#[cfg(not(target_os = "windows"))]
 pub fn play_sound(name: &str, cfg: Option<&Config>) -> bool {
     if let Some(c) = cfg {
         if !c.get_bool("pet.sound_enabled", true) {
             return false;
         }
     }
-    sound_bytes(name).is_some()
+    let Some(bytes) = sound_bytes(name) else {
+        return false;
+    };
+    play_wav_bytes(bytes)
 }
 
 #[cfg(test)]

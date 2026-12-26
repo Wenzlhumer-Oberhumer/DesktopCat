@@ -6,11 +6,27 @@ pub fn data_dir() -> PathBuf {
         let _ = std::fs::create_dir_all(&p);
         return p;
     }
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("."));
-    let dir = base.join("Mochi");
+    #[cfg(target_os = "windows")]
+    let dir = {
+        let base = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("."));
+        base.join("Mochi")
+    };
+    #[cfg(target_os = "macos")]
+    let dir = {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        home.join("Library").join("Application Support").join("DesktopCat")
+    };
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let dir = {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("desktop-cat")
+    };
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -38,6 +54,7 @@ pub fn app_dir() -> PathBuf {
 
 pub fn pictures_dir() -> PathBuf {
     let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
         .unwrap_or_else(data_dir);
     let pic = home.join("Pictures").join("Desktop Cat");
@@ -100,5 +117,57 @@ pub fn set_autostart(on: bool) {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+pub fn set_autostart(on: bool) {
+    if is_test_mode() {
+        return;
+    }
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return };
+    let agents = home.join("Library").join("LaunchAgents");
+    let plist = agents.join("de.nairolf.desktopcat.plist");
+    if !on {
+        let _ = std::fs::remove_file(&plist);
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let _ = std::fs::create_dir_all(&agents);
+    let body = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>de.nairolf.desktopcat</string>
+  <key>ProgramArguments</key><array><string>{}</string></array>
+  <key>RunAtLoad</key><true/>
+</dict></plist>
+"#,
+        exe.display()
+    );
+    let _ = std::fs::write(&plist, body);
+}
+
+#[cfg(target_os = "linux")]
+pub fn set_autostart(on: bool) {
+    if is_test_mode() {
+        return;
+    }
+    let cfg_home = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+    let Some(cfg_home) = cfg_home else { return };
+    let dir = cfg_home.join("autostart");
+    let desktop = dir.join("desktopcat.desktop");
+    if !on {
+        let _ = std::fs::remove_file(&desktop);
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let body = format!(
+        "[Desktop Entry]\nType=Application\nName=Desktop Cat\nExec=\"{}\"\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        exe.display()
+    );
+    let _ = std::fs::write(&desktop, body);
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 pub fn set_autostart(_on: bool) {}

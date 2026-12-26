@@ -38,15 +38,25 @@ impl FontManager {
         let regular = load_font_bytes(&[
             r"C:\Windows\Fonts\segoeui.ttf",
             r"C:\Windows\Fonts\arial.ttf",
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/Library/Fonts/Arial.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            "/usr/share/fonts/noto/NotoSans-Regular.ttf",
         ])
         .unwrap_or_else(|| {
-            // Fallback minimal font from epaint_default_fonts or panic-free empty?
-            // Windows always has segoeui.ttf or arial.ttf; embed nothing extra unless needed
             Font::from_bytes(&[][..], FontSettings::default()).unwrap()
         });
         let bold = load_font_bytes(&[
             r"C:\Windows\Fonts\segoeuib.ttf",
             r"C:\Windows\Fonts\arialbd.ttf",
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+            "/Library/Fonts/Arial Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/noto/NotoSans-Bold.ttf",
         ])
         .unwrap_or_else(|| regular.clone());
         let black = load_font_bytes(&[

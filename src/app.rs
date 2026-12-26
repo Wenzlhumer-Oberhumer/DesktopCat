@@ -75,7 +75,6 @@ pub fn log_line(msg: &str) {
 
 // -- Win32 single-instance Mutex, AppUserModelID, System Tray & Popup Menu --
 
-#[cfg(target_os = "windows")]
 mod helpers;
 mod tray;
 use helpers::*;
@@ -358,6 +357,12 @@ impl App {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
+pub fn run_app(seasons_only: bool) {
+    crate::desktop_unix::run_unix_app(seasons_only);
+}
+
+#[cfg(target_os = "windows")]
 pub fn run_app(seasons_only: bool) {
     install_crash_handler();
     if std::env::args().any(|a| a == "--restore-theme") {

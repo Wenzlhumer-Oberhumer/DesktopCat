@@ -1,6 +1,6 @@
 [package]
 name = "desktop_cat"
-version = "8.1.0"
+version = "8.2.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Desktop Cat – Kylie, dein kleines Tamagotchi für den Windows-Desktop mit lokalem Qwen 3.5 4B & Saison-Welt"
@@ -38,7 +38,7 @@ eframe = { version = "0.31", default-features = false, features = ["glow", "defa
 winit = "0.30"
 qbsdiff = "1"
 
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.58"
 features = [
     "Foundation",
@@ -77,7 +77,7 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
-[build-dependencies]
+[target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
 [profile.release]

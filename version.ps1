@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][ValidateSet('patch','minor','major','check')][string]$Change,
     [string]$Title,
     [string]$Notes
@@ -23,12 +23,16 @@ $patterns = @{
     'Cargo.toml' = '(?m)^version = "' + $old + '"'
     'Cargo.lock' = '(?m)^name = "desktop_cat"\r?\nversion = "' + $old + '"'
     'installer/mochi.iss' = '(?m)^#define AppVersion "' + $old + '"'
-    'README.md' = '(?m)(?:^# Desktop Cat .* · v|Was ist neu in |release-notes-|DesktopCat-(?:Cat\+Seasons|Setup|SeasonsOnly)-)' + $old + '(?=\r?$|\?|\.md|\.exe)'
+    'web/version.json' = '"version":\s*"' + $old + '"'
+    'web/sw.js' = '(?m)^const CACHE_VERSION = "' + $old + '";'
+    'web/app.js' = '(?m)^\s*const APP_VERSION = "' + $old + '";'
+    'web/index.html' = 'id="appVersionBadge">v' + $old + '<'
+    'README.md' = '(?m)(?:^# Desktop Cat .* · v|Was ist neu in |release-notes-|DesktopCat-(?:Setup|macOS|Linux-x86_64|Android)-)' + $old + '(?=\r?$|\?|\.md|\.exe|\.dmg|\.tar\.gz|\.apk)'
 }
 $files = @{}
 foreach ($name in $patterns.Keys) {
     $body = Read-VersionFile $name
-    $expected = if ($name -eq 'README.md') { 6 } else { 1 }
+    $expected = if ($name -eq 'README.md') { 7 } else { 1 }
     if ([regex]::Matches($body, $patterns[$name]).Count -ne $expected) {
         throw "Version mismatch in $name (expected $current)"
     }

@@ -293,8 +293,18 @@ impl Config {
         // The dialog and the desktop share the same temporary file.
         let guard = self.inner.lock().unwrap();
         let Ok(payload) = serde_json::to_string_pretty(&*guard) else { return };
-        if std::fs::write(&tmp, payload).is_ok() {
-            let _ = std::fs::rename(&tmp, &self.path);
+        if std::fs::write(&tmp, &payload).is_ok() {
+            for attempt in 0..5 {
+                if std::fs::rename(&tmp, &self.path).is_ok() {
+                    return;
+                }
+                if attempt < 4 {
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+            }
+            // Fallback when Windows/AV holds the target briefly open across rename.
+            let _ = std::fs::write(&self.path, &payload);
+            let _ = std::fs::remove_file(&tmp);
         }
     }
 
@@ -471,6 +481,46 @@ mod tests {
 
         let cfg = Config::load(&path);
         assert_eq!(cfg.get_str("pet.name", ""), "Kylie");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_preserves_no_snow_and_all_user_settings() {
+        let dir = std::env::temp_dir().join(format!("dc_cfg_keep_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        let legacy = json!({
+            "pet": { "name": "Mimi", "character": "cat_luna", "scale": 1.4 },
+            "season_world": {
+                "mode": "cat_only",
+                "particles": false,
+                "snow_pileup": false,
+                "window_lights": false,
+                "desktop_wallpaper": false,
+                "windows_colors": false,
+                "effects": false,
+                "snow": { "density": 0.0, "growth": 0.0, "melt": 40.0 }
+            }
+        });
+        std::fs::write(&path, serde_json::to_string_pretty(&legacy).unwrap()).unwrap();
+
+        let cfg = Config::load(&path);
+        crate::migrate_legacy::migrate_config(&cfg);
+        let reloaded = Config::load(&path);
+        let sw = crate::season_world::SeasonWorldConfig::from_config_value(&reloaded.snapshot());
+
+        assert_eq!(reloaded.get_str("pet.name", ""), "Mimi");
+        assert_eq!(reloaded.get_str("pet.character", ""), "cat_luna");
+        assert_eq!(sw.mode, "cat_only");
+        assert!(!sw.particles);
+        assert!(!sw.window_ledges);
+        assert!(!sw.string_lights);
+        assert!(!sw.desktop_wallpaper);
+        assert!(!sw.windows_colors);
+        assert!(!sw.effects);
+        assert_eq!(sw.snow.density, 0.0);
+        assert_eq!(sw.snow.growth, 0.0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

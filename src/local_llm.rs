@@ -451,15 +451,16 @@ pub fn find_llama_server_exe() -> Option<PathBuf> {
         let server = PathBuf::from(server);
         return server.is_file().then_some(server);
     }
+    let exe_name = if cfg!(target_os = "windows") { "llama-server.exe" } else { "llama-server" };
     let dir = runtime_dir();
-    let cand = dir.join("llama-server.exe");
+    let cand = dir.join(exe_name);
     if cand.is_file() {
         return Some(cand);
     }
     // Check nested subfolder just in case
     if let Ok(rd) = std::fs::read_dir(&dir) {
         for e in rd.flatten() {
-            let p = e.path().join("llama-server.exe");
+            let p = e.path().join(exe_name);
             if p.is_file() {
                 return Some(p);
             }
@@ -1520,13 +1521,32 @@ pub fn select_llama_zip_asset(assets: &[Value]) -> Option<(String, String)> {
                 .get("browser_download_url")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            if name.ends_with(".zip") && name.contains(needle) && !url.is_empty() {
+            if (name.ends_with(".zip") || name.ends_with(".tar.gz"))
+                && name.contains(needle)
+                && !url.is_empty()
+            {
                 return Some((name.to_string(), url.to_string()));
             }
         }
         None
     };
-    pick("win-vulkan-x64").or_else(|| pick("win-cpu-x64"))
+    #[cfg(target_os = "macos")]
+    {
+        if cfg!(target_arch = "aarch64") {
+            return pick("macos-arm64").or_else(|| pick("macos-x64"));
+        }
+        return pick("macos-x64").or_else(|| pick("macos-arm64"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        return pick("ubuntu-vulkan-x64")
+            .or_else(|| pick("ubuntu-x64"))
+            .or_else(|| pick("linux-x64"));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        pick("win-vulkan-x64").or_else(|| pick("win-cpu-x64"))
+    }
 }
 
 pub fn select_hf_gguf_file(tree_items: &[Value], quant: &str) -> Option<(String, u64)> {
@@ -1694,10 +1714,23 @@ pub fn download_model(
                 continue;
             };
             let fname_str = fname.to_string_lossy().to_lowercase();
-            if fname_str == "llama-server.exe" || fname_str.ends_with(".dll") {
+            let is_runtime_bin = if cfg!(target_os = "windows") {
+                fname_str == "llama-server.exe" || fname_str.ends_with(".dll")
+            } else {
+                fname_str == "llama-server"
+                    || fname_str.ends_with(".dylib")
+                    || fname_str.ends_with(".so")
+                    || fname_str.contains(".so.")
+            };
+            if is_runtime_bin {
                 let out_path = target_dir.join(fname);
                 let mut out_f = std::fs::File::create(&out_path).map_err(|e| format!("Extract create: {e}"))?;
                 std::io::copy(&mut entry, &mut out_f).map_err(|e| format!("Extract copy: {e}"))?;
+                #[cfg(unix)]
+                if fname_str == "llama-server" {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(0o755));
+                }
             }
         }
         let _ = std::fs::remove_file(&zip_path);
@@ -1979,14 +2012,36 @@ mod tests {
 
     #[test]
     fn asset_matchers_pick_vulkan_and_q4_k_m() {
-        let llama_assets = vec![
-            json!({"name": "llama-b1234-bin-win-cpu-x64.zip", "browser_download_url": "https://x/cpu.zip"}),
-            json!({"name": "llama-b1234-bin-win-vulkan-x64.zip", "browser_download_url": "https://x/vk.zip"}),
-        ];
-        assert_eq!(
-            select_llama_zip_asset(&llama_assets).unwrap().0,
-            "llama-b1234-bin-win-vulkan-x64.zip"
-        );
+        #[cfg(target_os = "windows")]
+        {
+            let llama_assets = vec![
+                json!({"name": "llama-b1234-bin-win-cpu-x64.zip", "browser_download_url": "https://x/cpu.zip"}),
+                json!({"name": "llama-b1234-bin-win-vulkan-x64.zip", "browser_download_url": "https://x/vk.zip"}),
+            ];
+            assert_eq!(
+                select_llama_zip_asset(&llama_assets).unwrap().0,
+                "llama-b1234-bin-win-vulkan-x64.zip"
+            );
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let llama_assets = vec![
+                json!({"name": "llama-b1234-bin-macos-arm64.zip", "browser_download_url": "https://x/mac.zip"}),
+                json!({"name": "llama-b1234-bin-macos-x64.zip", "browser_download_url": "https://x/macx64.zip"}),
+            ];
+            assert!(select_llama_zip_asset(&llama_assets).unwrap().0.contains("macos-"));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let llama_assets = vec![
+                json!({"name": "llama-b1234-bin-ubuntu-x64.zip", "browser_download_url": "https://x/lin.zip"}),
+                json!({"name": "llama-b1234-bin-ubuntu-vulkan-x64.zip", "browser_download_url": "https://x/linvk.zip"}),
+            ];
+            assert_eq!(
+                select_llama_zip_asset(&llama_assets).unwrap().0,
+                "llama-b1234-bin-ubuntu-vulkan-x64.zip"
+            );
+        }
 
         let hf_tree = vec![
             json!({"type": "file", "path": "mmproj-F16.gguf", "size": 100}),

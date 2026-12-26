@@ -191,6 +191,37 @@ pub fn is_trusted_url(url: &str) -> bool {
     TRUSTED_PREFIXES.iter().any(|p| url.starts_with(p))
 }
 
+/// Returns the expected release asset filename for a target OS/arch pair.
+pub fn platform_asset_name(os: &str, arch: &str, version: &str) -> String {
+    match os {
+        "windows" => format!("DesktopCat-Setup-{version}.exe"),
+        "macos" => format!("DesktopCat-macOS-{version}.dmg"),
+        "linux" => format!("DesktopCat-Linux-{arch}-{version}.tar.gz"),
+        _ => format!("DesktopCat-Setup-{version}.exe"),
+    }
+}
+
+pub fn current_platform_asset_name(version: &str) -> String {
+    platform_asset_name(std::env::consts::OS, std::env::consts::ARCH, version)
+}
+
+fn find_platform_asset(assets: &[Value], new_version: &str) -> Option<(String, String, String)> {
+    let want = current_platform_asset_name(new_version);
+    let item = assets.iter().find(|a| a.get("name").and_then(|v| v.as_str()) == Some(want.as_str()))?;
+    let url = item.get("browser_download_url").and_then(|v| v.as_str())?.to_string();
+    let sha_name = format!("{want}.sha256");
+    let sha_url = assets
+        .iter()
+        .find(|a| a.get("name").and_then(|v| v.as_str()) == Some(sha_name.as_str()))
+        .and_then(|a| a.get("browser_download_url").and_then(|v| v.as_str()))
+        .unwrap_or("")
+        .to_string();
+    if url.is_empty() {
+        return None;
+    }
+    Some((want, url, sha_url))
+}
+
 /// `beta` = also offer GitHub pre-releases (beta channel, #25).
 pub fn check_latest_release(repo: Option<&str>, beta: bool) -> UpdateCheckResult {
     let repo = repo.unwrap_or(UPDATE_REPO);
@@ -242,36 +273,32 @@ pub fn check_latest_release(repo: Option<&str>, beta: bool) -> UpdateCheckResult
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
-    let mut setup_name = String::new();
-    let mut setup_url = String::new();
-    for a in &assets {
-        let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
-        if name.starts_with("DesktopCat-Setup-") && name.ends_with(".exe") {
-            setup_name = name.to_string();
-            setup_url = a
-                .get("browser_download_url")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            break;
+    let new_version = tag.trim_start_matches(['v', 'V']).to_string();
+    let Some((setup_name, setup_url, mut sha_url)) = find_platform_asset(&assets, &new_version) else {
+        return UpdateCheckResult::Error {
+            error: format!(
+                "Im Release fehlt {} fuer dieses Betriebssystem.",
+                current_platform_asset_name(&new_version)
+            ),
+        };
+    };
+    if sha_url.is_empty() {
+        // Fallback: GitHub API provides `digest: "sha256:..."` directly on each release asset.
+        if let Some(d) = assets
+            .iter()
+            .find(|a| a.get("name").and_then(|v| v.as_str()) == Some(setup_name.as_str()))
+            .and_then(|a| a.get("digest").and_then(|v| v.as_str()))
+            .and_then(|s| s.strip_prefix("sha256:"))
+        {
+            sha_url = format!("digest:{d}");
         }
     }
-    let sha_name = format!("{setup_name}.sha256");
-    let sha_url = assets
-        .iter()
-        .find(|a| a.get("name").and_then(|v| v.as_str()) == Some(sha_name.as_str()))
-        .and_then(|a| a.get("browser_download_url").and_then(|v| v.as_str()))
-        .unwrap_or("")
-        .to_string();
-
     if setup_url.is_empty() || sha_url.is_empty() {
         return UpdateCheckResult::Error {
-            error: "Im Release fehlt DesktopCat-Setup-*.exe oder die passende .sha256-Datei."
-                .to_string(),
+            error: format!("Im Release fehlt {setup_name} oder die passende SHA-256-Pruefsumme."),
         };
     }
 
-    let new_version = tag.trim_start_matches(['v', 'V']).to_string();
     UpdateCheckResult::Available {
         patches: find_patches(&assets, &new_version),
         version: new_version,
@@ -305,7 +332,7 @@ fn latest_release_via_redirect(agent: &ureq::Agent, repo: &str, ua: &str) -> Res
     if tag.is_empty() {
         return Err(format!("Kein Release-Tag in {final_url}"));
     }
-    let setup = format!("DesktopCat-Setup-{}.exe", tag.trim_start_matches(['v', 'V']));
+    let setup = current_platform_asset_name(tag.trim_start_matches(['v', 'V']));
     let base = format!("https://github.com/{repo}/releases/download/{tag}/");
     Ok(serde_json::json!({
         "tag_name": tag,
@@ -330,34 +357,43 @@ pub fn download_and_verify(
     if sha_url.is_empty() {
         return Err("Keine SHA256-Pruefsumme vorhanden - Update abgebrochen.".to_string());
     }
-    if !is_trusted_url(sha_url) {
-        return Err("SHA256-URL ist nicht vertrauenswuerdig.".to_string());
-    }
-
     let ua = format!("DesktopCat/{VERSION}");
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(8))
         .timeout(Duration::from_secs(30))
         .build();
 
-    let sha_resp = agent
-        .get(sha_url)
-        .set("User-Agent", &ua)
-        .call()
-        .map_err(|e| format!("Konnte SHA256-Datei nicht laden: {e}"))?;
-    let sha_text = sha_resp
-        .into_string()
-        .map_err(|e| format!("SHA256 lesen fehlgeschlagen: {e}"))?;
-    let expected_hash = sha_text
-        .trim_start_matches('\u{feff}')
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_lowercase();
+    let expected_hash = if let Some(inline) = sha_url.strip_prefix("digest:") {
+        inline.trim().to_lowercase()
+    } else {
+        if !is_trusted_url(sha_url) {
+            return Err("SHA256-URL ist nicht vertrauenswuerdig.".to_string());
+        }
+        let sha_resp = agent
+            .get(sha_url)
+            .set("User-Agent", &ua)
+            .call()
+            .map_err(|e| format!("Konnte SHA256-Datei nicht laden: {e}"))?;
+        let sha_text = sha_resp
+            .into_string()
+            .map_err(|e| format!("SHA256 lesen fehlgeschlagen: {e}"))?;
+        sha_text
+            .trim_start_matches('\u{feff}')
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_lowercase()
+    };
 
     let dest_dir = std::env::temp_dir();
-    let dest_file = dest_dir.join(format!("DesktopCat-Setup-{version}.exe"));
-    let temp_dest = dest_dir.join(format!("DesktopCat-Setup-{version}.exe.part"));
+    let asset_name = setup_url
+        .rsplit('/')
+        .next()
+        .filter(|n| !n.is_empty() && !n.contains(['?', '#']))
+        .map(str::to_string)
+        .unwrap_or_else(|| current_platform_asset_name(version));
+    let dest_file = dest_dir.join(&asset_name);
+    let temp_dest = dest_dir.join(format!("{asset_name}.part"));
 
     let resp = agent
         .get(setup_url)
@@ -416,6 +452,7 @@ pub fn download_and_verify(
     Ok(dest_file)
 }
 
+#[cfg(target_os = "windows")]
 pub fn launch_installer(setup_exe: &Path) -> std::io::Result<()> {
     Command::new(setup_exe)
         .args([
@@ -426,6 +463,52 @@ pub fn launch_installer(setup_exe: &Path) -> std::io::Result<()> {
             "/NORESTARTAPPLICATIONS",
         ])
         .spawn()?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn launch_installer(dmg_path: &Path) -> std::io::Result<()> {
+    Command::new("open").arg(dmg_path).spawn()?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn launch_installer(tar_gz: &Path) -> std::io::Result<()> {
+    let me = std::env::current_exe()?;
+    let dir = me.parent().unwrap_or_else(|| Path::new("."));
+    let stage = std::env::temp_dir().join(format!("desktopcat-upd-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&stage);
+    std::fs::create_dir_all(&stage)?;
+    let status = Command::new("tar")
+        .args(["-xzf"])
+        .arg(tar_gz)
+        .args(["-C"])
+        .arg(&stage)
+        .status()?;
+    if !status.success() {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(std::io::Error::new(std::io::ErrorKind::Other, "tar extract failed"));
+    }
+    let new_bin = stage.join("DesktopCat");
+    if new_bin.is_file() {
+        let old = dir.join("DesktopCat.old");
+        let _ = std::fs::remove_file(&old);
+        let _ = std::fs::rename(&me, &old);
+        if std::fs::copy(&new_bin, &me).is_ok() {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&me, std::fs::Permissions::from_mode(0o755));
+            let _ = Command::new(&me).spawn();
+        } else {
+            let _ = std::fs::rename(&old, &me);
+            let _ = Command::new("xdg-open").arg(tar_gz.parent().unwrap_or(tar_gz)).spawn();
+        }
+    }
+    let _ = std::fs::remove_dir_all(&stage);
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+pub fn launch_installer(_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
@@ -487,5 +570,8 @@ mod tests {
         assert!(is_trusted_url("https://github.com/foo/bar"));
         assert!(is_trusted_url("https://objects.githubusercontent.com/abc"));
         assert!(!is_trusted_url("https://evil.example.com/setup.exe"));
+        assert_eq!(platform_asset_name("windows", "x86_64", "8.2.0"), "DesktopCat-Setup-8.2.0.exe");
+        assert_eq!(platform_asset_name("macos", "aarch64", "8.2.0"), "DesktopCat-macOS-8.2.0.dmg");
+        assert_eq!(platform_asset_name("linux", "x86_64", "8.2.0"), "DesktopCat-Linux-x86_64-8.2.0.tar.gz");
     }
 }

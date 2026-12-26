@@ -108,7 +108,18 @@ impl App {
                     if let Some(intent) = crate::season_world::snow::parse_chat_intent(&user_msg) {
                         let (p, reply) = intent.apply(crate::season_world::snow::SnowProfile::from_cfg(cfg));
                         p.store(&cfg);
+                        if matches!(intent, crate::season_world::snow::ChatIntent::Preset("off")) {
+                            cfg.set_bool("season_world.particles", false);
+                            season_world.clear_ledges();
+                        } else {
+                            cfg.set_bool("season_world.particles", true);
+                        }
                         cfg.save();
+                        let mut swc = SeasonWorldConfig::from_config_value(&cfg.snapshot());
+                        if self.seasons_only {
+                            swc.mode = "world_only".to_string();
+                        }
+                        season_world.apply_config(&swc, pet.always_on_top);
                         season_world.set_snow(p);
                         dialogs.push_chat_reply(&reply);
                         if !cat_fullscreen_hidden {
