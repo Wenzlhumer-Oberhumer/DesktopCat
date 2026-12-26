@@ -1300,7 +1300,19 @@ mod imp_unix {
     pub struct Presenter;
 
     impl Presenter {
+        pub fn hwnd(&self) -> isize { 0 }
         pub fn present(&mut self, _pm: &Pixmap, _x: i32, _y: i32, _global_alpha: f32) {}
+        pub fn present_gpu(
+            &mut self,
+            _target: &mut crate::gfx::d2d::GpuTarget,
+            _w: i32,
+            _h: i32,
+            _x: i32,
+            _y: i32,
+            _draw: impl FnOnce(&mut crate::gfx::Canvas),
+        ) -> bool {
+            false
+        }
     }
 
     impl LayeredWindow {

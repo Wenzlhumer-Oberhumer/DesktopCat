@@ -83,7 +83,7 @@ impl UnixApp {
             seasons_only,
             page: if seasons_only { Some(DialogPage::SeasonHub) } else { None },
             char_state: dialogs::character_tree::CharacterTreeState::from_cfg(&cfg),
-            preview: PreviewTexture::default(),
+            preview: PreviewTexture::new(),
             season_particles: Vec::new(),
             bubbles: Vec::new(),
             bubbles_active: false,

@@ -736,6 +736,16 @@ pub fn angle_sin(deg: f32) -> f32 {
 #[cfg(target_os = "windows")]
 pub mod d2d;
 
+#[cfg(not(target_os = "windows"))]
+pub mod d2d {
+    pub struct GpuTarget;
+    impl GpuTarget {
+        pub fn new(_hwnd: isize, _w: u32, _h: u32) -> Option<Self> {
+            None
+        }
+    }
+}
+
 /// GPU overlay rendering on/off (cfg "gfx.gpu", default on); read by the render workers.
 pub static GPU_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 

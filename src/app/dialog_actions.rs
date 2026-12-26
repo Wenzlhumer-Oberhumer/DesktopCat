@@ -215,6 +215,7 @@ impl App {
         self.post_signal.set(None);
         self.post_signal.news = false;
         self.last_story_t = crate::ago(Duration::from_secs(6));
+        #[cfg(target_os = "windows")]
         if let Some(tray) = &mut self.tray_host {
             tray.menu = None;
         }
