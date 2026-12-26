@@ -77,12 +77,13 @@ impl UnixApp {
                 let _ = tx.send(UnixBg::Update(check_latest_release(None, beta)));
             });
         }
+        let char_state = dialogs::character_tree::CharacterTreeState::from_cfg(&cfg);
         Self {
             cfg,
             store,
             seasons_only,
             page: if seasons_only { Some(DialogPage::SeasonHub) } else { None },
-            char_state: dialogs::character_tree::CharacterTreeState::from_cfg(&cfg),
+            char_state,
             preview: PreviewTexture::new(),
             season_particles: Vec::new(),
             bubbles: Vec::new(),
