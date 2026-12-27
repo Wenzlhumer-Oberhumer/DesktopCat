@@ -389,7 +389,7 @@ impl App {
                 store.set_stat("quest_toast", "");
                 if !cat_fullscreen_hidden {
                     let (ax, ay) = pet.physics.head_anchor();
-                    bubble.show(&format!("🎯 Quest geschafft: {q}! 🍪"), ax, ay, Some(6.0));
+                    bubble.show(&format!("🎯 {} {q}! 🍪", crate::dialogs::bi("Quest geschafft:", "Quest done:")), ax, ay, Some(6.0));
                 }
             }
             global_qwen_manager().check_idle_unload(&cfg);

@@ -1,4 +1,5 @@
 use super::*;
+use crate::dialogs::bi;
 
 impl App {
     /// Results of background threads (AI, weather, updater).
@@ -134,15 +135,15 @@ impl App {
                     };
                     update_prompt.show(
                         UpdatePromptInfo {
-                            title: format!("Update v{version} verfügbar!"),
+                            title: format!("{} v{version}", bi("Es gibt ein Update:", "There’s an update:")),
                             body: if notes.is_empty() {
-                                "Eine neue Version von Desktop Cat steht bereit.".to_string()
+                                bi("Eine neue Version von Desktop Cat steht bereit.", "A new version of Desktop Cat is ready.").to_string()
                             } else {
                                 notes
                             },
-                            install_label: "Jetzt installieren".to_string(),
-                            later_label: "Später".to_string(),
-                            downloading_label: "Lade herunter...".to_string(),
+                            install_label: bi("Jetzt installieren", "Install now").to_string(),
+                            later_label: bi("Später", "Later").to_string(),
+                            downloading_label: bi("Lade herunter …", "Downloading …").to_string(),
                         },
                         ax,
                         ay,
