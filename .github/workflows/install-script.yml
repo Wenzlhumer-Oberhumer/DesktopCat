@@ -51,6 +51,7 @@ jobs:
           Stop-Cat
           Set-Content "$data\qa-marker.txt" 'keep'
           # A stale value: only an installer run with the autostart task rewrites it.
+          if (!(Test-Path $run)) { New-Item $run -Force | Out-Null } # newer runner images start without it
           Set-ItemProperty $run -Name 'Desktop Cat' -Value 'stale'
           Invoke-Expression $source
           Assert ((Get-ItemProperty $run).'Desktop Cat' -eq "`"$app`"") 'update keeps autostart on'
