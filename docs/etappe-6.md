@@ -13,7 +13,7 @@
 
 ## Tastatur
 
-Erreichbar sind Kylie, Post, Notizzettel, Möbel, Körbchen, Wollknäuel, Spielzeug, Schneeball, Seifenblasen, Begleiter, Fundstücke, Saison-Objekte und alle Kärtchen. Menüpunkte im Infobereich stehen auch in Kylies Menü.
+Erreichbar sind Kylie, Post, Notizzettel, Möbel, Körbchen, Wollknäuel, Spielzeug, Schneeball, Seifenblasen, Begleiter, Fundstücke, Saison-Objekte und alle Kärtchen. Im Dorf steht jede Stelle, die man anklicken kann, auch als Knopf auf dem Kärtchen. Menüpunkte im Infobereich stehen auch in Kylies Menü.
 
 Bewusst nur mit der Maus: der Laserpointer und der Wind in den Flocken, denn beide folgen dem Mauszeiger. Streicheln geht ohne Maus über Kylies Welt.
 
@@ -23,8 +23,8 @@ Release-Build 8.3.0 mit einem Spielstand aus 8.2.0, Winter mit Flocken, KI aus, 
 
 | | Volle Bewegung | Sparmodus | Ruhe (alles ausgeblendet) |
 | --- | --- | --- | --- |
-| Grafikkarte zeichnet | 1,7 % | 0,8 % | 0,0 % |
-| Prozessor zeichnet (`gfx.gpu` aus) | 4,7 % | 2,0 % | – |
+| `gfx.gpu` an (Standard) | 1,7 % | 0,8 % | 0,0 % |
+| `gfx.gpu` aus | 4,7 % | 2,0 % | – |
 
 Gemessen am 27.12.2026 auf einem schnellen Desktop-PC in einer getrennten Remote-Sitzung. Aussagekräftig ist das Verhältnis: Der Sparmodus braucht weniger als die Hälfte. Mit früheren Werten (8.0.0) lässt sich das nicht vergleichen.
 

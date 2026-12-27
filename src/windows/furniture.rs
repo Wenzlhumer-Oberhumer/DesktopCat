@@ -57,7 +57,8 @@ fn sway(kind: &str) -> f32 {
 /// Width and height of a thing `t` seconds after it touched the floor: flat, tall, still.
 fn settle(t: f32) -> (f32, f32) {
     let k = 0.16 * (-7.0 * t).exp() * (t * 17.0).cos();
-    (1.0 + k * 0.6, 1.0 - k)
+    // Never wider than at rest: rugs already fill their window.
+    ((1.0 + k * 0.6).min(1.0), 1.0 - k)
 }
 
 impl Furniture {
@@ -417,6 +418,34 @@ mod tests {
             }
             if let Some(twin) = seen.insert(pm.data().to_vec(), *id) {
                 panic!("{id} and {twin} share a picture");
+            }
+        }
+    }
+
+    /// Leaning and squashed pieces stay inside their window, or an edge would be cut off.
+    #[test]
+    fn moving_furniture_is_not_cut_off() {
+        let dir = std::env::var("DESKTOPCAT_SHEET").ok();
+        if let Some(dir) = &dir {
+            for (n, hunger) in [("bed_full", 80.0), ("bed_empty", 10.0)] {
+                let _ = std::fs::write(format!("{dir}/{n}.png"), crate::windows::bed_window::picture(hunger).encode_png().unwrap());
+            }
+        }
+        let rim = |pm: &tiny_skia::Pixmap| {
+            let (w, h) = (pm.width(), pm.height());
+            pm.pixels().iter().enumerate().filter(|(i, p)| {
+                let (x, y) = (*i as u32 % w, *i as u32 / w);
+                p.alpha() > 200 && (x == 0 || y == 0 || x == w - 1 || y == h - 1)
+            }).count()
+        };
+        for id in ["f_ballons", "home:plant", "t02_blumentopf", "g05_vase", "m_halloween", "m_spring", "m_autumn", "home:rug", "home:tree", "s_tram"] {
+            let still = rim(&super::render(id, false, false));
+            for (n, angle, size) in [("l", -super::sway(id), (1.0, 1.0)), ("r", super::sway(id), (1.0, 1.0)), ("flat", 0.0, super::settle(0.0)), ("tall", 0.0, super::settle(0.18))] {
+                let pm = super::render_moved(id, false, false, angle, size);
+                if let Some(dir) = &dir {
+                    let _ = std::fs::write(format!("{dir}/move_{}_{n}.png", id.replace(':', "_")), pm.encode_png().unwrap());
+                }
+                assert!(rim(&pm) <= still, "{id} {n}: {} pixels at the edge, {still} at rest", rim(&pm));
             }
         }
     }

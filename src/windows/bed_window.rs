@@ -149,9 +149,12 @@ impl BedWindow {
         if !self.visible_enabled {
             return;
         }
-        let Some(mut pm) = Pixmap::new(BED_W as u32, BED_H as u32) else {
-            return;
-        };
+        self.win.present(&picture(self.hunger), self.x, self.y, 1.0);
+    }
+}
+
+pub(crate) fn picture(hunger: f32) -> Pixmap {
+        let mut pm = Pixmap::new(BED_W as u32, BED_H as u32).unwrap();
         let mut c = Canvas::new(&mut pm);
 
         c.draw_ellipse_center(
@@ -238,7 +241,7 @@ impl BedWindow {
             None,
         );
 
-        if self.hunger >= 40.0 {
+        if hunger >= 40.0 {
             let kib = Brush::Solid(Color::from_rgba8(168, 108, 64, 255));
             for (dx, dy) in [(-4.0, 0.5), (0.0, -0.5), (4.0, 0.5), (-2.0, 1.5), (2.5, 1.5)] {
                 c.draw_ellipse_center(bx + dx, by + dy, 2.1, 2.1, Some(&kib), None);
@@ -253,6 +256,5 @@ impl BedWindow {
             );
         }
 
-        self.win.present(&pm, self.x, self.y, 1.0);
-    }
+        pm
 }

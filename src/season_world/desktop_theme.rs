@@ -3061,7 +3061,7 @@ mod tests {
         assert_eq!(legacy.explorer_accent.accent_palette, None);
 
         // Also test file save + load roundtrip in a temporary directory
-        let tmp_dir = std::env::temp_dir().join("desktopcat_theme_backup_test");
+        let tmp_dir = std::env::temp_dir().join(format!("desktopcat_theme_backup_test_{}", std::process::id()));
         let tmp_file = tmp_dir.join("original_windows_theme.json");
         save_backup_to_path(&tmp_file, &orig).expect("save backup file");
         let loaded = load_backup_from_path(&tmp_file).expect("load backup file");
