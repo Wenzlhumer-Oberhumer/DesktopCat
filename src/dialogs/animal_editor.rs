@@ -34,6 +34,17 @@ pub fn show(ui: &mut egui::Ui, look: &mut CustomChar, preview: &mut PreviewTextu
             }
         }
     });
+    let from_mods: Vec<_> = crate::mods::all().mods.iter().flat_map(|m| &m.animals).collect();
+    if !from_mods.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(bi("🧩 Aus Mods", "🧩 From mods"));
+            for (name, theirs) in from_mods {
+                if ui.selectable_label(look == theirs, name.get(is_en())).clicked() {
+                    *look = theirs.clone();
+                }
+            }
+        });
+    }
     preview.show(ui, &ctx, &look.id(), &[], 132.0);
     let labels = look.labels();
     egui::Grid::new("own_colors").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {

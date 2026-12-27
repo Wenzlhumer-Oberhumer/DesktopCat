@@ -272,6 +272,13 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
     if super::furniture_art::draw(c, kind, on) {
         return;
     }
+    if let Some((_, pic)) = crate::mods::item(kind) {
+        // Fits the box, stands on the floor.
+        let k = (96.0 / pic.width() as f32).min(118.0 / pic.height() as f32);
+        let (w, h) = (pic.width() as f32 * k, pic.height() as f32 * k);
+        c.draw_pixmap_at(pic, 48.0 - w / 2.0, 118.0 - h, w, h, 1.0);
+        return;
+    }
     match kind {
         "fruehstueckstisch" | "lieferkorb" | "leuchtende_fensterbank" | "t02_taktgeber" |
         "t02_blumentopf" | "t09_nachrichtenschal" | "t09_neunte_naht" | "g20_matte" => story_drawing(c, kind, on),

@@ -75,6 +75,39 @@ pub struct MemoryStore {
     epoch: Arc<AtomicU64>,
     sandbox: Arc<AtomicBool>,
     mode_revision: Arc<AtomicU64>,
+    /// The main database's connection between two uses: opening the file anew for every
+    /// question cost far more than the question.
+    idle: Arc<Mutex<Option<Connection>>>,
+}
+
+/// A connection that goes back to `idle` when it is done.
+struct Conn {
+    db: Option<Connection>,
+    home: Option<Arc<Mutex<Option<Connection>>>>,
+}
+
+impl std::ops::Deref for Conn {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        self.db.as_ref().expect("only drop takes it")
+    }
+}
+
+impl std::ops::DerefMut for Conn {
+    fn deref_mut(&mut self) -> &mut Connection {
+        self.db.as_mut().expect("only drop takes it")
+    }
+}
+
+impl Drop for Conn {
+    fn drop(&mut self) {
+        // One left inside a transaction (a panic) is closed instead: that rolls it back.
+        if let (Some(db), Some(home)) = (self.db.take().filter(|db| db.is_autocommit()), &self.home) {
+            if let Ok(mut idle) = home.lock() {
+                *idle = Some(db);
+            }
+        }
+    }
 }
 
 /// Read from the transaction's own connection so a stale dialog cannot apply a
@@ -182,6 +215,7 @@ impl MemoryStore {
             epoch: Arc::default(),
             sandbox: Arc::default(),
             mode_revision: Arc::default(),
+            idle: Arc::default(),
         };
         store.init_db()?;
         Ok(store)
@@ -251,20 +285,29 @@ impl MemoryStore {
         Ok(())
     }
 
-    fn game_conn(&self) -> rusqlite::Result<Connection> {
+    fn game_conn(&self) -> rusqlite::Result<Conn> {
         if self.game_profile() == "main" {
             return self.conn();
         }
         let db = Connection::open_with_flags(self.path.with_extension("sandbox.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         db.busy_timeout(std::time::Duration::from_secs(10))?;
+        #[cfg(test)]
+        db.execute_batch("PRAGMA synchronous=OFF")?;
         self.attach_story(&db)?;
-        Ok(db)
+        Ok(Conn { db: Some(db), home: None })
     }
 
-    fn conn(&self) -> rusqlite::Result<Connection> {
+    fn conn(&self) -> rusqlite::Result<Conn> {
+        let home = Some(self.idle.clone());
+        if let Some(db) = self.idle.lock().ok().and_then(|mut i| i.take()) {
+            return Ok(Conn { db: Some(db), home });
+        }
         let c = Connection::open(&self.path)?;
         c.busy_timeout(std::time::Duration::from_secs(10))?;
-        Ok(c)
+        // Waiting for the disk at every commit was most of the test suite's time.
+        #[cfg(test)]
+        c.execute_batch("PRAGMA synchronous=OFF")?;
+        Ok(Conn { db: Some(c), home })
     }
 
     fn init_db(&self) -> rusqlite::Result<()> {
@@ -573,7 +616,7 @@ impl MemoryStore {
     }
 
     // Chat and learning stay global, including the diary derived from messages.
-    fn stat_conn(&self, key: &str) -> rusqlite::Result<Connection> {
+    fn stat_conn(&self, key: &str) -> rusqlite::Result<Conn> {
         if key.starts_with("diary:") { self.conn() } else { self.game_conn() }
     }
 

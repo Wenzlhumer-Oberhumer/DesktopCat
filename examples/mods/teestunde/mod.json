@@ -1,0 +1,66 @@
+{
+  "format": 1,
+  "name": { "de": "Teestunde", "en": "Tea time" },
+  "author": "Desktop Cat",
+  "about": {
+    "de": "Ein Teewagen fürs Wohnzimmer, Fuchs Matcha und eine kleine Geschichte. Das Beispiel zum Abschauen für eigene Mods.",
+    "en": "A tea trolley for the living room, Matcha the fox and a little story. The example to copy from for your own mods."
+  },
+  "furniture": [
+    { "id": "teewagen", "name": { "de": "Teewagen", "en": "Tea trolley" }, "price": 24, "image": "teewagen.png" }
+  ],
+  "animals": [
+    { "name": { "de": "Matcha der Fuchs", "en": "Matcha the fox" }, "code": "DCAT2:fox:2E3B24.A9C77E.FBF8E6.3B4A2C.E9A15B:none:6F8F4A:" },
+    { "name": { "de": "Zucker die Häsin", "en": "Sugar the bunny" }, "code": "DCAT2:bunny:4A4048.FBF6F2.F4B8C4:spots:EAD9D2:bow" }
+  ],
+  "story": [
+    {
+      "id": "besuch",
+      "title": { "de": "Ein Klappern im Flur", "en": "A rattle in the hall" },
+      "steps": [
+        { "t": "dir", "de": "Im Flur klappert Geschirr. Es klappert näher.", "en": "Crockery rattles in the hall. It rattles closer." },
+        { "t": "say", "who": "kylie", "de": "Das ist nicht unser Geschirr. Unseres klappert tiefer.", "en": "That isn’t our crockery. Ours has a lower rattle." },
+        { "t": "say", "who": "matcha", "name": { "de": "Matcha", "en": "Matcha" }, "de": "Verzeihung! Ich suche jemanden, der Zeit für eine Tasse hat. Die letzten drei Türen waren sehr in Eile.", "en": "Pardon me! I’m looking for someone with time for a cup. The last three doors were in a great hurry." },
+        {
+          "t": "choice", "key": "sorte",
+          "prompt": { "de": "Was darf es sein?", "en": "What will it be?" },
+          "opts": [
+            { "v": "minze", "de": "Minztee", "en": "Mint tea", "reply": [ { "t": "say", "who": "matcha", "name": { "de": "Matcha", "en": "Matcha" }, "de": "Frisch vom Fensterbrett. Das Fensterbrett weiß davon.", "en": "Fresh from the windowsill. The windowsill knows about it." } ] },
+            { "v": "kakao", "de": "Eigentlich lieber Kakao", "en": "Cocoa, actually", "reply": [ { "t": "say", "who": "matcha", "name": { "de": "Matcha", "en": "Matcha" }, "de": "Kakao ist Tee für Leute, die es ernst meinen.", "en": "Cocoa is tea for people who mean it." } ] }
+          ]
+        },
+        { "t": "say", "who": "kylie", "when": "sorte=kakao", "de": "Für mich auch einen. Mit Sahne bis zur Nasenspitze.", "en": "One for me too. With cream up to the tip of my nose." },
+        { "t": "action", "id": "einschenken", "de": "🫖 Einschenken", "en": "🫖 Pour", "done": { "de": "Der Dampf malt kurz eine Pfote in die Luft.", "en": "For a moment the steam draws a paw in the air." } },
+        { "t": "inc", "key": "tassen" }
+      ]
+    },
+    {
+      "id": "loeffel",
+      "title": { "de": "Der vierte Löffel", "en": "The fourth spoon" },
+      "steps": [
+        { "t": "dir", "de": "Auf dem Wagen liegen vier Löffel. Am Tisch sitzen drei.", "en": "Four spoons lie on the trolley. Three sit at the table." },
+        { "t": "puzzle", "id": "loeffel" },
+        { "t": "say", "who": "matcha", "name": { "de": "Matcha", "en": "Matcha" }, "de": "Ich decke immer für einen mehr. Meistens kommt dann auch einer.", "en": "I always set one more place. Usually someone comes, too." },
+        { "t": "say", "who": "kylie", "when": "tassen>=1", "de": "Dann bleibt der Löffel liegen. Und die Tür einen Spalt offen.", "en": "Then the spoon stays. And the door stays open a crack." },
+        { "t": "note", "de": "Gutschein für eine Tasse.\nGilt immer. Auch bei Regen.\n– Matcha", "en": "Good for one cup.\nValid always. Even in the rain.\n– Matcha" }
+      ]
+    }
+  ],
+  "puzzles": [
+    {
+      "id": "loeffel",
+      "easy": {
+        "q": { "de": "Für wen ist der vierte Löffel?", "en": "Who is the fourth spoon for?" },
+        "opts": [ { "de": "Für die Zuckerdose", "en": "For the sugar bowl" }, { "de": "Für den nächsten Gast", "en": "For the next guest" }, { "de": "Zum Klappern", "en": "For rattling" } ],
+        "answer": 1
+      },
+      "hard": {
+        "q": { "de": "In den Löffelstiel ist ein Wort geritzt, von hinten nach vorn: TSAG. Für wen ist er?", "en": "A word is scratched into the handle, back to front: TSEUG. Who is it for?" },
+        "kind": "text",
+        "data": { "shown": { "de": "TSAG", "en": "TSEUG" }, "answers": ["GAST"], "answers_en": ["GUEST"] }
+      },
+      "hints": [ { "de": "Lies den Stiel vom anderen Ende her.", "en": "Read the handle from the other end." } ],
+      "solution": { "de": "Von hinten gelesen steht dort GAST.\nDer Löffel wartet auf den nächsten.", "en": "Read backwards it says GUEST.\nThe spoon waits for the next one." }
+    }
+  ]
+}

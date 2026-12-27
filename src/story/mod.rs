@@ -318,7 +318,7 @@ impl Book {
         self.scenes.iter().find(|s| s.id == id)
     }
     pub fn puzzle(&self, id: &str) -> Option<&Puzzle> {
-        self.puzzles.iter().find(|p| p.id == id)
+        self.puzzles.iter().find(|p| p.id == id).or_else(|| crate::mods::find_puzzle(id))
     }
     pub fn thread(&self, thread: &str) -> impl Iterator<Item = &Scene> {
         let t = thread.to_string();
@@ -583,8 +583,9 @@ impl<'a> Story<'a> {
         if self.done(&s.id) {
             return false;
         }
-        let b = book();
-        let prev = b.scenes.iter().take_while(|x| x.id != s.id).filter(|x| x.thread == s.thread).last();
+        // A mod's chapters follow each other just like a thread of the book.
+        let all = crate::mods::scenes_of(&s.thread).unwrap_or(&book().scenes);
+        let prev = all.iter().take_while(|x| x.id != s.id).filter(|x| x.thread == s.thread).last();
         if s.thread != "days" && prev.is_some_and(|p| !self.done(&p.id)) {
             return false;
         }
@@ -873,7 +874,7 @@ impl<'a> Story<'a> {
     /// (`keys_with_prefix` is in writing order). H10A to H10C sit in two scenes: the one that is
     /// waiting at the puzzle wins.
     pub fn last_puzzle(&self) -> Option<(&'static Puzzle, &'static Scene)> {
-        let id = self.get("last_puzzle").filter(|id| book().puzzle(id).is_some()).or_else(|| self.keys_with_prefix("solved:").pop().map(|(k, _)| k["solved:".len()..].to_string()))?;
+        let id = self.get("last_puzzle").filter(|id| !id.starts_with("mod:") && book().puzzle(id).is_some()).or_else(|| self.keys_with_prefix("solved:").into_iter().rfind(|(k, _)| !k.starts_with("solved:mod:")).map(|(k, _)| k["solved:".len()..].to_string()))?;
         let has = |s: &&Scene| s.steps.iter().any(|x| matches!(&x.kind, StepKind::Puzzle { id: p } if *p == id));
         let scenes = || book().scenes.iter().filter(has);
         let scene = scenes().find(|s| self.started(&s.id) && !self.done(&s.id)).or_else(|| scenes().next())?;

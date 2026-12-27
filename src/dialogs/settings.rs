@@ -285,6 +285,45 @@ fn transfer_card(ui: &mut egui::Ui, cfg: &Config, t: &mut Transfer, actions: &mu
     });
 }
 
+fn mods_card(ui: &mut egui::Ui, actions: &mut Vec<DialogAction>) {
+    use crate::mods;
+    section_card(ui, |ui| {
+        ui.label(RichText::new(bi("🧩 Mods", "🧩 Mods")).strong().color(COL_TEXT()));
+        ui.label(RichText::new(bi(
+            "Möbel, Tiere und Geschichten von anderen: Ordner in den Mod-Ordner legen, neu starten. Mods sind reine Daten – Bilder und Text, nie ein Programm. Entfernst du eine, bleibt dein Spielstand heil.",
+            "Furniture, animals and stories from others: put the folder into the mods folder and restart. Mods are pure data – pictures and text, never a program. Taking one out leaves your save intact.",
+        )).color(COL_MUTED()).size(12.5));
+        let l = mods::all();
+        let en = is_en();
+        for m in &l.mods {
+            let mut has = vec![];
+            for (n, one, many) in [(m.items.len(), bi("Möbelstück", "piece of furniture"), bi("Möbelstücke", "pieces of furniture")), (m.animals.len(), bi("Tier", "animal"), bi("Tiere", "animals")), (m.scenes.len(), bi("Kapitel", "chapter"), bi("Kapitel", "chapters"))] {
+                if n > 0 {
+                    has.push(format!("{n} {}", if n == 1 { one } else { many }));
+                }
+            }
+            ui.label(RichText::new(format!("✔ {} – {}", m.name.get(en), has.join(", "))).color(COL_TEXT())).on_hover_text(m.about.get(en));
+        }
+        for (name, why) in &l.rejected {
+            ui.label(RichText::new(format!("⚠ {name}: {why}")).color(COL_ERR()));
+        }
+        ui.horizontal_wrapped(|ui| {
+            let dir = mods::folder();
+            if ui.button(bi("📂 Mod-Ordner öffnen", "📂 Open mods folder")).clicked() && std::fs::create_dir_all(&dir).is_ok() {
+                crate::gfx::layered_window::open_path_or_url(&dir.to_string_lossy());
+            }
+            if ui.button(bi("✨ Beispiel anlegen", "✨ Add the example")).clicked() {
+                if let Err(e) = mods::write_example(&dir) {
+                    crate::app::log_line(&format!("example mod: {e}"));
+                }
+            }
+            if ui.button(bi("🔄 Neu starten und laden", "🔄 Restart and load")).clicked() {
+                actions.push(DialogAction::Restart);
+            }
+        });
+    });
+}
+
 fn general_tab(
     ui: &mut egui::Ui,
     cfg: &Config,
@@ -444,6 +483,10 @@ fn general_tab(
     });
 
     transfer_card(ui, cfg, &mut st.transfer, actions, store);
+    // The other systems have neither rooms, shelter nor the post, where mods show up.
+    if cfg!(target_os = "windows") {
+        mods_card(ui, actions);
+    }
 
     section_card(ui, |ui| {
         ui.label(

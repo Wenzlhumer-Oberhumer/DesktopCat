@@ -96,7 +96,7 @@ impl LifeUi {
         ui.add_space(8.0);
 
         for kind in [shop::Kind::Food, shop::Kind::Toy, shop::Kind::Furniture, shop::Kind::Wear] {
-            let mut items: Vec<_> = shop::CATALOG.iter().filter(|i| i.kind == kind && shop::in_season(i)).collect();
+            let mut items: Vec<_> = shop::CATALOG.iter().chain(crate::mods::items().map(|m| &m.0)).filter(|i| i.kind == kind && shop::in_season(i)).collect();
             // Favourites the payer's purse can afford come first (stable: the rest keeps its order).
             items.sort_by_key(|i| !self.fans(i).any(|p| self.balance_of(&p.cash_account()) >= shop::price(cfg, i)));
             if items.is_empty() {

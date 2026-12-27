@@ -19,6 +19,7 @@ pub const EXT: &str = "dcsave";
 const DB: &str = "mochi.db";
 const SANDBOX: &str = "mochi.sandbox.db";
 const CONFIG: &str = "config.json";
+const MODS: &str = "mods";
 const MANIFEST: &str = "manifest.json";
 const MAX_DB: u64 = 1 << 30;
 const MAX_JSON: u64 = 8 << 20;
@@ -103,6 +104,14 @@ fn export_into(cfg: &Config, store: &MemoryStore, work: &Path) -> Result<PathBuf
         zip.start_file(&name, opt).map_err(text)?;
         std::io::copy(&mut File::open(work.join(&name)).map_err(text)?, &mut zip).map_err(text)?;
     }
+    for m in &crate::mods::all().mods {
+        for name in &m.files {
+            // A picture deleted since the start is no reason to lose the whole save.
+            let Ok(bytes) = fs::read(crate::mods::folder().join(&m.id).join(name)) else { continue };
+            zip.start_file(format!("{MODS}/{}/{name}", m.id), opt).map_err(text)?;
+            zip.write_all(&bytes).map_err(text)?;
+        }
+    }
     zip.finish().map_err(text)?.sync_all().map_err(text)?;
     Ok(path)
 }
@@ -179,7 +188,31 @@ fn unpack(cfg: &Config, file: &Path, tmp: &Path) -> Result<(), String> {
         take(SANDBOX, MAX_DB)?.ok_or_else(foreign)?;
         check_db(&tmp.join(SANDBOX), &["stats", "pets", "accounts", "ledger", "inventory", "loans", "holdings", "events"])?;
     }
+    drop(take);
+    unpack_mods(&mut zip, tmp)?;
     fs::write(tmp.join(CONFIG), with_local(own, &cfg.snapshot()).to_string()).map_err(text)
+}
+
+/// Mods from the save: only names we would write ourselves, and only mods that load.
+fn unpack_mods(zip: &mut zip::ZipArchive<File>, tmp: &Path) -> Result<(), String> {
+    let names: Vec<String> = zip.file_names().filter(|n| n.starts_with(MODS)).map(str::to_string).take(4000).collect();
+    for name in names {
+        let parts: Vec<&str> = name.split('/').collect();
+        let [_, id, file] = parts[..] else { continue };
+        if !crate::mods::plain(id) || !(file == crate::mods::MANIFEST || crate::mods::picture_name(file)) {
+            continue;
+        }
+        let dir = tmp.join(MODS).join(id);
+        fs::create_dir_all(&dir).map_err(text)?;
+        let entry = zip.by_name(&name).map_err(text)?;
+        let mut out = File::create(dir.join(file)).map_err(text)?;
+        // Larger than a mod file may be: cut off here, turned away by the check below.
+        std::io::copy(&mut entry.take(MAX_JSON), &mut out).map_err(text)?;
+    }
+    for (id, _) in crate::mods::load(&tmp.join(MODS)).rejected {
+        let _ = fs::remove_dir_all(tmp.join(MODS).join(id));
+    }
+    Ok(())
 }
 
 /// The player changed their mind before restarting.
@@ -225,10 +258,27 @@ fn swap(data: &Path, ready: &Path, old: &Path, moved: &mut Vec<(PathBuf, PathBuf
     fs::create_dir_all(old).map_err(text)?;
     let manifest: Value = serde_json::from_str(&fs::read_to_string(ready.join(MANIFEST)).map_err(text)?).map_err(text)?;
     let mut go = |from: PathBuf, to: PathBuf| -> Result<(), String> {
-        fs::rename(&from, &to).map_err(|e| format!("{}: {e}", from.display()))?;
+        // The program that restarted us may need a moment to let go (32 = still open elsewhere).
+        let mut tries = if cfg!(test) { 1 } else { 40 };
+        while let Err(e) = fs::rename(&from, &to) {
+            tries -= 1;
+            if tries == 0 || e.raw_os_error() != Some(32) {
+                return Err(format!("{}: {e}", from.display()));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
         moved.push((from, to));
         Ok(())
     };
+    for m in fs::read_dir(ready.join(MODS)).into_iter().flatten().flatten() {
+        let now = data.join(MODS).join(m.file_name());
+        fs::create_dir_all(data.join(MODS)).map_err(text)?;
+        if now.exists() {
+            fs::create_dir_all(old.join(MODS)).map_err(text)?;
+            go(now.clone(), old.join(MODS).join(m.file_name()))?;
+        }
+        go(m.path(), now)?;
+    }
     // The main database comes last: as long as it still waits, an interrupted swap simply goes on.
     for name in [SANDBOX, CONFIG, DB] {
         let (new, now) = (ready.join(name), data.join(name));
@@ -324,10 +374,13 @@ mod tests {
         old_store.add_fact("alter Stand", None, "fact");
         stage(&old_cfg, &file, &b).unwrap();
         assert!(old_store.facts().iter().any(|f| f.text == "alter Stand"), "untouched until the restart");
+        drop(old_store);
         assert_eq!(apply_pending(&b), Some(Ok(())));
         assert_eq!(apply_pending(&b), None, "once");
         let (cfg, store) = save(&b);
         assert_eq!(cfg.get_str("pet.user_name", ""), "Reise");
+        let mods = crate::mods::load(&b.join(MODS));
+        assert!(mods.rejected.is_empty() && mods.mods.len() == crate::mods::all().mods.len() && !mods.mods.is_empty());
         assert_eq!(cfg.get_str("ai.local_model_path", ""), "C:/hier.gguf");
         assert_eq!(cfg.get_i64("pet.x", 0), 77);
         assert!(!cfg.get_bool("learning.screen", true), "consent is never imported");
@@ -385,6 +438,7 @@ mod tests {
         // The same parts, unspoiled and next to an entry that points outside, are fine.
         let fine = zip_of(&d, &[(MANIFEST, ok.as_bytes()), (CONFIG, b"{}"), (DB, &good), ("../weg.txt", b"x")]);
         stage(&cfg, &fine, &d).unwrap();
+        drop(store);
         assert!(!d.parent().unwrap().join("weg.txt").exists());
         assert_eq!(apply_pending(&d), Some(Ok(())));
         assert!(MemoryStore::open(d.join(DB)).unwrap().facts().iter().any(|f| f.text == "bleibt"));

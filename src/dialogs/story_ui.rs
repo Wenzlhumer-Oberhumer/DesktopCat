@@ -537,7 +537,7 @@ impl StoryUi {
     fn advance(&mut self, st: &Story, s: &Scene, i: usize) {
         let Some(p) = self.play.as_ref() else { return };
         // A story adventure finished live counts as a success (day scenes are small moments).
-        let fresh = !p.replay && s.thread != "days" && !st.done(&s.id);
+        let fresh = !p.replay && s.thread != "days" && !s.thread.starts_with("mod:") && !st.done(&s.id);
         let next = if p.replay { next_visible(st, s, i + 1) } else { st.confirm(s, i) };
         self.show_next(st, s, next, fresh);
     }
@@ -1451,6 +1451,7 @@ impl StoryUi {
             1 => {
                 self.main_story(ui, &st, cfg);
                 self.second_season(ui, &st);
+                self.mod_stories(ui, &st);
             }
             2 => self.station(ui, &st),
             3 => self.seasons(ui, &st),
@@ -1662,6 +1663,35 @@ impl StoryUi {
                 ui.label(RichText::new(bi("Zu Ende gelesen. Im Album kannst du alles noch einmal ansehen.", "Read to the end. You can watch it all again in the album.")).color(COL_MUTED()));
             }
         });
+    }
+
+    /// Stories from mods: one card each, chapter after chapter, readable again afterwards.
+    fn mod_stories(&mut self, ui: &mut egui::Ui, st: &Story) {
+        let en = is_en();
+        for m in crate::mods::all().mods.iter().filter(|m| !m.scenes.is_empty()) {
+            section_card(ui, |ui| {
+                Self::heading(ui, &format!("🧩 {}", m.name.get(en)));
+                let by = if m.author.is_empty() { String::new() } else { format!(" · {}", m.author) };
+                ui.label(RichText::new(format!("{}{by}", bi("Geschichte aus einer Mod", "Story from a mod"))).color(COL_MUTED()).size(12.5));
+                for s in &m.scenes {
+                    let title = s.title.get(en);
+                    if st.done(&s.id) {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(format!("✔ {title}")).color(COL_TEXT()));
+                            if ui.small_button(bi("Noch einmal", "Again")).on_hover_text(title).clicked() {
+                                self.start(st, s, true, Vec::new(), None);
+                            }
+                        });
+                    } else if st.available(s) {
+                        if accent_button(ui, &format!("▶ {title}")).clicked() {
+                            self.start(st, s, false, Vec::new(), None);
+                        }
+                    } else {
+                        ui.label(RichText::new(format!("🔒 {title}")).color(COL_MUTED()));
+                    }
+                }
+            });
+        }
     }
 
     fn station(&mut self, ui: &mut egui::Ui, st: &Story) {

@@ -24,6 +24,7 @@ pub mod local_llm;
 pub mod memory_store;
 pub mod music;
 pub mod migrate_legacy;
+pub mod mods;
 pub mod paths;
 pub mod pet_care;
 pub mod pet_interactions;

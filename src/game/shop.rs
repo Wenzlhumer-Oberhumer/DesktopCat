@@ -56,7 +56,7 @@ pub const CATALOG: &[Item] = &[
 ];
 
 pub fn item(id: &str) -> Option<&'static Item> {
-    CATALOG.iter().find(|i| i.id == id).or_else(|| super::village::good(id))
+    CATALOG.iter().find(|i| i.id == id).or_else(|| super::village::good(id)).or_else(|| crate::mods::item(id).map(|m| &m.0))
 }
 
 fn day_seed() -> u64 {
