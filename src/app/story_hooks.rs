@@ -98,7 +98,10 @@ impl App {
         // Every frame: the door beside the bed (where the yellow door is) follows a dragged bed
         // and is gone at once with fullscreen or "hide everything". No bed, no door: the menu
         // still says "Post · neu".
-        let at = (visible && self.bed.visible_enabled && self.post_signal.news).then_some((self.bed.x + BED_W - 6, self.bed.y + BED_H - 4));
+        let at = (visible && self.bed.visible_enabled && self.post_signal.news).then(|| {
+            let k = crate::windows::bed_window::bed_scale(self.bed.x, self.bed.y);
+            (self.bed.x + BED_W / 2 + (64.0 * k) as i32, self.bed.y + BED_H - 4)
+        });
         self.post_signal.set(at);
         if self.last_story_t.elapsed() < Duration::from_secs(5) {
             return;
@@ -123,7 +126,7 @@ impl App {
             if let (Some(f), Some(k)) = (room.iter().find(|f| f.kind == "porto"), porto_news(&st)) {
                 if st.claim(&format!("porto:{k}")) {
                     let line = crate::dialogs::bi("Porto rollt heran und bringt die neue Post bis an den Rand des Kissens.", "Porto rolls over and carries the new post to the edge of the cushion.");
-                    bubble.show_at_piece(line, f.x + crate::windows::furniture::W / 2, f.y + 20, Some(5.0));
+                    bubble.show_at_piece(line, f.x + crate::windows::furniture::W / 2, f.top() + 20, Some(5.0));
                 }
             }
         }

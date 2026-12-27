@@ -813,6 +813,10 @@ pub fn section_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui))
         .inner_margin(Margin::same(14))
         .stroke(Stroke::new(1.0, Color32::TRANSPARENT)) // same width as at the end, or every card drifts to the left
         .begin(ui);
+    // Cards below each other share one right edge.
+    if ui.layout().main_dir().is_vertical() {
+        prepared.content_ui.set_min_width(prepared.content_ui.available_width());
+    }
     add_contents(&mut prepared.content_ui);
     let outer = prepared.content_ui.min_rect().expand(14.0);
     let t = motion(ui.ctx(), id, ui.rect_contains_pointer(outer), 0.16);

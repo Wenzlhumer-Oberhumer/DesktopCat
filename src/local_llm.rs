@@ -165,7 +165,7 @@ impl Model {
         Self::LIGHT.contains(&self)
     }
 
-    fn matches(self, path: &Path) -> bool {
+    pub(crate) fn matches(self, path: &Path) -> bool {
         let n = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         // "gemma-4-e4b" must not match "gemma-4-e4b..." of another size: ids end before "-it"/"-q".
         n.strip_prefix(self.id()).is_some_and(|rest| rest.starts_with('-'))

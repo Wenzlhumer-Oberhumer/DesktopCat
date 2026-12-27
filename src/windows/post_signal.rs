@@ -35,9 +35,12 @@ impl PostSignal {
             self.win.hide();
             return;
         };
-        let Some(mut pm) = Pixmap::new(W as u32, H as u32) else { return };
-        draw(&mut Canvas::new(&mut pm));
-        self.win.present(&pm, x, y - H, 1.0);
+        let k = crate::gfx::layered_window::monitor_for_point(x, y - H).dpi_scale();
+        let Some(mut pm) = Pixmap::new((W as f32 * k).round() as u32, (H as f32 * k).round() as u32) else { return };
+        let mut c = Canvas::new(&mut pm);
+        c.scale(k, k);
+        draw(&mut c);
+        self.win.present(&pm, x, y - pm.height() as i32, 1.0);
         self.win.show();
     }
 

@@ -394,6 +394,15 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "moves the file DESKTOPCAT_QA_SAVE into the test profile DESKTOPCAT_DATA_DIR"]
+    fn a_real_save_moves_in() {
+        let data = PathBuf::from(std::env::var_os("DESKTOPCAT_DATA_DIR").expect("a test profile"));
+        let file = PathBuf::from(std::env::var_os("DESKTOPCAT_QA_SAVE").expect("a .dcsave file"));
+        stage(&Config::load(data.join(CONFIG)), &file, &data).unwrap();
+        assert_eq!(apply_pending(&data), Some(Ok(())));
+    }
+
+    #[test]
     fn foreign_newer_and_broken_files_are_refused() {
         let d = dir("bad");
         let (cfg, store) = save(&d);

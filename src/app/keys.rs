@@ -124,9 +124,12 @@ impl Hand {
         let below = (rect.1 - mon.full.1) as f32 / k < 56.0;
         let (label_y, ring_y) = if below { (rh + 4.0, 0.0) } else { (0.0, 48.0) };
         let accent = crate::windows::floating_card::accent_pink();
+        // At the screen's edge the name moves inwards; the ring stays around the thing.
+        let mid = rect.0 + rect.2 / 2 - pm.width() as i32 / 2;
+        let x = inside(mid, pm.width() as i32, mon.full);
         let mut c = Canvas::new(&mut pm);
         c.scale(k, k);
-        let ring = RectF::new((w - rw) / 2.0 + 2.5, ring_y + 2.5, rw - 5.0, rh - 5.0);
+        let ring = RectF::new((w - rw) / 2.0 + (mid - x) as f32 / k + 2.5, ring_y + 2.5, rw - 5.0, rh - 5.0);
         // Dark under bright: visible on any wallpaper.
         c.draw_rounded_rect(ring, 12.0, 12.0, None, Some(Pen::round(Color::from_rgba8(20, 18, 24, 220), 5.0)));
         c.draw_rounded_rect(ring, 12.0, 12.0, None, Some(Pen::round(accent, 2.6)));
@@ -134,10 +137,14 @@ impl Hand {
         c.draw_rounded_rect(pill, 10.0, 10.0, Some(&Brush::Solid(crate::windows::floating_card::bg_top())), Some(Pen::round(accent, 1.4)));
         c.draw_text_baseline(FontStyle::Bold, 13.0, &self.name, pill.x + 11.0, pill.y + 17.0, crate::windows::floating_card::text_white());
         c.draw_text_baseline(FontStyle::Regular, 11.5, hint, pill.x + 11.0, pill.y + 34.0, crate::windows::floating_card::text_muted());
-        let x = rect.0 + rect.2 / 2 - pm.width() as i32 / 2;
         let y = rect.1 - ((ring_y + 6.0) * k) as i32;
         self.ring.present(&pm, x, y, 1.0);
     }
+}
+
+/// `x` for something `w` wide so that it is fully on the screen.
+fn inside(x: i32, w: i32, screen: (i32, i32, i32, i32)) -> i32 {
+    x.min(screen.0 + screen.2 - w).max(screen.0)
 }
 
 impl App {
@@ -186,6 +193,7 @@ fn keys_do_what_the_mouse_does() {
     assert!(matches!(kinds(0x27)[..], [WinEventKind::LeftDown { gx: 148, .. }, WinEventKind::MouseMove { left_down: true, .. }, _, WinEventKind::LeftUp { gx: 172, gy: 260, .. }]));
     assert!(matches!(kinds(0x0D)[..], [WinEventKind::LeftDown { .. }, WinEventKind::LeftUp { gx: 148, gy: 260, .. }, WinEventKind::KeyDown { .. }]));
     assert!(matches!(kinds(0x2E)[..], [WinEventKind::KeyDown { vk: 0x2E, .. }]));
+    assert_eq!([-90, 300, 1800].map(|x| inside(x, 280, (0, 0, 1920, 1080))), [0, 300, 1640]);
     // Furniture really moves by one step and is not "clicked" by it.
     let mut f = crate::windows::furniture::Furniture::new("lamp", 100, 200, false, "main".into());
     let id = f.win.id();

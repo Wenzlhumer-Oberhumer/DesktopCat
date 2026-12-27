@@ -36,6 +36,6 @@ Gemessen am 27.12.2026 auf einem schnellen Desktop-PC in einer getrennten Remote
 ## Offen
 
 - Messung auf einem echten schwachen Laptop.
-- Neue Fenster am PC selbst ansehen. Geprüft wurde in einer Remote-Sitzung ohne OpenGL, die Seiten deshalb als gezeichnete Bilder.
+- Am echten Bildschirm (2880×1620) am 28.12.2026 angesehen: Tastaturrahmen, Schieben und Füttern per Taste, Menü, Einstellungen, 200 % Schrift, Spielstand sichern. Die Korrekturen aus 8.3.1 (Größe der Möbel und des Körbchens, Namensschild am Rand) sind nur durch Tests und Bilder geprüft.
 - macOS, Linux und Android nur über CI (Bau und kurzer Start).
 - Gegenprüfung durch einen zweiten Agenten.

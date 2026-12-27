@@ -27,6 +27,11 @@ pub struct BedWindow {
     needs_redraw: bool,
 }
 
+/// The bed as large as Kylie on this monitor; x/y stay those of the plain box.
+pub fn bed_scale(x: i32, y: i32) -> f32 {
+    monitor_for_point(x + BED_W / 2, y + BED_H / 2).dpi_scale()
+}
+
 impl BedWindow {
     pub fn new(saved_pos: Option<(i32, i32)>, visible: bool, always_on_top: bool) -> Self {
         let mon = primary_monitor();
@@ -52,15 +57,17 @@ impl BedWindow {
         }
     }
 
-    pub fn dock_position_for(x: i32, y: i32, scale: f32) -> (i32, i32) {
+    /// `scale` is Kylie's size, `k` the bed's.
+    pub fn dock_position_for(x: i32, y: i32, scale: f32, k: f32) -> (i32, i32) {
         (
             x + 70 - (104.0 * scale).round() as i32,
-            y + 83 - ((FLOOR + PAD) * scale).round() as i32,
+            y + BED_H - (7.0 * k).round() as i32 - ((FLOOR + PAD) * scale).round() as i32,
         )
     }
 
     pub fn dock_position(&self, scale: f32) -> (i32, i32) {
-        Self::dock_position_for(self.x, self.y, scale)
+        let k = bed_scale(self.x, self.y);
+        Self::dock_position_for(self.x, self.y, (scale * k).clamp(0.5, 4.0), k)
     }
 
     pub fn set_visible(&mut self, show: bool) {
@@ -149,13 +156,16 @@ impl BedWindow {
         if !self.visible_enabled {
             return;
         }
-        self.win.present(&picture(self.hunger), self.x, self.y, 1.0);
+        let k = bed_scale(self.x, self.y);
+        let (x, y) = crate::windows::furniture::grown((self.x, self.y), (BED_W, BED_H), k);
+        self.win.present(&picture(self.hunger, k), x, y, 1.0);
     }
 }
 
-pub(crate) fn picture(hunger: f32) -> Pixmap {
-        let mut pm = Pixmap::new(BED_W as u32, BED_H as u32).unwrap();
+pub(crate) fn picture(hunger: f32, k: f32) -> Pixmap {
+        let mut pm = Pixmap::new((BED_W as f32 * k).round() as u32, (BED_H as f32 * k).round() as u32).unwrap();
         let mut c = Canvas::new(&mut pm);
+        c.scale(k, k);
 
         c.draw_ellipse_center(
             70.0,

@@ -98,8 +98,12 @@ mod tests {
 
     #[test]
     fn bed_dock_math_matches_v5_spec() {
-        assert_eq!(BedWindow::dock_position_for(100, 900, 1.0), (66, 811));
-        assert_eq!(BedWindow::dock_position_for(100, 900, 1.5), (14, 725));
+        assert_eq!(BedWindow::dock_position_for(100, 900, 1.0, 1.0), (66, 811));
+        assert_eq!(BedWindow::dock_position_for(100, 900, 1.5, 1.0), (14, 725));
+        // On a large screen Kylie and her bed grow together: she still lies on the cushion.
+        assert_eq!(BedWindow::dock_position_for(100, 900, 1.5, 1.5), (14, 721));
+        assert_eq!(crate::windows::furniture::grown((100, 900), (140, 90), 1.5), (65, 855));
+        assert_eq!(crate::windows::furniture::grown((100, 900), (140, 90), 1.0), (100, 900));
     }
 
     #[test]

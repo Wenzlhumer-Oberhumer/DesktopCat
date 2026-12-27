@@ -4,7 +4,7 @@ use crate::local_llm::{global_qwen_manager, Model};
 use egui::{Context, Event, Pos2};
 
 #[test]
-#[ignore = "requires an existing Qwen9 GGUF, local llama-server and isolated DESKTOPCAT_DATA_DIR"]
+#[ignore = "requires an existing GGUF, local llama-server and isolated DESKTOPCAT_DATA_DIR"]
 fn live_local_tool_generation() {
     let path = std::env::var("DESKTOPCAT_QA_MODEL").expect("existing GGUF");
     let layers: u32 = std::env::var("DESKTOPCAT_QA_LAYERS").unwrap_or_else(|_| "20".into()).parse().unwrap();
@@ -12,7 +12,7 @@ fn live_local_tool_generation() {
     let root = PathBuf::from(std::env::var_os("DESKTOPCAT_DATA_DIR").expect("temporary test directory"));
     let cfg = Config::load(root.join("config.json"));
     cfg.set_bool("ai.enabled", true);
-    cfg.set_str("ai.model", Model::Qwen9.id());
+    cfg.set_str("ai.model", Model::ALL.into_iter().find(|m| m.matches(std::path::Path::new(&path))).expect("supported GGUF").id());
     cfg.set_str("ai.local_model_path", &path);
     cfg.set_value("ai.local_port", serde_json::json!(port));
     cfg.set_value("ai.local_gpu_layers", serde_json::json!(layers));

@@ -42,6 +42,8 @@ pub struct Furniture {
     landed: Option<Instant>,
     drawn: Instant,
     born: Instant,
+    /// Size on this monitor, like Kylie's. x/y stay those of the plain box; it grows from its feet.
+    k: f32,
 }
 
 /// How far a light thing leans in the draught of the room, in degrees; 0 stands still.
@@ -66,7 +68,7 @@ impl Furniture {
         let mut win = LayeredWindow::new("DesktopCatFurniture", topmost, false, true);
         win.set_cursor(CursorShape::Hand);
         win.show();
-        Self { kind: kind.to_string(), profile, room: 0, win, x, y, drag: None, press: None, dirty: true, clicked: false, on: false, letter: false, landed: Some(Instant::now()), drawn: Instant::now(), born: Instant::now() }
+        Self { kind: kind.to_string(), profile, room: 0, win, x, y, drag: None, press: None, dirty: true, clicked: false, on: false, letter: false, landed: Some(Instant::now()), drawn: Instant::now(), born: Instant::now(), k: 1.0 }
     }
 
     pub fn set_on(&mut self, on: bool) {
@@ -77,10 +79,16 @@ impl Furniture {
     /// Default spot: on the taskbar floor of the primary monitor, spread out by index.
     pub fn default_pos(index: usize) -> (i32, i32) {
         let mon = crate::gfx::layered_window::primary_monitor();
-        let slots = ((mon.work.2 - 220) / 110).max(1);
-        let x = 220 + (index as i32 % slots) * 110;
-        let y = H * (1 + index as i32 / slots);
+        let step = |n: f32| (n * mon.dpi_scale()).round() as i32;
+        let slots = ((mon.work.2 - step(220.0)) / step(110.0)).max(1);
+        let x = step(220.0) + (index as i32 % slots) * step(110.0);
+        let y = H + step(H as f32) * (index as i32 / slots);
         (mon.work.0 + x.min((mon.work.2 - W).max(0)), mon.work.1 + (mon.work.3 - y).max(0))
+    }
+
+    /// Upper edge as drawn.
+    pub fn top(&self) -> i32 {
+        grown((self.x, self.y), (W, H), self.k).1
     }
 
     /// Returns true when a drag ended (caller persists positions).
@@ -130,6 +138,9 @@ impl Furniture {
     }
 
     pub fn tick(&mut self) {
+        let k = monitor_for_point(self.x + W / 2, self.y + H / 2).dpi_scale();
+        self.dirty |= k != self.k;
+        self.k = k;
         let still = crate::theme::reduced_motion();
         let since = self.landed.map(|l| l.elapsed().as_secs_f32()).filter(|t| *t < 0.7 && !still);
         if since.is_none() && self.landed.take().is_some() {
@@ -143,19 +154,27 @@ impl Furniture {
         self.drawn = Instant::now();
         let t = self.born.elapsed().as_secs_f32();
         let angle = lean * ((t * 0.9).sin() * 0.7 + (t * 2.1 + 1.0).sin() * 0.3);
-        let pm = render_moved(&self.kind, self.on, self.letter, angle, since.map_or((1.0, 1.0), settle));
-        self.win.present(&pm, self.x, self.y, 1.0);
+        let pm = render_moved(&self.kind, self.on, self.letter, angle, since.map_or((1.0, 1.0), settle), k);
+        let (x, y) = grown((self.x, self.y), (W, H), k);
+        self.win.present(&pm, x, y, 1.0);
     }
 }
 
 pub fn render(kind: &str, on: bool, letter: bool) -> Pixmap {
-    render_moved(kind, on, letter, 0.0, (1.0, 1.0))
+    render_moved(kind, on, letter, 0.0, (1.0, 1.0), 1.0)
+}
+
+/// Where a box of `size` at `at` starts when it is `k` times as large: same feet, same middle.
+pub fn grown(at: (i32, i32), size: (i32, i32), k: f32) -> (i32, i32) {
+    let more = |n: i32| (n as f32 * k).round() as i32 - n;
+    (at.0 - more(size.0) / 2, at.1 - more(size.1))
 }
 
 /// Leaning and squashed around the spot where it stands.
-fn render_moved(kind: &str, on: bool, letter: bool, angle: f32, (sx, sy): (f32, f32)) -> Pixmap {
-    let mut pm = Pixmap::new(W as u32, H as u32).unwrap();
+fn render_moved(kind: &str, on: bool, letter: bool, angle: f32, (sx, sy): (f32, f32), k: f32) -> Pixmap {
+    let mut pm = Pixmap::new((W as f32 * k).round() as u32, (H as f32 * k).round() as u32).unwrap();
     let mut c = Canvas::new(&mut pm);
+    c.scale(k, k);
     if angle != 0.0 || (sx, sy) != (1.0, 1.0) {
         c.translate(48.0, 114.0);
         c.rotate_deg(angle);
@@ -428,7 +447,7 @@ mod tests {
         let dir = std::env::var("DESKTOPCAT_SHEET").ok();
         if let Some(dir) = &dir {
             for (n, hunger) in [("bed_full", 80.0), ("bed_empty", 10.0)] {
-                let _ = std::fs::write(format!("{dir}/{n}.png"), crate::windows::bed_window::picture(hunger).encode_png().unwrap());
+                let _ = std::fs::write(format!("{dir}/{n}.png"), crate::windows::bed_window::picture(hunger, 1.36).encode_png().unwrap());
             }
         }
         let rim = |pm: &tiny_skia::Pixmap| {
@@ -441,7 +460,7 @@ mod tests {
         for id in ["f_ballons", "home:plant", "t02_blumentopf", "g05_vase", "m_halloween", "m_spring", "m_autumn", "home:rug", "home:tree", "s_tram"] {
             let still = rim(&super::render(id, false, false));
             for (n, angle, size) in [("l", -super::sway(id), (1.0, 1.0)), ("r", super::sway(id), (1.0, 1.0)), ("flat", 0.0, super::settle(0.0)), ("tall", 0.0, super::settle(0.18))] {
-                let pm = super::render_moved(id, false, false, angle, size);
+                let pm = super::render_moved(id, false, false, angle, size, 1.0);
                 if let Some(dir) = &dir {
                     let _ = std::fs::write(format!("{dir}/move_{}_{n}.png", id.replace(':', "_")), pm.encode_png().unwrap());
                 }
