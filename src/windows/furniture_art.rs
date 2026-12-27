@@ -95,9 +95,191 @@ pub const VILLAGE_PIECES: [(&str, &str, &str); 16] = [
 ];
 
 /// Draws `kind` if it is one of ours; false leaves it to `furniture::draw_kind`.
-pub(crate) fn draw(c: &mut Canvas, kind: &str, on: bool) -> bool {
+pub(crate) fn draw(c: &mut Canvas, kind: &str, on: bool, letter: bool) -> bool {
     let mut a = Art::new(c);
     match kind {
+        // ---------- shop and treat shop (redrawn for 8.3) ----------
+        "home:bed" => {
+            a.rect(8., 66., 80., 38., 16., 0xb56a86);
+            a.rect(14., 71., 68., 26., 11., 0xd58aa2);
+            for x in [30., 48., 66.] { a.dot(x, 80., 1.8, 0xb56a86); }
+            a.rect(18., 78., 34., 17., 8., 0xfffaf0);
+            a.line(24., 83., 38., 83., 2., 0xffffff);
+            a.blob((6., 104.), &[(8., 90., 24., 91.), (48., 84., 72., 91.), (88., 90., 90., 104.), (48., 110., 6., 104.)], 0xf7c9d4);
+            a.edge = None;
+            for (x, y) in [(24., 99.), (42., 96.), (60., 99.), (76., 97.)] { a.star(x, y, 4., 0xfff3c9); }
+            a.outline();
+            a.rect(5., 101., 86., 9., 4.5, 0xc47a94);
+            for x in [12., 76.] { a.rect(x, 108., 8., 6., 2., 0x9b593d); }
+        }
+        "lamp" | "home:lamp" => {
+            a.glow(48., 36., 46., 0xffdf8c, 120);
+            a.oval(48., 110., 18., 4.5, 0x9b593d);
+            a.edge = None;
+            a.line(48., 42., 48., 108., 5.6, INK);
+            a.line(48., 42., 48., 108., 3., 0xd8a454);
+            a.outline();
+            a.oval(48., 84., 3.6, 3.6, 0xd8a454);
+            a.poly(&[(34., 12.), (62., 12.), (74., 44.), (22., 44.)], 0xffd98f);
+            a.edge = None;
+            a.poly(&[(38., 15.), (45., 15.), (41., 41.), (29., 41.)], 0xfff0c2);
+            a.outline();
+            a.rect(32., 9., 32., 5., 2.5, 0xf0a860);
+            a.rect(20., 41., 56., 6., 3., 0xf0a860);
+            for i in 0..7 { a.dot(25. + i as f32 * 7.7, 49.5, 1.8, 0xe08a4a); }
+            a.line(60., 48., 60., 58., 1.2, 0x9b593d);
+            a.dot(60., 60., 2.4, 0xd64b53);
+        }
+        "plant" | "home:plant" => {
+            // A monstera: five leaves with a rib and notches.
+            for (x, y) in [(28., 50.), (68., 46.), (48., 34.), (20., 70.), (76., 68.)] { a.line(48., 88., x, y, 3., 0x417850); }
+            for (x, y, r, n) in [(20., 68., 13., 0x5da06a), (76., 66., 13., 0x5da06a), (28., 46., 15., 0x72b87c), (68., 42., 15., 0x72b87c), (48., 27., 16., 0x8acb8d)] {
+                a.blob((x, y + r), &[(x - r * 1.5, y + r * 0.3, x - r * 0.75, y - r * 0.6), (x - r * 0.3, y - r * 1.2, x, y - r * 0.7), (x + r * 0.3, y - r * 1.2, x + r * 0.75, y - r * 0.6), (x + r * 1.5, y + r * 0.3, x, y + r)], n);
+                a.line(x, y + r * 0.8, x, y - r * 0.35, 1.3, 0x417850);
+                for side in [-1., 1.] { a.line(x, y + r * 0.3, x + side * r * 0.55, y - r * 0.15, 1.1, 0x417850); }
+            }
+            a.poly(&[(30., 88.), (66., 88.), (61., 113.), (35., 113.)], 0xd9785a);
+            a.rect(27., 82., 42., 9., 3., 0xe99474);
+            // The pot smiles a little.
+            a.dot(42., 100., 1.5, INK);
+            a.dot(54., 100., 1.5, INK);
+            a.line(46., 103., 48., 104.4, 1.3, INK);
+            a.line(48., 104.4, 50., 103., 1.3, INK);
+        }
+        "home:rug" => {
+            for i in 0..9 {
+                let y = 104. + (i as f32 - 4.).abs() * 0.6;
+                a.line(6., y + 1., 2., y + 2.2, 1.4, 0xf3dcb4);
+                a.line(90., y + 1., 94., y + 2.2, 1.4, 0xf3dcb4);
+            }
+            a.oval(48., 107., 43., 9., 0xb95d52);
+            a.edge = None;
+            a.oval(48., 107., 38., 7.2, 0xf3dcb4);
+            a.oval(48., 107., 35.5, 6.2, 0x4f8f8c);
+            for i in 0..8 {
+                let t = i as f32 * std::f32::consts::FRAC_PI_4;
+                a.oval(48. + t.cos() * 27., 107. + t.sin() * 4.4, 3., 1.3, 0xf0a860);
+            }
+            a.oval(48., 107., 15., 3.6, 0xf3dcb4);
+            a.oval(48., 107.6, 5., 1.6, 0xb95d52);
+            for x in [41., 46., 50., 55.] { a.oval(x, 105.6, 1.7, 0.8, 0xb95d52); }
+        }
+        "scratch_post" | "home:tree" => {
+            a.rect(10., 105., 76., 9., 4., 0x9b593d);
+            for (x, top) in [(26., 34.), (62., 62.)] {
+                a.rect(x, top, 13., 106. - top, 3., 0xe3c08c);
+                let mut y = top + 6.;
+                while y < 103. { a.line(x + 1.5, y, x + 11.5, y + 2.6, 1.5, 0xb88a54); y += 5.2; }
+            }
+            // Cave on the right, lookout with a bowl of cushion on the left.
+            a.rect(48., 66., 40., 30., 9., 0x7fb3b0);
+            a.blob((58., 96.), &[(57., 77., 68., 76.), (79., 77., 78., 96.)], 0x3c3040);
+            a.dot(64.5, 87., 2., 0xe6dd6a);
+            a.dot(71.5, 87., 2., 0xe6dd6a);
+            a.rect(46., 60., 44., 8., 4., 0xf3dcb4);
+            a.rect(8., 28., 50., 9., 4.5, 0xe8899c);
+            a.blob((10., 29.), &[(12., 18., 24., 22.), (33., 26., 44., 22.), (55., 18., 57., 29.)], 0xffd3dc);
+            a.line(56., 36., 56., 47., 1.2, 0x7a5a3c);
+            a.oval(56., 51., 4.6, 4.6, 0xffc15b);
+            a.line(53.4, 49.6, 58.4, 52.6, 1.1, 0xd88a34);
+        }
+        "toy_box" => {
+            a.oval(30., 56., 12., 12., 0xef7f97);
+            for d in [-5., 0., 5.] { a.line(22., 56. + d, 38., 52. + d, 1.3, 0xffc4d1); }
+            a.blob((52., 66.), &[(50., 46., 63., 45.), (77., 46., 76., 66.)], 0xb9b3c4);
+            for x in [55., 70.] { a.oval(x, 48., 4.4, 4.4, 0xe8c4d0); }
+            a.dot(60., 55., 1.4, INK);
+            a.dot(67., 55., 1.4, INK);
+            a.oval(63.5, 59., 1.6, 1.3, 0xef7f97);
+            a.rect(11., 70., 74., 43., 5., 0xc98a56);
+            for y in [84., 98.] { a.line(14., y, 82., y, 1.4, 0xa5683e); }
+            a.rect(8., 63., 80., 11., 4., 0xe2a870);
+            a.line(13., 66.4, 82., 66.4, 1.8, 0xf6cf9c);
+            a.oval(48., 93., 12., 12., 0xfff3dc);
+            a.edge = None;
+            a.oval(48., 96., 4.6, 3.8, 0xe08a4a);
+            for (x, y) in [(41.6, 91.6), (45.8, 88.4), (50.4, 88.4), (54.4, 91.6)] { a.oval(x, y, 1.9, 2.3, 0xe08a4a); }
+        }
+        "handtuch" => {
+            // Folded in thirds, one corner always a little crooked.
+            for (y, n) in [(101., 0xf1e6d2), (90., 0xfffaf0), (79., 0xf8eedc)] {
+                a.rect(18., y, 60., 12., 5.5, n);
+                a.line(24., y + 3., 66., y + 3., 1.3, 0xffffff);
+                a.line(72., y + 3., 72., y + 9., 1.2, 0xd8c8ac);
+            }
+            a.rect(30., 78., 9., 13.4, 2., 0x7db4dc);
+            a.rect(42., 78., 4., 13.4, 1.5, 0x7db4dc);
+            a.poly(&[(66., 79.), (79., 81.), (76., 90.)], 0xfffaf0);
+        }
+        "posttuer" => {
+            // The little yellow door with knob and the silver star (one point broken off).
+            a.blob((22., 114.), &[(22., 42., 48., 42.), (74., 42., 74., 114.)], 0x9b593d);
+            a.blob((27., 114.), &[(27., 48., 48., 48.), (69., 48., 69., 114.)], 0xf8cc48);
+            for x in [37., 48., 59.] { a.line(x, 60. + (x - 48.).abs() * 0.5, x, 111., 1.2, 0xd8a02c); }
+            a.edge = None;
+            a.blob((31., 100.), &[(31., 56., 44., 52.), (35., 62., 34., 100.)], 0xffe48a);
+            a.outline();
+            a.edge = Some(Pen::round(col(0x8a90a0), 1.));
+            a.poly(&[(48., 57.), (50., 63.), (56., 64.), (51.5, 68.), (53., 74.), (48., 70.5), (43., 74.), (44.5, 68.), (42., 65.4), (46., 63.)], 0xdfe5f0);
+            a.outline();
+            a.oval(61., 86., 3., 3., 0xd8a454);
+            a.rect(38., 90., 17., 6., 2., 0x9b593d);
+            a.line(41., 93., 52., 93., 1.6, 0x3c2a2c);
+            a.rect(18., 110., 60., 5., 2., 0xc98a56);
+        }
+        "presse" => {
+            // A small hand press: base, platen, screw and the wheel on top.
+            a.rect(10., 100., 76., 14., 4., 0x9b593d);
+            a.line(15., 103.6, 80., 103.6, 1.6, 0xc98a56);
+            for x in [20., 65.] {
+                a.rect(x, 46., 11., 56., 3., 0x59607a);
+                a.line(x + 3., 51., x + 3., 97., 1.6, 0x8791b0);
+            }
+            a.rect(15., 40., 66., 12., 4., 0x6b7492);
+            a.oval(48., 46., 4.4, 4.4, 0xd8a454);
+            a.edge = None;
+            a.line(48., 24., 48., 74., 5.4, INK);
+            a.line(48., 24., 48., 74., 3., 0xb8bccb);
+            for y in [56., 61., 66., 71.] { a.line(46.4, y, 49.6, y + 1.8, 1., 0x59607a); }
+            a.outline();
+            a.rect(31., 74., 34., 9., 3., 0x59607a);
+            a.rect(33., 92., 30., 9., 1.5, 0xfffaf0);
+            a.dot(43., 96.6, 2.2, 0xd64b53);
+            a.line(48., 95.4, 58., 95.4, 1.2, 0x8a7a74);
+            a.line(48., 98., 55., 98., 1.2, 0x8a7a74);
+            a.oval(48., 24., 21., 6., 0xd64b53);
+            a.edge = None;
+            a.oval(48., 24., 14.5, 3.2, 0x8f2f3a);
+            a.line(34., 24., 62., 24., 2.2, 0xd64b53);
+            a.outline();
+            a.oval(48., 23., 4., 2.6, 0xd8a454);
+            a.oval(68., 20., 3.6, 3.6, 0x9b593d);
+        }
+        "porto" => {
+            // Porto, the toy dog: wheels, a stitched side and the switch that lets him bark.
+            a.edge = None;
+            a.line(20., 82., 9., 70., 7., INK);
+            a.line(20., 82., 9., 70., 4.4, 0xc98a56);
+            a.outline();
+            a.rect(17., 74., 52., 27., 13., 0xc98a56);
+            a.edge = None;
+            a.oval(40., 95., 18., 4.6, 0xeec99a);
+            for i in 0..5 { a.line(24. + i as f32 * 2.6, 78.4, 25. + i as f32 * 2.6, 81.6, 1.1, 0x8a5636); }
+            a.outline();
+            for x in [28., 60.] { a.oval(x, 105., 8.4, 8.4, 0xd64b53); a.oval(x, 105., 3., 3., 0xffe0a0); }
+            a.oval(70., 66., 16.5, 14.5, 0xc98a56);
+            a.oval(80., 71., 9.4, 6.8, 0xeec99a);
+            a.oval(88., 68., 3., 2.5, 0x3c2a2c);
+            a.blob((61., 55.), &[(50., 58., 52., 76.), (60., 82., 66., 60.)], 0x8a5636);
+            a.dot(74., 62., 2.3, 0x3c2a2c);
+            a.dot(74.8, 61.2, 0.8, 0xffffff);
+            a.rect(56., 78., 16., 5.4, 2.4, 0x4f8f8c);
+            a.oval(64., 84.6, 2.8, 2.8, 0xffc15b);
+            a.rect(36., 80., 11., 13., 3., 0xfffaf0);
+            if on { a.rect(38., 82., 7., 4.6, 1.6, 0x6ebe78) } else { a.rect(38., 86.6, 7., 4.6, 1.6, 0x9696a0) }
+            if letter { a.rect(80., 74., 12., 8., 1., 0xfffaf0); a.line(83., 77.6, 89., 77.6, 1., 0x8a7a74); }
+            if on { for (x, y, x1, y1) in [(89., 58., 93.5, 53.), (91., 63., 95., 61.)] { a.line(x, y, x1, y1, 2., 0xffc15b); } }
+        }
         // ---------- story decorations ----------
         "t01_decke" => {
             // Spread out, all four corners held down.

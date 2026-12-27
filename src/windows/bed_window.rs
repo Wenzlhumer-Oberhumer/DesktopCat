@@ -179,8 +179,15 @@ impl BedWindow {
             50.0,
             21.0,
             Some(&rim),
-            Some(Pen::round(Color::from_rgba8(155, 78, 96, 255), 1.6)),
+            Some(Pen::round(Color::from_rgba8(68, 41, 47, 235), 1.6)),
         );
+        // Stitches along the padded rim.
+        for i in 0..22 {
+            let a = i as f32 / 22.0 * std::f32::consts::TAU;
+            let at = |a: f32| (64.0 + a.cos() * 44.6, 62.0 + a.sin() * 17.6);
+            let ((x0, y0), (x1, y1)) = (at(a), at(a + 0.13));
+            c.draw_line(x0, y0, x1, y1, Pen::round(Color::from_rgba8(255, 220, 226, 210), 1.3));
+        }
 
         let cush = Brush::Radial {
             cx: 60.0,
@@ -191,7 +198,13 @@ impl BedWindow {
                 (1.0, Color::from_rgba8(240, 224, 206, 255)),
             ],
         };
-        c.draw_ellipse_center(64.0, 60.0, 39.0, 14.5, Some(&cush), None);
+        c.draw_ellipse_center(64.0, 60.0, 39.0, 14.5, Some(&cush), Some(Pen::round(Color::from_rgba8(178, 104, 118, 200), 1.2)));
+        // A paw print pressed into the cushion.
+        let paw = Brush::Solid(Color::from_rgba8(232, 170, 160, 150));
+        c.draw_ellipse_center(64.0, 63.0, 7.0, 3.6, Some(&paw), None);
+        for (x, y) in [(54.5, 59.0), (60.5, 56.6), (67.5, 56.6), (73.5, 59.0)] {
+            c.draw_ellipse_center(x, y, 2.9, 1.8, Some(&paw), None);
+        }
 
         let h_col = Brush::Solid(Color::from_rgba8(255, 232, 238, 230));
         c.draw_ellipse_center(62.0, 74.0, 2.6, 2.6, Some(&h_col), None);
@@ -214,7 +227,7 @@ impl BedWindow {
             5.0,
             5.0,
             Some(&bowl),
-            Some(Pen::round(Color::from_rgba8(48, 96, 132, 255), 1.2)),
+            Some(Pen::round(Color::from_rgba8(68, 41, 47, 235), 1.4)),
         );
         c.draw_ellipse_center(
             bx,

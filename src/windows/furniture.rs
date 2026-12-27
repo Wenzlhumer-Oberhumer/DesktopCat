@@ -2,6 +2,8 @@
 //! Legacy treat-shop purchases live in cfg "room.items" ("kind:x:y,…", frozen as the ownership list);
 //! what is placed where lives in each pet's house (see `windows::house`).
 
+use std::time::{Duration, Instant};
+
 use tiny_skia::{Color, Pixmap};
 
 use crate::gfx::layered_window::{monitor_for_point, CursorShape, LayeredWindow, WinEvent, WinEventKind};
@@ -36,6 +38,26 @@ pub struct Furniture {
     pub on: bool,
     /// Porto keeps Milla's letter (SF18 "behalten"): a paper corner in his mouth.
     pub letter: bool,
+    /// Since when it is settling after being put down.
+    landed: Option<Instant>,
+    drawn: Instant,
+    born: Instant,
+}
+
+/// How far a light thing leans in the draught of the room, in degrees; 0 stands still.
+fn sway(kind: &str) -> f32 {
+    match kind {
+        "f_ballons" => 3.2,
+        "plant" | "home:plant" | "t02_blumentopf" | "g05_vase" => 1.6,
+        "m_halloween" | "m_spring" | "m_autumn" => 1.0,
+        _ => 0.0,
+    }
+}
+
+/// Width and height of a thing `t` seconds after it touched the floor: flat, tall, still.
+fn settle(t: f32) -> (f32, f32) {
+    let k = 0.16 * (-7.0 * t).exp() * (t * 17.0).cos();
+    (1.0 + k * 0.6, 1.0 - k)
 }
 
 impl Furniture {
@@ -43,7 +65,7 @@ impl Furniture {
         let mut win = LayeredWindow::new("DesktopCatFurniture", topmost, false, true);
         win.set_cursor(CursorShape::Hand);
         win.show();
-        Self { kind: kind.to_string(), profile, room: 0, win, x, y, drag: None, press: None, dirty: true, clicked: false, on: false, letter: false }
+        Self { kind: kind.to_string(), profile, room: 0, win, x, y, drag: None, press: None, dirty: true, clicked: false, on: false, letter: false, landed: Some(Instant::now()), drawn: Instant::now(), born: Instant::now() }
     }
 
     pub fn set_on(&mut self, on: bool) {
@@ -98,6 +120,7 @@ impl Furniture {
                     self.y = floor;
                 }
                 self.dirty = true;
+                self.landed = Some(Instant::now());
                 return true;
             }
             _ => {}
@@ -106,17 +129,39 @@ impl Furniture {
     }
 
     pub fn tick(&mut self) {
-        if !std::mem::take(&mut self.dirty) {
+        let still = crate::theme::reduced_motion();
+        let since = self.landed.map(|l| l.elapsed().as_secs_f32()).filter(|t| *t < 0.7 && !still);
+        if since.is_none() && self.landed.take().is_some() {
+            self.dirty = true; // the last picture stands straight
+        }
+        let lean = if still || crate::power::eco() { 0.0 } else { sway(&self.kind) };
+        let moving = since.is_some() || lean > 0.0 && self.drawn.elapsed() >= Duration::from_millis(70);
+        if !std::mem::take(&mut self.dirty) && !moving {
             return;
         }
-        let pm = render(&self.kind, self.on, self.letter);
+        self.drawn = Instant::now();
+        let t = self.born.elapsed().as_secs_f32();
+        let angle = lean * ((t * 0.9).sin() * 0.7 + (t * 2.1 + 1.0).sin() * 0.3);
+        let pm = render_moved(&self.kind, self.on, self.letter, angle, since.map_or((1.0, 1.0), settle));
         self.win.present(&pm, self.x, self.y, 1.0);
     }
 }
 
 pub fn render(kind: &str, on: bool, letter: bool) -> Pixmap {
+    render_moved(kind, on, letter, 0.0, (1.0, 1.0))
+}
+
+/// Leaning and squashed around the spot where it stands.
+fn render_moved(kind: &str, on: bool, letter: bool, angle: f32, (sx, sy): (f32, f32)) -> Pixmap {
     let mut pm = Pixmap::new(W as u32, H as u32).unwrap();
-    draw_kind(&mut Canvas::new(&mut pm), kind, on, letter);
+    let mut c = Canvas::new(&mut pm);
+    if angle != 0.0 || (sx, sy) != (1.0, 1.0) {
+        c.translate(48.0, 114.0);
+        c.rotate_deg(angle);
+        c.scale(sx, sy);
+        c.translate(-48.0, -114.0);
+    }
+    draw_kind(&mut c, kind, on, letter);
     pm
 }
 
@@ -269,7 +314,7 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
     let outline = Pen::round(Color::from_rgba8(60, 40, 40, 200), 1.4);
     // floor shadow
     c.draw_ellipse_center(48.0, 114.0, 34.0, 5.0, Some(&Brush::Solid(Color::from_rgba8(10, 12, 18, 80))), None);
-    if super::furniture_art::draw(c, kind, on) {
+    if super::furniture_art::draw(c, kind, on, letter) {
         return;
     }
     if let Some((_, pic)) = crate::mods::item(kind) {
@@ -326,92 +371,8 @@ fn draw_kind(c: &mut Canvas, kind: &str, on: bool, letter: bool) {
                 c.draw_line(x, y + s, x + s, y + s, p);
             }
         }
-        // ponytail: decoration rewards borrow the nearest existing drawing (signs, cones and the
-        // ticket pocket fall back to the lamp below); give them their own once someone draws them.
-        "scratch_post" | "home:tree" => {
-            c.draw_rounded_rect(RectF::new(16.0, 104.0, 64.0, 12.0), 4.0, 4.0, Some(&solid(196, 160, 120)), Some(outline.clone()));
-            c.draw_rounded_rect(RectF::new(40.0, 30.0, 16.0, 76.0), 3.0, 3.0, Some(&solid(222, 196, 150)), Some(outline.clone()));
-            for i in 0..7 {
-                let y = 36.0 + i as f32 * 10.0;
-                c.draw_line(40.0, y, 56.0, y + 4.0, Pen::round(rgb(176, 140, 96), 1.2));
-            }
-            c.draw_rounded_rect(RectF::new(22.0, 20.0, 52.0, 12.0), 5.0, 5.0, Some(&solid(240, 150, 170)), Some(outline));
-            c.draw_ellipse_center(70.0, 40.0, 5.0, 5.0, Some(&solid(255, 210, 90)), None); // dangling ball
-            c.draw_line(70.0, 32.0, 70.0, 35.0, Pen::round(rgb(120, 90, 60), 1.0));
-        }
-        "plant" | "home:plant" => {
-            c.draw_rounded_rect(RectF::new(30.0, 84.0, 36.0, 30.0), 6.0, 6.0, Some(&solid(214, 120, 90)), Some(outline.clone()));
-            for (cx, cy, rx, ry) in [(48.0, 50.0, 14.0, 26.0), (32.0, 62.0, 12.0, 18.0), (64.0, 60.0, 12.0, 20.0)] {
-                c.draw_ellipse_center(cx, cy, rx, ry, Some(&solid(96, 176, 110)), Some(Pen::round(rgb(52, 120, 70), 1.2)));
-            }
-        }
-        "home:bed" => {
-            c.draw_ellipse_center(48.0, 100.0, 40.0, 14.0, Some(&solid(170, 120, 150)), Some(outline.clone()));
-            c.draw_ellipse_center(48.0, 96.0, 32.0, 9.0, Some(&solid(250, 220, 230)), None);
-            c.draw_ellipse_center(30.0, 92.0, 10.0, 5.0, Some(&solid(255, 245, 250)), None); // pillow
-        }
-        "home:rug" => {
-            c.draw_ellipse_center(48.0, 110.0, 44.0, 8.0, Some(&solid(196, 120, 96)), Some(outline.clone()));
-            c.draw_ellipse_center(48.0, 110.0, 32.0, 5.0, None, Some(Pen::round(rgb(240, 200, 150), 1.5)));
-        }
-        "toy_box" => {
-            c.draw_rounded_rect(RectF::new(12.0, 70.0, 72.0, 44.0), 6.0, 6.0, Some(&solid(120, 170, 230)), Some(outline.clone()));
-            c.draw_rounded_rect(RectF::new(8.0, 64.0, 80.0, 10.0), 4.0, 4.0, Some(&solid(90, 140, 205)), Some(outline.clone()));
-            c.draw_ellipse_center(30.0, 60.0, 9.0, 9.0, Some(&solid(255, 120, 140)), None); // yarn
-            c.draw_ellipse_center(62.0, 58.0, 7.0, 9.0, Some(&solid(250, 220, 120)), None); // mouse toy
-            c.draw_ellipse_center(48.0, 92.0, 8.0, 8.0, Some(&solid(255, 235, 140)), None); // star sticker
-        }
-        "handtuch" => {
-            // A folded towel: three soft layers with a stripe.
-            for (i, col) in [(244, 236, 220), (232, 222, 204), (244, 236, 220)].iter().enumerate() {
-                let y = 98.0 - i as f32 * 9.0;
-                c.draw_rounded_rect(RectF::new(20.0, y, 56.0, 12.0), 5.0, 5.0, Some(&solid(col.0, col.1, col.2)), Some(outline.clone()));
-            }
-            c.draw_line(24.0, 85.0, 72.0, 85.0, Pen::round(rgb(120, 170, 220), 2.0));
-        }
-        "posttuer" => {
-            // The little yellow door with knob and the silver star (one point broken off).
-            c.draw_rounded_rect(RectF::new(28.0, 50.0, 40.0, 64.0), 18.0, 18.0, Some(&solid(246, 200, 64)), Some(outline.clone()));
-            c.draw_rounded_rect(RectF::new(34.0, 58.0, 28.0, 50.0), 13.0, 13.0, None, Some(Pen::round(rgb(206, 156, 40), 1.4)));
-            c.draw_ellipse_center(58.0, 86.0, 2.6, 2.6, Some(&solid(120, 84, 30)), None);
-            c.draw_ellipse_center(48.0, 68.0, 4.0, 4.0, Some(&solid(214, 220, 232)), Some(Pen::round(rgb(150, 156, 170), 0.8)));
-            c.draw_rounded_rect(RectF::new(36.0, 106.0, 24.0, 5.0), 1.0, 1.0, Some(&solid(252, 248, 238)), Some(outline.clone()));
-        }
-        "porto" => {
-            // Porto, the toy dog: body, head, ear, wheel feet; the switch on his side shows the bark.
-            c.draw_rounded_rect(RectF::new(22.0, 76.0, 44.0, 24.0), 10.0, 10.0, Some(&solid(196, 140, 92)), Some(outline.clone()));
-            c.draw_ellipse_center(70.0, 70.0, 14.0, 12.0, Some(&solid(206, 152, 102)), Some(outline.clone()));
-            c.draw_ellipse_center(64.0, 64.0, 5.0, 9.0, Some(&solid(140, 92, 60)), None);
-            c.draw_ellipse_center(75.0, 68.0, 1.8, 1.8, Some(&solid(40, 30, 26)), None);
-            c.draw_ellipse_center(83.0, 73.0, 2.4, 2.0, Some(&solid(40, 30, 26)), None);
-            for x in [30.0, 58.0] {
-                c.draw_ellipse_center(x, 104.0, 6.0, 6.0, Some(&solid(80, 80, 92)), None);
-            }
-            c.draw_line(22.0, 80.0, 12.0, 72.0, Pen::round(rgb(140, 92, 60), 3.0));
-            let (sw, sy) = if on { (rgb(110, 190, 120), 84.0) } else { (rgb(150, 150, 160), 90.0) };
-            c.draw_rounded_rect(RectF::new(38.0, 82.0, 10.0, 12.0), 3.0, 3.0, Some(&solid(240, 236, 228)), Some(outline.clone()));
-            c.draw_rounded_rect(RectF::new(40.0, sy, 6.0, 4.0), 1.5, 1.5, Some(&Brush::Solid(sw)), None);
-            if letter {
-                c.draw_rounded_rect(RectF::new(80.0, 75.0, 9.0, 6.0), 1.0, 1.0, Some(&solid(252, 248, 238)), Some(outline.clone()));
-            }
-            if on {
-                c.draw_line(88.0, 64.0, 93.0, 60.0, Pen::round(rgb(90, 90, 100), 1.5));
-                c.draw_line(89.0, 70.0, 94.0, 70.0, Pen::round(rgb(90, 90, 100), 1.5));
-            }
-        }
-        "presse" => {
-            // A small hand press: base, platen, screw and the wheel on top.
-            c.draw_rounded_rect(RectF::new(14.0, 100.0, 68.0, 14.0), 3.0, 3.0, Some(&solid(92, 70, 52)), Some(outline.clone()));
-            c.draw_rounded_rect(RectF::new(22.0, 50.0, 8.0, 52.0), 2.0, 2.0, Some(&solid(70, 70, 82)), Some(outline.clone()));
-            c.draw_rounded_rect(RectF::new(66.0, 50.0, 8.0, 52.0), 2.0, 2.0, Some(&solid(70, 70, 82)), Some(outline.clone()));
-            c.draw_rounded_rect(RectF::new(18.0, 44.0, 60.0, 10.0), 2.0, 2.0, Some(&solid(80, 80, 94)), Some(outline.clone()));
-            c.draw_line(48.0, 30.0, 48.0, 78.0, Pen::round(rgb(150, 150, 164), 3.0));
-            c.draw_rounded_rect(RectF::new(30.0, 78.0, 36.0, 8.0), 2.0, 2.0, Some(&solid(110, 110, 124)), Some(outline.clone()));
-            c.draw_rounded_rect(RectF::new(32.0, 92.0, 32.0, 8.0), 1.0, 1.0, Some(&solid(252, 248, 238)), Some(outline.clone()));
-            c.draw_ellipse_center(48.0, 26.0, 16.0, 5.0, None, Some(Pen::round(rgb(196, 70, 60), 2.5)));
-        }
         _ => {
-            // lamp, "home:lamp" and anything unknown
+            // Anything unknown: a plain lamp.
             c.draw_rounded_rect(RectF::new(28.0, 108.0, 40.0, 8.0), 3.0, 3.0, Some(&solid(80, 80, 92)), Some(outline.clone()));
             c.draw_line(48.0, 40.0, 48.0, 108.0, Pen::round(rgb(80, 80, 92), 3.0));
             c.draw_ellipse_center(48.0, 34.0, 30.0, 26.0, Some(&Brush::Solid(Color::from_rgba8(255, 230, 150, 60))), None); // glow
@@ -458,6 +419,13 @@ mod tests {
                 panic!("{id} and {twin} share a picture");
             }
         }
+    }
+
+    #[test]
+    fn it_settles_and_stands_still() {
+        assert!(super::settle(0.0).1 < 0.9 && super::settle(0.18).1 > 1.0);
+        let (w, h) = super::settle(0.7);
+        assert!((w - 1.0).abs() < 0.002 && (h - 1.0).abs() < 0.002, "no jump at the end");
     }
 
     #[test]
