@@ -250,7 +250,7 @@ impl App {
                 if want != "-" {
                     let top = cfg.get_bool("furniture.always_on_top", false);
                     for (i, p) in crate::windows::house::desktop_room(&cfg, &store).into_iter().enumerate() {
-                        let (x, y) = p.pos.unwrap_or_else(|| crate::windows::furniture::Furniture::default_pos(i));
+                        let (x, y) = p.pos.filter(|&(x, y)| crate::gfx::layered_window::on_a_screen(x + 48, y + 60)).unwrap_or_else(|| crate::windows::furniture::Furniture::default_pos(i));
                         let mut f = crate::windows::furniture::Furniture::new(&p.kind, x, y, top, crate::story::profile(&cfg));
                         f.room = p.room;
                         f.on = crate::windows::house::piece_on(&cfg, &store, &p.kind);

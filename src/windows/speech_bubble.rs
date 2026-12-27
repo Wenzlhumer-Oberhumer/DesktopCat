@@ -211,7 +211,7 @@ impl SpeechBubble {
         self.win_h = (CARD_M * 2.0 + ARROW_H + text_h + 26.0).ceil() as i32;
 
         let mon = monitor_for_point(self.anchor.0, self.anchor.1);
-        let k = mon.dpi_scale();
+        let k = mon.text_scale();
         let (pw, ph) = (phys(self.win_w, k), phys(self.win_h, k));
         let place = place_floating_card(self.anchor.0, self.anchor.1, pw, ph, mon.work, true);
 
@@ -367,7 +367,7 @@ impl InputBar {
             return;
         }
         let mon = monitor_for_point(self.anchor.0, self.anchor.1);
-        let k = mon.dpi_scale();
+        let k = mon.text_scale();
         self.scale = k;
         let (pw, ph) = (phys(INPUT_W, k), phys(INPUT_H, k));
         let place = place_floating_card(self.anchor.0, self.anchor.1, pw, ph, mon.work, true);

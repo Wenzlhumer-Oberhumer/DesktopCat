@@ -2,7 +2,7 @@
 
 use tiny_skia::{Color, Pixmap};
 
-use crate::gfx::layered_window::{LayeredWindow, WinEvent, WinEventKind};
+use crate::gfx::layered_window::{monitor_for_point, on_a_screen, primary_monitor, LayeredWindow, WinEvent, WinEventKind};
 use crate::gfx::text::{wrap_text, FontStyle};
 use crate::gfx::{Brush, Canvas, Pen, RectF};
 use crate::memory_store::{MemoryStore, StickyNote};
@@ -25,10 +25,17 @@ fn next_color(cur: &str) -> &'static str {
     COLORS[(idx + 1) % COLORS.len()]
 }
 
+/// Text size on the screen the note hangs on.
+fn scale(note: &StickyNote) -> f32 {
+    monitor_for_point(note.x + NOTE_W / 2, note.y + NOTE_H / 2).text_scale()
+}
+
 fn render_note(note: &StickyNote) -> Option<Pixmap> {
-    let mut pm = Pixmap::new(NOTE_W as u32, NOTE_H as u32)?;
+    let k = scale(note);
+    let mut pm = Pixmap::new((NOTE_W as f32 * k).ceil() as u32, (NOTE_H as f32 * k).ceil() as u32)?;
     let (bg, border) = palette_for(&note.color);
     let mut c = Canvas::new(&mut pm);
+    c.scale(k, k);
     c.draw_rounded_rect(
         RectF::new(2.0, 2.0, (NOTE_W - 4) as f32, (NOTE_H - 4) as f32),
         12.0,
@@ -92,6 +99,13 @@ impl StickyNotesManager {
         for note in store.list_notes().into_iter().filter(|n| !n.done) {
             let mut win = LayeredWindow::new("DesktopCatStickyNote", self.always_on_top, false, true);
             win.show();
+            let mut note = note;
+            if !on_a_screen(note.x + NOTE_W / 2, note.y + 20) {
+                // Its screen is gone: hang it where it can be seen (saved only when it is moved).
+                let work = primary_monitor().work;
+                let n = self.cards.len() as i32;
+                (note.x, note.y) = (work.0 + 60 + n * 26, work.1 + 60 + n * 26);
+            }
             if let Some(pm) = render_note(&note) {
                 win.present(&pm, note.x, note.y, 1.0);
             }
@@ -101,6 +115,11 @@ impl StickyNotesManager {
                 dragging: None,
             });
         }
+    }
+
+    /// Window and first words of every note, for the keyboard.
+    pub fn titles(&self) -> Vec<(isize, String)> {
+        self.cards.iter().map(|c| (c.win.id(), c.data.text.trim().chars().take(24).collect())).collect()
     }
 
     pub fn hwnds(&self) -> Vec<isize> {
@@ -120,7 +139,27 @@ impl StickyNotesManager {
                 continue;
             }
             match ev.kind {
+                WinEventKind::KeyDown { vk: 0x43, .. } => {
+                    card.data.color = next_color(&card.data.color).to_string();
+                    store.update_note(&card.data);
+                    if let Some(pm) = render_note(&card.data) {
+                        card.win.present(&pm, card.data.x, card.data.y, 1.0);
+                    }
+                }
+                WinEventKind::KeyDown { vk: 0x0D, .. } => {
+                    card.data.done = true;
+                    store.update_note(&card.data);
+                    changed = true;
+                    break;
+                }
+                WinEventKind::KeyDown { vk: 0x2E, .. } => {
+                    store.delete_note(card.data.id);
+                    changed = true;
+                    break;
+                }
                 WinEventKind::LeftDown { x, y, gx, gy } => {
+                    let k = scale(&card.data);
+                    let (x, y) = ((x as f32 / k) as i32, (y as f32 / k) as i32);
                     if y < 30 {
                         if (128..154).contains(&x) {
                             card.data.color = next_color(&card.data.color).to_string();

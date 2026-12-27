@@ -42,6 +42,10 @@ impl PostSignal {
     }
 
     /// True when the door was clicked.
+    pub fn win_id(&self) -> isize {
+        self.win.id()
+    }
+
     pub fn handle_event(&self, ev: &WinEvent) -> bool {
         self.at.is_some() && ev.hwnd == self.win.id() && matches!(ev.kind, WinEventKind::LeftUp { .. })
     }

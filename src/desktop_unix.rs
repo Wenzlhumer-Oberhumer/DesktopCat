@@ -47,6 +47,8 @@ struct UnixApp {
     store: Arc<MemoryStore>,
     seasons_only: bool,
     page: Option<DialogPage>,
+    theme_gen: u32,
+    settings: dialogs::settings::SettingsState,
     char_state: dialogs::character_tree::CharacterTreeState,
     preview: PreviewTexture,
     season_particles: Vec<Particle>,
@@ -78,7 +80,10 @@ impl UnixApp {
             });
         }
         let char_state = dialogs::character_tree::CharacterTreeState::from_cfg(&cfg);
+        let settings = dialogs::settings::SettingsState::from_cfg(&cfg);
         Self {
+            settings,
+            theme_gen: u32::MAX,
             cfg,
             store,
             seasons_only,
@@ -169,6 +174,12 @@ impl eframe::App for UnixApp {
         let dt = now.duration_since(self.last_frame).as_secs_f32().clamp(0.001, 0.06);
         self.last_frame = now;
         ctx.request_repaint_after(Duration::from_millis(33));
+        crate::theme::sync(&self.cfg);
+        if crate::theme::generation() != self.theme_gen {
+            self.theme_gen = crate::theme::generation();
+            dialogs::apply_cozy_theme(ctx);
+            ctx.set_zoom_factor(crate::theme::text_scale());
+        }
 
         while let Ok(msg) = self.bg_rx.try_recv() {
             match msg {
@@ -233,15 +244,14 @@ impl eframe::App for UnixApp {
         });
 
         let mut actions = Vec::new();
+        let mut close_page = false;
         egui::CentralPanel::default().show(ctx, |ui| {
-            let mut close_now = false;
             match self.page {
                 Some(DialogPage::SeasonHub) => {
                     dialogs::season_hub::ui(ui, &self.cfg, self.seasons_only, &mut actions, &self.store, None);
                 }
                 Some(DialogPage::Settings) => {
-                    let mut st = dialogs::settings::SettingsState::from_cfg(&self.cfg);
-                    dialogs::settings::ui(ui, ctx, &self.cfg, &mut st, self.seasons_only, &mut actions, &mut close_now, &self.store);
+                    dialogs::settings::ui(ui, ctx, &self.cfg, &mut self.settings, self.seasons_only, &mut actions, &mut close_page, &self.store);
                 }
                 Some(DialogPage::CharacterTree) => {
                     dialogs::character_tree::ui(ui, ctx, &self.cfg, &self.store, &mut self.char_state, &mut self.preview, &mut actions);
@@ -416,9 +426,14 @@ impl eframe::App for UnixApp {
             }
         });
 
+        if close_page {
+            self.page = None;
+        }
         for a in actions {
-            if matches!(a, DialogAction::ClearSeasonLedges) {
-                self.season_particles.clear();
+            match a {
+                DialogAction::ClearSeasonLedges => self.season_particles.clear(),
+                DialogAction::Restart if crate::transfer::relaunch() => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                _ => {}
             }
         }
     }
@@ -452,6 +467,11 @@ pub fn run_unix_app(seasons_only: bool) {
         return;
     }
 
+    if std::env::var_os("DESKTOPCAT_AFTER_UPDATE").is_some() {
+        // There is no single-instance lock here: let the closing window save first.
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    let imported = crate::transfer::apply_pending(&data_dir());
     let cfg = Config::load_default();
     i18n::set_language(&cfg.get_str("language", "de"));
     crate::theme::sync(&cfg);
@@ -486,7 +506,11 @@ pub fn run_unix_app(seasons_only: bool) {
         Box::new(move |cc| {
             let _ = &cc.egui_ctx;
             let _ = ColorImage::from_rgba_unmultiplied([1, 1], &[0, 0, 0, 0]);
-            Ok(Box::new(UnixApp::new(cfg, store, seasons_only)))
+            let mut app = UnixApp::new(cfg, store, seasons_only);
+            if let Some(result) = imported {
+                app.say(crate::transfer::outcome(&result), 12);
+            }
+            Ok(Box::new(app))
         }),
     );
 }

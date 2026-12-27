@@ -107,6 +107,10 @@ impl<A: Clone + PartialEq> DeskCard<A> {
         Self { win: None, title: String::new(), rows: vec![], back: false, spots: vec![], body: None, body_h: 0.0, view_h: 0.0, scroll: 0.0, focus: None, hover: None, k: 1.0, anchor: (0, 0), moved: (0, 0), drag: None, back_btn: zero, close_btn: zero, topmost, keys: vec![] }
     }
 
+    pub fn win_id(&self) -> Option<isize> {
+        self.win.as_ref().map(LayeredWindow::id)
+    }
+
     pub fn is_open(&self) -> bool {
         self.win.as_ref().is_some_and(|w| w.is_visible())
     }
@@ -138,7 +142,7 @@ impl<A: Clone + PartialEq> DeskCard<A> {
             return;
         }
         (self.title, self.rows, self.anchor, self.back) = (title.into(), rows, anchor, back);
-        self.k = monitor_for_point(anchor.0, anchor.1).dpi_scale();
+        self.k = monitor_for_point(anchor.0, anchor.1).text_scale();
         self.layout();
         self.render();
         if !open {

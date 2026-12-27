@@ -55,6 +55,10 @@ impl Collectible {
     }
 
     /// Returns Some(theme) when the user caught it.
+    pub fn win_id(&self) -> isize {
+        self.win.id()
+    }
+
     pub fn handle_event(&mut self, ev: &WinEvent) -> Option<ActiveTheme> {
         if ev.hwnd != self.win.id() || self.born.is_none() {
             return None;

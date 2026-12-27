@@ -321,6 +321,10 @@ pub fn parse_chat_intent(msg: &str) -> Option<Place> {
 }
 
 impl Village {
+    pub fn card_id(&self) -> Option<isize> {
+        self.card.win_id()
+    }
+
     pub fn new(topmost: bool) -> Self {
         Self {
             on: false,

@@ -82,7 +82,14 @@ impl UpdatePrompt {
         if ev.hwnd != self.win.id() || !self.visible {
             return;
         }
-        if let WinEventKind::LeftUp { x, y, .. } = ev.kind {
+        let button = |b: &ButtonRect| (((b.x + 2.0) * self.scale) as i32, ((b.y + 2.0) * self.scale) as i32);
+        let at = match ev.kind {
+            WinEventKind::LeftUp { x, y, .. } => Some((x, y)),
+            WinEventKind::KeyDown { vk: 0x0D, .. } => Some(button(&self.install_btn)),
+            WinEventKind::KeyDown { vk: 0x1B, .. } => Some(button(&self.later_btn)),
+            _ => None,
+        };
+        if let Some((x, y)) = at {
             let lx = x as f32 / self.scale;
             let ly = y as f32 / self.scale;
             if self.later_btn.contains(lx, ly) {
@@ -101,7 +108,7 @@ impl UpdatePrompt {
             return;
         };
         let mon = monitor_for_point(self.anchor.0, self.anchor.1);
-        let k = mon.dpi_scale();
+        let k = mon.text_scale();
         self.scale = k;
         let (pw, ph) = ((UPD_W as f32 * k).round() as i32, (UPD_H as f32 * k).round() as i32);
         let place = place_floating_card(self.anchor.0, self.anchor.1, pw, ph, mon.work, true);

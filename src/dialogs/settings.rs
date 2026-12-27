@@ -60,6 +60,17 @@ pub struct SettingsState {
     pub wipe_confirm: bool,
     pub dl_shared: Arc<Mutex<DownloadShared>>,
     pub ai_test_shared: Arc<Mutex<AiTestShared>>,
+    transfer: Transfer,
+}
+
+/// The card for taking the save to another PC.
+#[derive(Default)]
+struct Transfer {
+    file: String,
+    /// The file was checked and waits for the restart.
+    ready: bool,
+    msg: Option<(bool, String)>,
+    picked: Option<std::sync::mpsc::Receiver<std::path::PathBuf>>,
 }
 
 impl SettingsState {
@@ -95,6 +106,7 @@ impl SettingsState {
             wipe_confirm: false,
             dl_shared: Arc::new(Mutex::new(DownloadShared::default())),
             ai_test_shared: Arc::new(Mutex::new(AiTestShared::default())),
+            transfer: Transfer::default(),
         }
     }
 
@@ -204,6 +216,71 @@ pub fn ui(
             st.apply_to_cfg(cfg);
             actions.push(DialogAction::ConfigChanged);
             *close_now = true;
+        }
+    });
+}
+
+fn transfer_card(ui: &mut egui::Ui, cfg: &Config, t: &mut Transfer, actions: &mut Vec<DialogAction>, store: &crate::memory_store::MemoryStore) {
+    use crate::transfer;
+    let picked = t.picked.as_ref().and_then(|rx| rx.try_recv().ok())
+        .or_else(|| ui.input(|i| i.raw.dropped_files.iter().find_map(|f| f.path.clone())).filter(|p| p.extension().is_some_and(|e| e == transfer::EXT)));
+    if let Some(p) = picked {
+        (t.file, t.ready, t.msg, t.picked) = (p.display().to_string(), false, None, None);
+    }
+    section_card(ui, |ui| {
+        ui.label(RichText::new(bi("📦 Auf einen anderen PC umziehen", "📦 Move to another PC")).strong().color(COL_TEXT()));
+        ui.label(RichText::new(bi(
+            "Eine Datei mit allem: Kylie und ihre Freunde, Haus, Geschichten, Einstellungen, Mods. Sie enthält auch eure Chats, Notizen und was Kylie über dich weiß – gib sie nur dir selbst. Fotos, KI-Modelle und der Kalender-Link bleiben hier.",
+            "One file with everything: Kylie and her friends, house, stories, settings, mods. It also holds your chats, notes and what Kylie knows about you – keep it to yourself. Photos, AI models and the calendar link stay here.",
+        )).color(COL_MUTED()).size(12.5));
+        ui.add_space(4.0);
+        if ui.button(bi("📤 Spielstand sichern", "📤 Save to a file")).clicked() {
+            t.msg = Some(match transfer::export(cfg, store, &transfer::default_folder()) {
+                Ok(p) => (true, format!("{} {}", bi("Gesichert:", "Saved:"), p.display())),
+                Err(e) => (false, format!("{} {e}", bi("Nicht gesichert:", "Not saved:"))),
+            });
+        }
+        ui.add_space(6.0);
+        ui.label(bi("Spielstand von einem anderen PC (Datei hierher ziehen oder Pfad eingeben):", "Save from another PC (drop the file here or type its path):"));
+        ui.horizontal_wrapped(|ui| {
+            let w = (ui.available_width() - 150.0).clamp(120.0, 420.0);
+            if ui.add(egui::TextEdit::singleline(&mut t.file).hint_text("DesktopCat-….dcsave").desired_width(w)).changed() {
+                (t.ready, t.msg) = (false, None);
+            }
+            #[cfg(target_os = "windows")]
+            if ui.button(bi("Durchsuchen …", "Browse …")).clicked() {
+                let (tx, rx) = std::sync::mpsc::channel();
+                t.picked = Some(rx);
+                transfer::pick_file(tx);
+            }
+        });
+        if t.picked.is_some() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+        }
+        if t.ready {
+            ui.label(bi(
+                "Der Spielstand ist in Ordnung. Beim Neustart ersetzt er deinen jetzigen; der alte bleibt im Ordner „backups“.",
+                "This save is fine. On restart it replaces your current one; the old one is kept in the “backups” folder.",
+            ));
+            ui.horizontal_wrapped(|ui| {
+                if accent_button(ui, bi("🔄 Jetzt neu starten", "🔄 Restart now")).clicked() {
+                    actions.push(DialogAction::Restart);
+                }
+                if ui.button(bi("Doch nicht", "Never mind")).clicked() {
+                    transfer::discard(&crate::paths::data_dir());
+                    t.ready = false;
+                }
+            });
+        } else if ui.add_enabled(!t.file.trim().is_empty(), egui::Button::new(bi("📥 Prüfen und bereitlegen", "📥 Check and prepare"))).clicked() {
+            // Explorer's "copy as path" adds quotes.
+            let file = t.file.trim().trim_matches('"').to_string();
+            match transfer::stage(cfg, std::path::Path::new(&file), &crate::paths::data_dir()) {
+                Ok(()) => (t.ready, t.msg) = (true, None),
+                Err(e) => t.msg = Some((false, e)),
+            }
+        }
+        if let Some((ok, msg)) = &t.msg {
+            ui.label(RichText::new(format!("{} {msg}", if *ok { "✔" } else { "⚠" })).color(if *ok { COL_OK() } else { COL_ERR() }));
         }
     });
 }
@@ -334,6 +411,9 @@ fn general_tab(
         ui.label(RichText::new(bi("⌨ Globale Tastenkürzel", "⌨ Global Hotkeys")).strong().color(COL_TEXT()));
         egui::Grid::new("hotkeys_grid").num_columns(2).spacing([14.0, 4.0]).show(ui, |ui| {
             for (keys, de, en) in [
+                ("Strg+Alt+D", "Kylies Menü öffnen (Pfeile, Enter, Esc)", "Open Kylie’s menu (arrows, Enter, Esc)"),
+                ("Strg+Alt+N", "Zum nächsten Ding auf dem Desktop (Pfeile schieben, Enter benutzt)", "To the next thing on the desktop (arrows move, Enter uses)"),
+                ("Strg+P", "In Kylies Frage: 1 Stunde Pause", "In Kylie’s question: pause for 1 hour"),
                 ("Strg+Alt+C / K", "Chat öffnen", "Open chat"),
                 ("Strg+Alt+G", "Durchklick-Modus (Ghost)", "Click-through mode (Ghost)"),
                 ("Strg+Alt+S", "Saison-Effekte an/aus", "Toggle season effects"),
@@ -362,6 +442,8 @@ fn general_tab(
             actions.push(DialogAction::ConfigChanged);
         }
     });
+
+    transfer_card(ui, cfg, &mut st.transfer, actions, store);
 
     section_card(ui, |ui| {
         ui.label(
@@ -480,6 +562,30 @@ fn appearance_tab(ui: &mut egui::Ui, cfg: &Config, st: &mut SettingsState) {
         );
     });
 
+    if cfg!(target_os = "windows") {
+        section_card(ui, |ui| {
+            use crate::power::{self, Level};
+            ui.label(RichText::new(bi("🔋 Sparen & Ruhe", "🔋 Saving power & resting")).strong().color(COL_TEXT()));
+            ui.label(RichText::new(bi(
+                "Der Sparmodus zeichnet seltener und lässt weniger Flocken fallen; Kylie läuft genauso schnell. Automatisch schaltet er bei Akkubetrieb, auf schwachen PCs und während eines Spiels ein. Füllt ein Spiel alle Bildschirme, ruht der Desktop ganz.",
+                "Eco mode draws less often and lets fewer flakes fall; Kylie walks just as fast. Automatic turns it on when running on battery, on weak PCs and during a game. While a game fills every screen, the desktop rests completely.",
+            )).color(COL_MUTED()).size(12.5));
+            let cur = cfg.get_str("power.mode", "auto");
+            ui.horizontal_wrapped(|ui| {
+                for (key, de, en) in [("auto", "Automatisch", "Automatic"), ("on", "Immer sparen", "Always save"), ("off", "Volle Bewegung", "Full motion")] {
+                    if ui.selectable_label(cur == key, bi(de, en)).clicked() {
+                        set("power.mode", key);
+                    }
+                }
+            });
+            ui.label(match power::level() {
+                Level::Full => bi("Gerade: volle Bewegung", "Right now: full motion"),
+                Level::Eco => bi("Gerade: Sparmodus", "Right now: eco mode"),
+                Level::Rest => bi("Gerade: Ruhe", "Right now: resting"),
+            });
+        });
+    }
+
     section_card(ui, |ui| {
         ui.label(RichText::new(bi("Bewegung, Größe & Sprache", "Motion, size & language")).strong().color(COL_TEXT()));
         ui.add_space(4.0);
@@ -491,15 +597,20 @@ fn appearance_tab(ui: &mut egui::Ui, cfg: &Config, st: &mut SettingsState) {
             cfg.set_bool("ui.reduced_motion", reduced);
             cfg.save();
         }
+        let mut cb = cfg.get_bool("ui.colorblind", false);
+        if ui.checkbox(&mut cb, bi("Farben für Farbenblinde (Blau, Gelb und Weinrot statt Grün, Orange und Rot)", "Colours for colour blindness (blue, yellow and wine red instead of green, orange and red)")).changed() {
+            cfg.set_bool("ui.colorblind", cb);
+            cfg.save();
+        }
         if !reduced && theme::reduced_motion() {
             ui.label(RichText::new(bi("Windows hat Animationen ausgeschaltet – wir halten uns daran.", "Windows has animations turned off – we follow that.")).color(COL_MUTED()).size(12.5));
         }
         egui::Grid::new("appearance_grid").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-            ui.label(bi("Fenster-Zoom:", "Window zoom:"));
+            ui.label(bi("Schriftgröße:", "Text size:"));
             // Applied on release: rescaling mid-drag would yank the slider from under the cursor.
             let id = ui.id().with("ui_scale_drag");
             let mut pct: i32 = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| (cfg.get_f64("ui.scale", 1.0) * 100.0).round() as i32);
-            let r = ui.add(egui::Slider::new(&mut pct, 90..=130).step_by(5.0).suffix(" %"));
+            let r = ui.add(egui::Slider::new(&mut pct, 90..=200).step_by(5.0).suffix(" %"));
             if r.dragged() {
                 ui.data_mut(|d| d.insert_temp(id, pct));
             } else if r.drag_stopped() || r.changed() {

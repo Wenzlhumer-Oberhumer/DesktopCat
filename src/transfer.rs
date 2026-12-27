@@ -1,0 +1,407 @@
+//! Taking the save to another PC: one zip with both databases, the settings and the mods.
+//!
+//! Importing never touches the running save. The file is checked and unpacked into `import/`;
+//! the next start swaps it in before anything is opened and keeps the old save in `backups/`.
+
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{json, Value};
+
+use crate::config::Config;
+use crate::dialogs::bi;
+use crate::memory_store::{MemoryStore, SCHEMA};
+
+const FORMAT: u64 = 1;
+pub const EXT: &str = "dcsave";
+const DB: &str = "mochi.db";
+const SANDBOX: &str = "mochi.sandbox.db";
+const CONFIG: &str = "config.json";
+const MANIFEST: &str = "manifest.json";
+const MAX_DB: u64 = 1 << 30;
+const MAX_JSON: u64 = 8 << 20;
+
+/// Settings that belong to this PC (hardware, screens, paths), hold a private link, or are a
+/// consent that has to be given on each PC. They are neither written out nor taken in.
+const LOCAL: [&str; 17] = [
+    "/ai", "/learning", "/lively", "/gfx", "/animations", "/autostart", "/privacy", "/context", "/calendar",
+    "/pet/x", "/pet/y", "/furniture/bed_x", "/furniture/bed_y", "/update/last_check",
+    "/season_world/custom_wallpapers", "/season_world/monitors", "/season_world/app_blacklist",
+];
+
+/// `cfg` with every local setting replaced by the one from `local` (or dropped).
+fn with_local(mut cfg: Value, local: &Value) -> Value {
+    for path in LOCAL {
+        let (parent, key) = path.rsplit_once('/').unwrap_or(("", path));
+        if let Some(v) = local.pointer(path) {
+            if let (false, Some(top)) = (parent.is_empty(), cfg.as_object_mut()) {
+                let section = top.entry(&parent[1..]).or_insert_with(|| json!({}));
+                if !section.is_object() {
+                    *section = json!({});
+                }
+            }
+            if let Some(o) = cfg.pointer_mut(parent).and_then(Value::as_object_mut) {
+                o.insert(key.into(), v.clone());
+            }
+        } else if let Some(o) = cfg.pointer_mut(parent).and_then(Value::as_object_mut) {
+            o.remove(key);
+        }
+    }
+    cfg
+}
+
+fn text(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// Where a save goes unless the player picks something else.
+pub fn default_folder() -> PathBuf {
+    if crate::paths::is_test_mode() || std::env::var_os("DESKTOPCAT_DATA_DIR").is_some() {
+        return crate::paths::data_dir();
+    }
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
+    home.map(|h| h.join("Documents")).filter(|d| d.is_dir()).unwrap_or_else(crate::paths::data_dir)
+}
+
+/// Writes the whole save into `folder` and returns the new file.
+pub fn export(cfg: &Config, store: &MemoryStore, folder: &Path) -> Result<PathBuf, String> {
+    let stamp = chrono::Local::now().format("%Y-%m-%d-%H%M%S");
+    let target = folder.join(format!("DesktopCat-{stamp}.{EXT}"));
+    let work = folder.join(format!("DesktopCat-{stamp}.{EXT}.tmp"));
+    fs::create_dir_all(&work).map_err(text)?;
+    let made = export_into(cfg, store, &work).and_then(|zip| fs::rename(zip, &target).map_err(text));
+    let _ = fs::remove_dir_all(&work);
+    made.map(|_| target)
+}
+
+fn export_into(cfg: &Config, store: &MemoryStore, work: &Path) -> Result<PathBuf, String> {
+    // A copy of the database at one moment; the app keeps running.
+    store
+        .with_main_db(|db| db.execute("VACUUM INTO ?1", [work.join(DB).to_string_lossy()]))
+        .map_err(text)?;
+    let sandbox = store.path.with_extension("sandbox.db");
+    let has_sandbox = sandbox.is_file();
+    if has_sandbox {
+        let db = Connection::open(&sandbox).map_err(text)?;
+        db.busy_timeout(std::time::Duration::from_secs(10)).map_err(text)?;
+        db.execute("VACUUM INTO ?1", [work.join(SANDBOX).to_string_lossy()]).map_err(text)?;
+    }
+    let manifest = json!({"format": FORMAT, "app": "DesktopCat", "version": crate::version::VERSION, "schema": SCHEMA, "sandbox": has_sandbox});
+    fs::write(work.join(MANIFEST), manifest.to_string()).map_err(text)?;
+    fs::write(work.join(CONFIG), with_local(cfg.snapshot(), &json!({})).to_string()).map_err(text)?;
+
+    let path = work.join("save.zip");
+    let mut zip = zip::ZipWriter::new(File::create(&path).map_err(text)?);
+    let opt = zip::write::SimpleFileOptions::default().large_file(true);
+    let mut names = vec![MANIFEST.to_string(), CONFIG.into(), DB.into()];
+    if has_sandbox {
+        names.push(SANDBOX.into());
+    }
+    for name in names {
+        zip.start_file(&name, opt).map_err(text)?;
+        std::io::copy(&mut File::open(work.join(&name)).map_err(text)?, &mut zip).map_err(text)?;
+    }
+    zip.finish().map_err(text)?.sync_all().map_err(text)?;
+    Ok(path)
+}
+
+/// Checks a copy that came from somewhere else: a sound database of ours, nothing newer, no code in it.
+fn check_db(path: &Path, tables: &[&str]) -> Result<(), String> {
+    let broken = || bi("Die Datenbank im Spielstand ist beschädigt.", "The database in this save is damaged.").to_string();
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| broken())?;
+    db.execute_batch("PRAGMA trusted_schema=OFF").map_err(|_| broken())?;
+    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|_| broken())?;
+    if version > SCHEMA as i64 {
+        return Err(newer());
+    }
+    let odd: i64 = db
+        .query_row("SELECT count(*) FROM sqlite_schema WHERE type NOT IN ('table','index') OR sql LIKE 'CREATE VIRTUAL%'", [], |r| r.get(0))
+        .map_err(|_| broken())?;
+    let sound: String = db.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(|_| broken())?;
+    let all = tables.iter().all(|t| {
+        db.query_row("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?1", [t], |_| Ok(())).is_ok()
+    });
+    if version < 1 || odd > 0 || sound != "ok" || !all {
+        return Err(broken());
+    }
+    Ok(())
+}
+
+fn newer() -> String {
+    bi(
+        "Dieser Spielstand kommt aus einer neueren Version. Bitte aktualisiere Desktop Cat zuerst.",
+        "This save comes from a newer version. Please update Desktop Cat first.",
+    )
+    .into()
+}
+
+/// Checks `file` and lays it ready for the next start. The running save stays as it is.
+pub fn stage(cfg: &Config, file: &Path, data: &Path) -> Result<(), String> {
+    let tmp = data.join("import.tmp");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).map_err(text)?;
+    let ready = data.join("import");
+    let done = unpack(cfg, file, &tmp).and_then(|_| {
+        let _ = fs::remove_dir_all(&ready);
+        fs::rename(&tmp, &ready).map_err(text)
+    });
+    let _ = fs::remove_dir_all(&tmp);
+    done
+}
+
+fn unpack(cfg: &Config, file: &Path, tmp: &Path) -> Result<(), String> {
+    let foreign = || bi("Das ist kein Spielstand von Desktop Cat.", "This is not a Desktop Cat save.").to_string();
+    let mut zip = zip::ZipArchive::new(File::open(file).map_err(text)?).map_err(|_| foreign())?;
+    // Only these names are ever read, so an entry can't point anywhere else.
+    let mut take = |name: &str, max: u64| -> Result<Option<()>, String> {
+        let Ok(entry) = zip.by_name(name) else { return Ok(None) };
+        let mut out = File::create(tmp.join(name)).map_err(text)?;
+        let n = std::io::copy(&mut entry.take(max + 1), &mut out).map_err(|_| foreign())?;
+        if n > max {
+            return Err(foreign());
+        }
+        out.flush().and_then(|_| out.sync_all()).map_err(text)?;
+        Ok(Some(()))
+    };
+    take(MANIFEST, MAX_JSON)?.ok_or_else(foreign)?;
+    let read = |name: &str| fs::read_to_string(tmp.join(name)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).filter(Value::is_object);
+    let manifest = read(MANIFEST).filter(|m| m["app"] == "DesktopCat").ok_or_else(foreign)?;
+    if manifest["format"].as_u64().is_none_or(|f| f > FORMAT) || manifest["schema"].as_u64().is_none_or(|s| s > SCHEMA as u64) {
+        return Err(newer());
+    }
+    take(CONFIG, MAX_JSON)?.ok_or_else(foreign)?;
+    take(DB, MAX_DB)?.ok_or_else(foreign)?;
+    let own = read(CONFIG).ok_or_else(foreign)?;
+    check_db(&tmp.join(DB), &["stats", "facts", "messages", "pets", "accounts", "inventory"])?;
+    if manifest["sandbox"] == true {
+        take(SANDBOX, MAX_DB)?.ok_or_else(foreign)?;
+        check_db(&tmp.join(SANDBOX), &["stats", "pets", "accounts", "ledger", "inventory", "loans", "holdings", "events"])?;
+    }
+    fs::write(tmp.join(CONFIG), with_local(own, &cfg.snapshot()).to_string()).map_err(text)
+}
+
+/// The player changed their mind before restarting.
+pub fn discard(data: &Path) {
+    let _ = fs::remove_dir_all(data.join("import"));
+}
+
+/// At the start, before settings and database are opened. None: nothing was waiting.
+pub fn apply_pending(data: &Path) -> Option<Result<(), String>> {
+    let ready = data.join("import");
+    if !ready.join(MANIFEST).is_file() {
+        return None;
+    }
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let old = data.join("backups").join(format!("before-import-{stamp}"));
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let result = swap(data, &ready, &old, &mut moved);
+    if result.is_err() {
+        // Put everything back in reverse order: the old save goes on as if nothing had happened.
+        for (from, to) in moved.iter().rev() {
+            let _ = fs::rename(to, from);
+        }
+    }
+    // Also after a failure: the player still has the file, and a start must never be stuck on it.
+    let _ = fs::remove_dir_all(&ready);
+    Some(result)
+}
+
+/// What Kylie says about it after the restart.
+pub fn outcome(result: &Result<(), String>) -> &'static str {
+    match result {
+        Ok(()) => bi("Umgezogen! Hier ist alles, was wir zusammen erlebt haben. 📦", "Moved in! Everything we’ve been through is here. 📦"),
+        Err(_) => bi("Der andere Spielstand ließ sich nicht einsetzen. Deiner ist unverändert da.", "The other save couldn’t be put in place. Yours is still here, unchanged."),
+    }
+}
+
+/// Starts the program again; the new one waits until this one has let go of the save.
+pub fn relaunch() -> bool {
+    std::env::current_exe().is_ok_and(|exe| std::process::Command::new(exe).env("DESKTOPCAT_AFTER_UPDATE", "1").spawn().is_ok())
+}
+
+fn swap(data: &Path, ready: &Path, old: &Path, moved: &mut Vec<(PathBuf, PathBuf)>) -> Result<(), String> {
+    fs::create_dir_all(old).map_err(text)?;
+    let manifest: Value = serde_json::from_str(&fs::read_to_string(ready.join(MANIFEST)).map_err(text)?).map_err(text)?;
+    let mut go = |from: PathBuf, to: PathBuf| -> Result<(), String> {
+        fs::rename(&from, &to).map_err(|e| format!("{}: {e}", from.display()))?;
+        moved.push((from, to));
+        Ok(())
+    };
+    // The main database comes last: as long as it still waits, an interrupted swap simply goes on.
+    for name in [SANDBOX, CONFIG, DB] {
+        let (new, now) = (ready.join(name), data.join(name));
+        let waiting = new.is_file();
+        if !waiting && !(name == SANDBOX && manifest["sandbox"] != true) {
+            continue; // already in place
+        }
+        for side in ["", "-wal", "-shm", "-journal"] {
+            let file = data.join(format!("{name}{side}"));
+            if file.is_file() {
+                go(file, old.join(format!("{name}{side}")))?;
+            }
+        }
+        if waiting {
+            go(new, now)?;
+        }
+    }
+    Ok(())
+}
+
+/// Windows' own file picker, on its own thread so the dialog window keeps drawing.
+#[cfg(target_os = "windows")]
+pub fn pick_file(tx: std::sync::mpsc::Sender<PathBuf>) {
+    use windows::core::w;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{Common::COMDLG_FILTERSPEC, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH};
+    std::thread::spawn(move || unsafe {
+        if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_err() {
+            return;
+        }
+        let pick = || -> windows::core::Result<PathBuf> {
+            let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Desktop Cat"), pszSpec: w!("*.dcsave") }])?;
+            d.Show(None)?;
+            let name = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let path = PathBuf::from(name.to_string().unwrap_or_default());
+            CoTaskMemFree(Some(name.0 as _));
+            Ok(path)
+        };
+        if let Ok(path) = pick() {
+            let _ = tx.send(path);
+        }
+        CoUninitialize();
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("dc_transfer_{tag}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn save(d: &Path) -> (Config, MemoryStore) {
+        (Config::load(d.join(CONFIG)), MemoryStore::open(d.join(DB)).unwrap())
+    }
+
+    fn zip_of(d: &Path, files: &[(&str, &[u8])]) -> PathBuf {
+        let p = d.join("made.dcsave");
+        let mut z = zip::ZipWriter::new(File::create(&p).unwrap());
+        for (name, bytes) in files {
+            z.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(bytes).unwrap();
+        }
+        z.finish().unwrap();
+        p
+    }
+
+    #[test]
+    fn a_save_moves_to_another_pc_and_the_old_one_is_kept() {
+        let (a, b) = (dir("a"), dir("b"));
+        let (cfg, store) = save(&a);
+        cfg.set_str("pet.user_name", "Reise");
+        cfg.set_str("calendar.url", "https://example.invalid/geheim");
+        cfg.set_str("ai.local_model_path", "Z:/modell.gguf");
+        cfg.set_bool("learning.screen", true);
+        store.add_fact("mag Zimtschnecken", None, "fact");
+        store.select_sandbox(true).unwrap();
+        store.select_sandbox(false).unwrap();
+        let file = export(&cfg, &store, &a).unwrap();
+        let mut raw = String::new();
+        zip::ZipArchive::new(File::open(&file).unwrap()).unwrap().by_name(CONFIG).unwrap().read_to_string(&mut raw).unwrap();
+        assert!(!raw.contains("geheim") && !raw.contains("gguf") && !raw.contains("autostart"), "{raw}");
+
+        let (old_cfg, old_store) = save(&b);
+        old_cfg.set_str("ai.local_model_path", "C:/hier.gguf");
+        old_cfg.set_i64("pet.x", 77);
+        old_cfg.save();
+        old_store.add_fact("alter Stand", None, "fact");
+        stage(&old_cfg, &file, &b).unwrap();
+        assert!(old_store.facts().iter().any(|f| f.text == "alter Stand"), "untouched until the restart");
+        assert_eq!(apply_pending(&b), Some(Ok(())));
+        assert_eq!(apply_pending(&b), None, "once");
+        let (cfg, store) = save(&b);
+        assert_eq!(cfg.get_str("pet.user_name", ""), "Reise");
+        assert_eq!(cfg.get_str("ai.local_model_path", ""), "C:/hier.gguf");
+        assert_eq!(cfg.get_i64("pet.x", 0), 77);
+        assert!(!cfg.get_bool("learning.screen", true), "consent is never imported");
+        let facts = store.facts();
+        assert!(facts.iter().any(|f| f.text == "mag Zimtschnecken") && facts.iter().all(|f| f.text != "alter Stand"));
+        assert!(b.join(SANDBOX).is_file());
+        store.select_sandbox(true).unwrap();
+        let kept = fs::read_dir(b.join("backups")).unwrap().flatten().find(|e| e.file_name().to_string_lossy().starts_with("before-import")).unwrap();
+        let kept = MemoryStore::open(kept.path().join(DB)).unwrap();
+        assert!(kept.facts().iter().any(|f| f.text == "alter Stand"));
+    }
+
+    #[test]
+    fn foreign_newer_and_broken_files_are_refused() {
+        let d = dir("bad");
+        let (cfg, store) = save(&d);
+        store.add_fact("bleibt", None, "fact");
+        let noise = d.join("noise.dcsave");
+        fs::write(&noise, [7u8; 4000]).unwrap();
+        let man = |schema: usize, format: u64| json!({"app": "DesktopCat", "format": format, "schema": schema, "sandbox": false}).to_string();
+        let good = fs::read(export(&cfg, &store, &d).map(|p| {
+            let mut z = zip::ZipArchive::new(File::open(p).unwrap()).unwrap();
+            let mut v = Vec::new();
+            z.by_name(DB).unwrap().read_to_end(&mut v).unwrap();
+            fs::write(d.join("good.db"), v).unwrap();
+            d.join("good.db")
+        }).unwrap()).unwrap();
+        let evil = d.join("evil.db");
+        fs::write(&evil, &good).unwrap();
+        Connection::open(&evil).unwrap().execute_batch("CREATE TRIGGER t AFTER INSERT ON facts BEGIN DELETE FROM facts; END;").unwrap();
+        let evil = fs::read(evil).unwrap();
+        let future = d.join("future.db");
+        fs::write(&future, &good).unwrap();
+        Connection::open(&future).unwrap().execute_batch("PRAGMA user_version=99").unwrap();
+        let future = fs::read(future).unwrap();
+        let cut = &good[..good.len() / 2];
+        let ok = man(SCHEMA, FORMAT);
+        let refused: Vec<Vec<(&str, &[u8])>> = vec![
+            vec![(MANIFEST, b"{}")],
+            vec![(MANIFEST, ok.as_bytes()), (CONFIG, b"{}")],
+            vec![(MANIFEST, ok.as_bytes()), (CONFIG, b"[1]"), (DB, &good)],
+            vec![(MANIFEST, ok.as_bytes()), (CONFIG, b"{}"), (DB, b"kein sqlite")],
+            vec![(MANIFEST, ok.as_bytes()), (CONFIG, b"{}"), (DB, cut)],
+            vec![(MANIFEST, ok.as_bytes()), (CONFIG, b"{}"), (DB, &evil)],
+            vec![(MANIFEST, ok.as_bytes()), (CONFIG, b"{}"), (DB, &future)],
+        ];
+        assert!(stage(&cfg, &noise, &d).is_err());
+        for files in refused {
+            assert!(stage(&cfg, &zip_of(&d, &files), &d).is_err(), "{:?}", files.iter().map(|f| f.0).collect::<Vec<_>>());
+            assert!(!d.join("import").exists() && !d.join("import.tmp").exists());
+        }
+        for (schema, format) in [(SCHEMA + 1, FORMAT), (SCHEMA, FORMAT + 1)] {
+            assert_eq!(stage(&cfg, &zip_of(&d, &[(MANIFEST, man(schema, format).as_bytes())]), &d), Err(newer()));
+        }
+        // The same parts, unspoiled and next to an entry that points outside, are fine.
+        let fine = zip_of(&d, &[(MANIFEST, ok.as_bytes()), (CONFIG, b"{}"), (DB, &good), ("../weg.txt", b"x")]);
+        stage(&cfg, &fine, &d).unwrap();
+        assert!(!d.parent().unwrap().join("weg.txt").exists());
+        assert_eq!(apply_pending(&d), Some(Ok(())));
+        assert!(MemoryStore::open(d.join(DB)).unwrap().facts().iter().any(|f| f.text == "bleibt"));
+    }
+
+    #[test]
+    fn a_blocked_swap_leaves_the_old_save_alone() {
+        let d = dir("blocked");
+        let (cfg, store) = save(&d);
+        store.add_fact("bleibt", None, "fact");
+        let file = export(&cfg, &store, &d).unwrap();
+        stage(&cfg, &file, &d).unwrap();
+        // A folder in the place of the staged settings can't be moved over the old file's name twice.
+        fs::remove_file(d.join("import").join(DB)).unwrap();
+        fs::write(d.join("import").join(MANIFEST), "kaputt").unwrap();
+        assert!(matches!(apply_pending(&d), Some(Err(_))));
+        assert!(MemoryStore::open(d.join(DB)).unwrap().facts().iter().any(|f| f.text == "bleibt"));
+        assert!(d.join(CONFIG).is_file() && !d.join("import").exists());
+    }
+}

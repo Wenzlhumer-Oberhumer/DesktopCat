@@ -332,7 +332,7 @@ pub fn window_rect(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
 }
 
 #[cfg(target_os = "windows")]
-fn window_bounds(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+pub(crate) fn window_bounds(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
@@ -354,7 +354,7 @@ fn window_bounds(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn window_bounds(_hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+pub(crate) fn window_bounds(_hwnd: isize) -> Option<(i32, i32, i32, i32)> {
     None
 }
 

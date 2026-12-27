@@ -624,7 +624,7 @@ impl OverlayRenderer {
                 ActiveTheme::Spring => 105.0,
                 _ => 115.0,
             };
-            (base * mult).round() as usize
+            (base * mult * crate::power::share()).round() as usize
         } else {
             0
         };
@@ -779,7 +779,7 @@ impl OverlayRenderer {
             LiveWeatherKind::None
         };
         if matches!(active_weather, LiveWeatherKind::Rain | LiveWeatherKind::Storm) {
-            let want_drops = if active_weather == LiveWeatherKind::Storm { 95 } else { 60 };
+            let want_drops = (if active_weather == LiveWeatherKind::Storm { 95.0 } else { 60.0 } * crate::power::share()) as usize;
             if self.rain_drops.len() < want_drops {
                 let spawn = (want_drops - self.rain_drops.len()).min(8);
                 for _ in 0..spawn {
@@ -915,8 +915,8 @@ impl OverlayRenderer {
             })
         });
 
-        // Render overlays every frame (~60 FPS) (ONLY non-fullscreen monitors, reusing persistent Pixmaps!)
-        if !self.force_render && now.duration_since(self.last_render) < Duration::from_millis(14) {
+        // Render overlays every frame (~60 FPS, ~20 in eco mode) (ONLY non-fullscreen monitors, reusing persistent Pixmaps!)
+        if !self.force_render && now.duration_since(self.last_render) < crate::power::snow_gap() {
             return;
         }
         self.force_render = false;

@@ -5,7 +5,7 @@ impl App {
     pub(super) fn tick_world(&mut self) {
         let seasons_only = self.seasons_only;
         let smoke_test = self.smoke_test;
-        let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, last_full_t, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, last_zorder_fix, sw_events, play, review, bubbles, snowball, sticky_notes, last_paw_pos, .. } = self;
+        let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, last_full_t, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, last_zorder_fix, sw_events, play, review, bubbles, snowball, sticky_notes, last_paw_pos, ctx_tracker, .. } = self;
         // Seasonal desktop wallpaper & Windows accent color (throttled, background thread)
         // Automatically applies when enabled and cleanly restores wallpaper/colors on deactivation.
         if !smoke_test && last_theme_check.elapsed() >= Duration::from_secs(2) {
@@ -132,6 +132,9 @@ impl App {
                 *paused_fullscreen = all_fs;
                 season_world.set_fullscreen_paused(all_fs);
             }
+
+            use crate::power;
+            power::set(power::decide(&cfg.get_str("power.mode", "auto"), ctx_tracker.current.on_battery, power::weak_pc(), !fs_mons.is_empty(), all_fs));
 
             let pet_sz = pet.physics.window_size();
             let pet_cx = pet.physics.x.round() as i32 + pet_sz / 2;

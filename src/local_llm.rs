@@ -611,7 +611,7 @@ impl LocalQwenManager {
         let expired = {
             let mut guard = self.state.lock().unwrap();
             if let Some(ref srv) = *guard {
-                if srv.last_used.elapsed() >= IDLE_UNLOAD {
+                if srv.last_used.elapsed() >= if crate::power::level() == crate::power::Level::Rest { IDLE_UNLOAD / 6 } else { IDLE_UNLOAD } {
                     guard.take()
                 } else {
                     None

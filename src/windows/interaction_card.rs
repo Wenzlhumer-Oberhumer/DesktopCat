@@ -122,8 +122,8 @@ impl InteractionCard {
             }
         }
         if let WinEventKind::LeftUp { x, y, .. } = ev.kind {
-            let lx = x as f32;
-            let ly = y as f32;
+            let lx = x as f32 / self.scale;
+            let ly = y as f32 / self.scale;
             if self.close_btn.contains(lx, ly) {
                 self.hide();
                 actions.push(WindowAction::DismissInteraction);
@@ -140,6 +140,12 @@ impl InteractionCard {
             }
         }
 
+        // The pause button for the keyboard.
+        if matches!(ev.kind, WinEventKind::KeyDown { vk: 0x50, ctrl: true, .. }) {
+            self.hide();
+            actions.push(WindowAction::PauseInteractions1h);
+            return;
+        }
         let (submit, changed) = self.input.handle_event(ev);
         if let Some(true) = submit {
             self.submit(actions);
@@ -203,7 +209,7 @@ impl InteractionCard {
 
         let mon = monitor_for_point(self.anchor.0, self.anchor.1);
         // HiDPI: draw in logical units, window in physical pixels (crisp & readable on 4K).
-        let k = mon.dpi_scale();
+        let k = mon.text_scale();
         self.scale = k;
         let pw = (ICARD_W as f32 * k).round() as i32;
         let ph = (self.win_h as f32 * k).round() as i32;

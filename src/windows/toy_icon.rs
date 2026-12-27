@@ -96,6 +96,10 @@ impl ToyIcon {
     }
 
     /// True when the player put it away (right click).
+    pub fn win_id(&self) -> isize {
+        self.win.id()
+    }
+
     pub fn handle_event(&mut self, ev: &WinEvent) -> bool {
         if !self.on || ev.hwnd != self.win.id() {
             return false;

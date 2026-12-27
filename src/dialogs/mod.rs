@@ -70,6 +70,8 @@ pub enum DialogAction {
     OpenReview,
     /// On-demand local vision ("Schau mal!") of the active window.
     VisionLook,
+    /// Close and start again (an imported save is swapped in at the start).
+    Restart,
     /// Save or delete a desktop sticky note from the UI.
     StickyNotesChanged,
 }
@@ -1024,7 +1026,7 @@ impl eframe::App for DialogHostApp {
         if crate::theme::generation() != self.theme_gen {
             self.apply_theme(ctx);
         }
-        let zoom = (self.cfg.get_f64("ui.scale", 1.0) as f32).clamp(0.9, 1.3);
+        let zoom = (self.cfg.get_f64("ui.scale", 1.0) as f32).clamp(0.9, 2.0);
         if zoom != self.zoom {
             self.zoom = zoom;
             ctx.set_zoom_factor(zoom);

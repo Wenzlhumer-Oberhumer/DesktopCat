@@ -68,6 +68,7 @@ impl Stage {
 
     /// Time for the next picture? Without a graphics card a picture may use about a quarter of one core.
     pub fn due(&self, fps: f32) -> bool {
+        let fps = fps * crate::power::share();
         let fps = match &self.show {
             Some(s) if !s.gpu => fps.min(2500.0 / s.cost.load(Ordering::Relaxed).max(1) as f32).max(1.5),
             _ => fps,

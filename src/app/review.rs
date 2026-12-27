@@ -160,6 +160,10 @@ fn place(work: (i32, i32, i32, i32), dpi: f32) -> (f32, f32, f32) {
 }
 
 impl Review {
+    pub fn card_id(&self) -> Option<isize> {
+        self.card.win_id()
+    }
+
     pub fn new() -> Self {
         Self { on: false, came: false, closing: false, vis: 0.0, year: 0, years: vec![], loading: None, album: None, play: Player::default(), sound: true, saving: None, saved: None, note: String::new(), stage: Stage::new("DesktopCatYear", true), card: DeskCard::new(true), mon: None, last: Instant::now(), clock: Instant::now(), beat: None }
     }

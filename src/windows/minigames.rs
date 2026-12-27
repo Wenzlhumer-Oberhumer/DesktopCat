@@ -97,6 +97,10 @@ impl BubbleGame {
         }
     }
 
+    pub fn win_ids(&self) -> Vec<isize> {
+        self.bubbles.iter().filter(|b| b.pop_timer.is_none()).map(|b| b.win.id()).collect()
+    }
+
     pub fn is_active(&self) -> bool {
         self.ends_at.is_some() || !self.bubbles.is_empty()
     }
@@ -243,6 +247,10 @@ impl SnowballGame {
         self.caught_cd = 0.8;
         self.last_tick = Instant::now();
         self.win.show();
+    }
+
+    pub fn win_id(&self) -> isize {
+        self.win.id()
     }
 
     pub fn hide(&mut self) {

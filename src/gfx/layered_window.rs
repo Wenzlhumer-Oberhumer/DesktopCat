@@ -16,6 +16,12 @@ impl MonitorRect {
         let h_scale = (self.full.3 as f32 / 1080.0).clamp(1.0, 2.2);
         1.0 + (h_scale - 1.0) * 0.72
     }
+
+    /// The same for cards and bubbles, times the player's text size – as far as a card still fits.
+    pub fn text_scale(&self) -> f32 {
+        let room = (self.work.2 as f32 / 460.0).min(self.work.3 as f32 / 330.0).max(1.0);
+        (self.dpi_scale() * crate::theme::text_scale()).min(room)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -614,22 +620,7 @@ mod imp {
         }
 
         pub fn force_foreground(&self) {
-            unsafe {
-                let fg = GetForegroundWindow();
-                if fg.0.is_null() || fg == self.hwnd {
-                    let _ = SetForegroundWindow(self.hwnd);
-                    return;
-                }
-                let fg_tid = GetWindowThreadProcessId(fg, None);
-                let cur_tid = GetCurrentThreadId();
-                if fg_tid != cur_tid {
-                    let _ = AttachThreadInput(cur_tid, fg_tid, true);
-                    let _ = SetForegroundWindow(self.hwnd);
-                    let _ = AttachThreadInput(cur_tid, fg_tid, false);
-                } else {
-                    let _ = SetForegroundWindow(self.hwnd);
-                }
-            }
+            focus_window(self.id());
         }
 
         fn ensure_dib(&mut self, w: i32, h: i32) {
@@ -754,6 +745,31 @@ mod imp {
         ToggleSeason,
         Polaroid,
         VisionLook,
+        /// Kylie's menu, without a right click.
+        Menu,
+        /// The keyboard goes to the next thing on the desktop.
+        NextThing,
+    }
+
+    /// Gives one of our own windows the keyboard.
+    pub fn focus_window(id: isize) {
+        let hwnd = HWND(id as *mut _);
+        unsafe {
+            let fg = GetForegroundWindow();
+            if fg.0.is_null() || fg == hwnd {
+                let _ = SetForegroundWindow(hwnd);
+                return;
+            }
+            let fg_tid = GetWindowThreadProcessId(fg, None);
+            let cur_tid = GetCurrentThreadId();
+            if fg_tid != cur_tid {
+                let _ = AttachThreadInput(cur_tid, fg_tid, true);
+                let _ = SetForegroundWindow(hwnd);
+                let _ = AttachThreadInput(cur_tid, fg_tid, false);
+            } else {
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
     }
 
     /// Bitmask of triggered global hotkeys; drained via `drain_hotkeys()`.
@@ -764,6 +780,8 @@ mod imp {
     const HK_SEASON_BIT: u32 = 1 << 2;
     const HK_POLAROID_BIT: u32 = 1 << 3;
     const HK_VISION_BIT: u32 = 1 << 4;
+    const HK_MENU_BIT: u32 = 1 << 5;
+    const HK_NEXT_BIT: u32 = 1 << 6;
 
     pub fn register_global_hotkeys() {
         use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
@@ -775,6 +793,9 @@ mod imp {
             let _ = RegisterHotKey(None, 4, mods, b'S' as u32);
             let _ = RegisterHotKey(None, 5, mods, b'P' as u32);
             let _ = RegisterHotKey(None, 6, mods, b'V' as u32);
+            // Not M, E or Q: with AltGr those type µ, € and @ on German keyboards.
+            let _ = RegisterHotKey(None, 7, mods, b'D' as u32);
+            let _ = RegisterHotKey(None, 8, mods, b'N' as u32);
         }
     }
 
@@ -805,6 +826,12 @@ mod imp {
         if (mask & HK_VISION_BIT) != 0 {
             out.push(HotkeyAction::VisionLook);
         }
+        if (mask & HK_MENU_BIT) != 0 {
+            out.push(HotkeyAction::Menu);
+        }
+        if (mask & HK_NEXT_BIT) != 0 {
+            out.push(HotkeyAction::NextThing);
+        }
         out
     }
 
@@ -819,6 +846,8 @@ mod imp {
                         4 => HK_SEASON_BIT,
                         5 => HK_POLAROID_BIT,
                         6 => HK_VISION_BIT,
+                        7 => HK_MENU_BIT,
+                        8 => HK_NEXT_BIT,
                         _ => 0,
                     };
                     if bit != 0 {
@@ -1290,6 +1319,10 @@ mod imp_unix {
         ToggleSeason,
         Polaroid,
         VisionLook,
+        /// Kylie's menu, without a right click.
+        Menu,
+        /// The keyboard goes to the next thing on the desktop.
+        NextThing,
     }
 
     pub struct LayeredWindow {
@@ -1339,6 +1372,7 @@ mod imp_unix {
         pub fn present(&mut self, _pm: &Pixmap, _x: i32, _y: i32, _global_alpha: f32) {}
     }
 
+    pub fn focus_window(_id: isize) {}
     pub fn enable_dpi_awareness() {}
     pub fn register_global_hotkeys() {}
     pub fn register_chat_hotkey() {}
@@ -1379,6 +1413,11 @@ mod imp_unix {
 
 #[cfg(not(target_os = "windows"))]
 pub use imp_unix::*;
+
+/// False for spots saved on a screen that is gone (another PC, an unplugged monitor).
+pub fn on_a_screen(x: i32, y: i32) -> bool {
+    all_monitors().iter().any(|m| x >= m.full.0 && y >= m.full.1 && x < m.full.0 + m.full.2 && y < m.full.1 + m.full.3)
+}
 
 #[cfg(test)]
 mod tests {

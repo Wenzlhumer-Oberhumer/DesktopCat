@@ -168,6 +168,14 @@ impl App {
                     play_sound("meow_purr", Some(&cfg));
                     let _ = add_friendship_points(&store, "play", None);
                 }
+                DialogAction::Restart => {
+                    if crate::transfer::relaunch() {
+                        self.running = false;
+                        return;
+                    }
+                    let (ax, ay) = pet.physics.head_anchor();
+                    bubble.show(crate::dialogs::bi("Bitte starte mich selbst neu, dann ziehe ich um.", "Please restart me yourself, then I’ll move in."), ax, ay, Some(8.0));
+                }
                 DialogAction::VisionLook => {
                     vision_requested = true;
                 }

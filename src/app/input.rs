@@ -5,7 +5,9 @@ impl App {
     pub(super) fn handle_input(&mut self) {
         let seasons_only = self.seasons_only;
         let mut vision_requested = false;
-        let App { cfg, store, pet, bed, yarn, bubble, input_bar, icard, update_prompt, season_world, dialogs, collectible, companions, room, post_signal, play, village, review, bubbles, snowball, sticky_notes, photo_flash, raw_events, win_actions, sw_events, last_theme_check, .. } = self;
+        let mut next_thing = None;
+        let mut menu_wanted = false;
+        let App { cfg, store, pet, bed, yarn, bubble, input_bar, icard, update_prompt, season_world, dialogs, collectible, companions, room, post_signal, play, village, review, bubbles, snowball, sticky_notes, photo_flash, raw_events, win_actions, sw_events, last_theme_check, hand, .. } = self;
         pump_messages();
         for hk in drain_hotkeys() {
             match hk {
@@ -55,6 +57,8 @@ impl App {
                         }
                     }
                 }
+                HotkeyAction::Menu => menu_wanted = true,
+                HotkeyAction::NextThing => next_thing = Some(false),
                 HotkeyAction::VisionLook if !seasons_only => {
                     vision_requested = true;
                 }
@@ -64,6 +68,16 @@ impl App {
         *raw_events = drain_events();
         win_actions.clear();
         sw_events.clear();
+        next_thing = hand.translate(raw_events).or(next_thing);
+        if menu_wanted {
+            let at = if !seasons_only && season_world.mode.shows_cat() && pet.visible_enabled {
+                pet.physics.head_anchor()
+            } else {
+                let m = crate::gfx::layered_window::primary_monitor().work;
+                (m.0 + m.2 / 2, m.1 + m.3 / 2)
+            };
+            win_actions.push(WindowAction::OpenContextMenu { screen_x: at.0, screen_y: at.1 });
+        }
 
         for ev in raw_events.iter() {
             let with_pet = !seasons_only && season_world.mode.shows_cat();
@@ -136,6 +150,10 @@ impl App {
                 }
             }
             season_world.handle_event(ev, &mut *sw_events);
+        }
+        if let Some(back) = next_thing {
+            let things = self.things();
+            self.hand.next(things, back);
         }
         if vision_requested {
             self.trigger_vision_look();

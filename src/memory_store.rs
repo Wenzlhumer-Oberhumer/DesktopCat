@@ -132,6 +132,9 @@ const MIGRATIONS: &[&str] = &[
      CREATE TABLE IF NOT EXISTS nudges(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL, why TEXT NOT NULL, text TEXT NOT NULL);",
 ];
 
+/// The schema this version writes; a save with a higher number comes from a newer app.
+pub const SCHEMA: usize = MIGRATIONS.len();
+
 /// v2 used a single room and always wrote placement claims under main. Only
 /// story rewards identify their owner. Leave all ambiguous purchases in main.
 fn split_legacy_room(db: &Connection) -> rusqlite::Result<()> {

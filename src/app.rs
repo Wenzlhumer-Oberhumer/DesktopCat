@@ -138,7 +138,6 @@ struct App {
     bed_fullscreen_hidden: bool,
     running: bool,
     tick_count: usize,
-    frame: Duration,
     streaming_reply: bool,
     cfg_dirty: bool,
     last_zorder_fix: Instant,
@@ -166,6 +165,7 @@ struct App {
     bubbles: crate::windows::minigames::BubbleGame,
     snowball: crate::windows::minigames::SnowballGame,
     sticky_notes: crate::windows::sticky_notes::StickyNotesManager,
+    hand: keys::Hand,
     last_paw_pos: Option<(f32, f32)>,
     last_music_dance: Instant,
     /// Good moment for pranks, refreshed twice a second.
@@ -184,6 +184,7 @@ mod background;
 mod dialog_actions;
 mod explore;
 mod input;
+mod keys;
 pub(crate) mod mind;
 mod mischief;
 mod menu;
@@ -437,6 +438,8 @@ pub fn run_app(seasons_only: bool) {
     };
 
     crate::updater::cleanup_after_delta();
+    // Before anything opens the save. Another program may still hold a file: then the old one stays.
+    let imported = if smoke_test { None } else { crate::transfer::apply_pending(&data_dir()) };
     let cfg = Config::load_default();
     if !smoke_test {
         run_migrations(&cfg);
@@ -464,6 +467,10 @@ pub fn run_app(seasons_only: bool) {
         crate::game::sync_kylie(&cfg, &store);
         if let Some(text) = timers::game_update(&store, &cfg, Local::now().timestamp() as f64, true) {
             game_notice = Some((Instant::now() + Duration::from_secs(6), text));
+        }
+        if let Some(result) = imported {
+            log_line(&format!("save import: {result:?}"));
+            game_notice = Some((Instant::now() + Duration::from_secs(3), crate::transfer::outcome(&result).into()));
         }
     }
 
@@ -575,7 +582,6 @@ pub fn run_app(seasons_only: bool) {
     unsafe {
         windows::Win32::Media::timeBeginPeriod(1);
     }
-    let frame = Duration::from_micros(16_667);
     let streaming_reply = false;
     // ponytail: hot-path writes (drag/scale) batch into one disk write per second.
     let cfg_dirty = false;
@@ -616,10 +622,11 @@ pub fn run_app(seasons_only: bool) {
         snowball: crate::windows::minigames::SnowballGame::new(always_on_top),
         sticky_notes,
         last_paw_pos: None,
+        hand: keys::Hand::new(),
         last_music_dance: crate::ago(Duration::from_secs(30)),
         calm: (Instant::now(), false),
         giant,
-        seasons_only, smoke_test, cfg, store, opacity, always_on_top, multi_monitor, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, photo_flash, season_world, tray_host, dialogs, pending_update, current_weather, last_care_t, last_friend_t, last_full_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, running, tick_count, frame, streaming_reply, cfg_dirty, last_zorder_fix, ctx_tracker, collectible, companions_raw, companions, companion_meet, room_raw, room, last_cfg_flush, mind: mind::Mind::new(),
+        seasons_only, smoke_test, cfg, store, opacity, always_on_top, multi_monitor, companion_sprites, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, photo_flash, season_world, tray_host, dialogs, pending_update, current_weather, last_care_t, last_friend_t, last_full_t, last_curious_t, last_bedtime_t, last_weather_t, last_idle_unload_t, last_update_check, next_chatter_at, last_bedtime_shown, paused_fullscreen, last_theme_apply, last_theme_check, cat_fullscreen_hidden, bed_fullscreen_hidden, running, tick_count, streaming_reply, cfg_dirty, last_zorder_fix, ctx_tracker, collectible, companions_raw, companions, companion_meet, room_raw, room, last_cfg_flush, mind: mind::Mind::new(),
         post_signal: crate::windows::post_signal::PostSignal::new(app_bed_topmost),
         last_story_t: Instant::now(), next_frame, bg_tx, bg_rx,
         raw_events: Vec::new(),
@@ -682,8 +689,9 @@ pub fn run_app(seasons_only: bool) {
             }
         }
 
-        // Fixed 60 FPS pacing: sleep only the remainder of this frame.
-        app.next_frame += app.frame;
+        // Steady pacing (60 FPS, less in eco mode and at rest): sleep only the remainder of this frame.
+        app.hand.tick();
+        app.next_frame += crate::power::frame();
         let now = Instant::now();
         if app.next_frame > now {
             std::thread::sleep(app.next_frame - now);

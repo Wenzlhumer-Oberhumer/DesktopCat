@@ -38,7 +38,7 @@ fn system_dpi(point: (i32, i32)) -> f32 {
 
 fn position(point: (i32,i32), monitor: MonitorRect, height: f32) -> ((i32,i32), f32) {
     let (left, top, width, available) = monitor.work;
-    let scale = monitor.dpi_scale().max(system_dpi(point)).min(width as f32 / paint::WIDTH).min(available as f32 / height);
+    let scale = (monitor.dpi_scale().max(system_dpi(point)) * crate::theme::text_scale()).min(width as f32 / paint::WIDTH).min(available as f32 / height);
     let w = (paint::WIDTH * scale).ceil() as i32;
     let h = (height * scale).ceil() as i32;
     let x = if point.0 + w <= left + width {point.0} else {point.0 - w};

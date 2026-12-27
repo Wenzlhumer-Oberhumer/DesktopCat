@@ -142,6 +142,17 @@ impl Palette {
         p.accent = fit_accent(accent, &p);
         p
     }
+
+    /// Good, careful and bad as blue, yellow and wine red: apart in hue *and* brightness for
+    /// red-green and blue-yellow colour blindness (`states_stay_apart_for_every_eye`).
+    pub fn colorblind(self) -> Palette {
+        let (ok, warn, err) = if self.dark {
+            ((96, 172, 255), (255, 226, 92), (255, 122, 150))
+        } else {
+            ((0, 84, 190), (132, 88, 0), (128, 0, 48))
+        };
+        Palette { ok, warn, err, ..self }
+    }
 }
 
 /// "#rrggbb" / "rrggbb" or a preset name (German or English, any case). "windows" is handled by `sync`.
@@ -172,6 +183,9 @@ pub fn abgr_to_rgb(v: u32) -> Rgb {
 static DARK_MODE: AtomicBool = AtomicBool::new(true);
 static ACCENT_RGB: AtomicU32 = AtomicU32::new(pack(ACCENT));
 static REDUCED: AtomicBool = AtomicBool::new(false);
+static COLORBLIND: AtomicBool = AtomicBool::new(false);
+/// Text size in percent (cfg `ui.scale`), for the cards and bubbles on the desktop.
+static TEXT_PCT: AtomicU32 = AtomicU32::new(100);
 static GENERATION: AtomicU32 = AtomicU32::new(0);
 /// Last registry poll (unix ms) — Windows theme/accent/animation settings are re-read at most every ~1 s.
 static LAST_POLL: AtomicU64 = AtomicU64::new(0);
@@ -186,7 +200,12 @@ pub fn palette() -> Palette {
     let a = ACCENT_RGB.load(Ordering::Relaxed);
     let mut p = if DARK_MODE.load(Ordering::Relaxed) { DARK } else { LIGHT };
     p.accent = ((a >> 16) as u8, (a >> 8) as u8, a as u8);
-    p
+    if COLORBLIND.load(Ordering::Relaxed) { p.colorblind() } else { p }
+}
+
+/// How large the player wants to read, 0.9 to 2.0.
+pub fn text_scale() -> f32 {
+    TEXT_PCT.load(Ordering::Relaxed) as f32 / 100.0
 }
 
 /// Bumped whenever the resolved palette or motion setting changes (dialogs re-style on change).
@@ -228,6 +247,11 @@ pub fn reduced_motion() -> bool {
 /// Read cfg `ui.theme` ("system"|"light"|"dark"), `ui.accent` ("windows"|"#rrggbb"|preset) and
 /// `ui.reduced_motion`, then resolve. Returns true when something visible changed.
 pub fn sync(cfg: &crate::config::Config) -> bool {
+    let pct = (cfg.get_f64("ui.scale", 1.0) * 100.0).round().clamp(90.0, 200.0) as u32;
+    let cb = cfg.get_bool("ui.colorblind", false);
+    if (TEXT_PCT.swap(pct, Ordering::Relaxed) != pct) | (COLORBLIND.swap(cb, Ordering::Relaxed) != cb) {
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
     let prefs = (
         cfg.get_str("ui.theme", "system"),
         cfg.get_str("ui.accent", "Rose"),
@@ -327,7 +351,7 @@ mod tests {
 
     #[test]
     fn palettes_are_legible() {
-        for p in [DARK, LIGHT] {
+        for p in [DARK, LIGHT, DARK.colorblind(), LIGHT.colorblind()] {
             assert!(contrast(p.muted, p.panel) >= 4.5, "muted on panel {:?}: {:.2}", p.dark, contrast(p.muted, p.panel));
             assert!(contrast(p.muted, p.bg) >= 4.5, "muted on bg {:?}", p.dark);
             assert!(contrast(p.text, p.panel) >= 7.0, "text on panel {:?}", p.dark);
@@ -335,6 +359,35 @@ mod tests {
             for c in [p.ok, p.warn, p.err] {
                 assert!(contrast(c, p.panel) >= 4.5, "status {c:?} on panel {:?}: {:.2}", p.dark, contrast(c, p.panel));
             }
+        }
+    }
+
+    /// How a colour-blind eye sees it (Machado 2009, full strength).
+    fn seen(c: Rgb, m: [[f64; 3]; 3]) -> [f64; 3] {
+        let v = [lin(c.0), lin(c.1), lin(c.2)];
+        m.map(|r| (r[0] * v[0] + r[1] * v[1] + r[2] * v[2]).clamp(0.0, 1.0).powf(1.0 / 2.4))
+    }
+
+    #[test]
+    fn states_stay_apart_for_every_eye() {
+        let eyes = [
+            [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]], // protan
+            [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]], // deutan
+            [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.303900]], // tritan
+        ];
+        let closest = |p: Palette| {
+            let mut min = f64::MAX;
+            for m in eyes {
+                for (a, b) in [(p.ok, p.warn), (p.ok, p.err), (p.warn, p.err)] {
+                    let (a, b) = (seen(a, m), seen(b, m));
+                    min = min.min((0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt());
+                }
+            }
+            min
+        };
+        for p in [DARK, LIGHT] {
+            let (cb, normal) = (closest(p.colorblind()), closest(p));
+            assert!(cb > 0.2 && cb > normal, "dark={}: {cb:.3} (normal {normal:.3})", p.dark);
         }
     }
 
