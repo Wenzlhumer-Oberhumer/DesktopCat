@@ -312,7 +312,7 @@ fn mods_card(ui: &mut egui::Ui, actions: &mut Vec<DialogAction>) {
             if ui.button(bi("📂 Mod-Ordner öffnen", "📂 Open mods folder")).clicked() && std::fs::create_dir_all(&dir).is_ok() {
                 crate::gfx::layered_window::open_path_or_url(&dir.to_string_lossy());
             }
-            if ui.button(bi("✨ Beispiel anlegen", "✨ Add the example")).clicked() {
+            if ui.button(bi("✨ Beispiel & Anleitung anlegen", "✨ Add example & guide")).clicked() {
                 if let Err(e) = mods::write_example(&dir) {
                     crate::app::log_line(&format!("example mod: {e}"));
                 }
@@ -459,7 +459,7 @@ fn general_tab(
                 ("Strg+Alt+P", "Polaroid aufnehmen", "Take a Polaroid"),
                 ("Strg+Alt+V", "👁 Schau mal! (lokales Vision)", "👁 Take a look! (local Vision)"),
             ] {
-                ui.label(RichText::new(keys).strong().color(COL_ACCENT_TEXT()));
+                ui.label(RichText::new(if is_en() { keys.replace("Strg", "Ctrl") } else { keys.into() }).strong().color(COL_ACCENT_TEXT()));
                 ui.label(RichText::new(bi(de, en)).color(COL_MUTED()));
                 ui.end_row();
             }
@@ -692,8 +692,8 @@ fn theme_swatch(ui: &mut egui::Ui, selected: bool, label: &str, pals: &[crate::t
         clip.rect_filled(egui::Rect::from_min_size(card.min + egui::vec2(10.0, 10.0), egui::vec2(60.0, 6.0)), 3.0, c(p.text));
         clip.rect_filled(egui::Rect::from_min_size(card.min + egui::vec2(10.0, 22.0), egui::vec2(80.0, 5.0)), 3.0, c(p.muted));
         clip.rect_filled(egui::Rect::from_min_size(card.min + egui::vec2(10.0, 33.0), egui::vec2(34.0, 9.0)), 5.0, c(p.accent));
+        clip.text(rect.center_bottom() - egui::vec2(0.0, 16.0), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(13.5), c(p.text));
     }
-    painter.text(rect.center_bottom() - egui::vec2(0.0, 16.0), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(13.5), c(pals[0].text));
     let t = crate::dialogs::motion(ui.ctx(), resp.id.with("sel"), selected || resp.hovered(), 0.18);
     let ring = if selected { COL_ACCENT() } else { COL_ACCENT().gamma_multiply(0.5) };
     if t > 0.01 {

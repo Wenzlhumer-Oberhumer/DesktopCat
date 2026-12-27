@@ -967,6 +967,10 @@ mod imp {
     /// that currently has any visible, non-minimized, non-cloaked, non-shell fullscreen
     /// window, or when Windows reports an active fullscreen/presentation notification state.
     pub fn fullscreen_monitor_indices(ignore_hwnds: &[isize]) -> Vec<usize> {
+        // Measuring and looking (DESKTOPCAT_TEST) go on behind a maximised window.
+        if std::env::var_os("DESKTOPCAT_TEST").is_some() {
+            return Vec::new();
+        }
         let monitors = all_monitors();
         if monitors.is_empty() {
             return Vec::new();

@@ -126,7 +126,7 @@ impl BedWindow {
                     }
                 }
             }
-            WinEventKind::LeftDoubleClick { .. } | WinEventKind::RightUp { .. } => {
+            WinEventKind::LeftDoubleClick { .. } | WinEventKind::RightUp { .. } | WinEventKind::KeyDown { vk: 0x0D | 0x20, .. } => {
                 actions.push(WindowAction::ClickedBed);
             }
             _ => {}

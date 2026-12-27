@@ -357,6 +357,19 @@ fn run_eframe_host(
     );
     if let Err(e) = result {
         crate::app::log_line(&format!("Dialog window failed: {e}"));
+        // Remote desktops and very old drivers have no OpenGL 2: say so instead of doing nothing.
+        // Its own thread, so quitting never waits for the OK.
+        #[cfg(all(target_os = "windows", not(test)))]
+        if std::env::var_os("DESKTOPCAT_SMOKE_TEST").is_none() {
+            std::thread::spawn(|| unsafe {
+                use windows::{core::HSTRING, Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION}};
+                let text = bi(
+                    "Dieses Fenster braucht OpenGL 2, und das gibt es hier gerade nicht. Das passiert oft über Remotedesktop oder ohne Grafiktreiber. Starte Desktop Cat direkt am PC neu, dann klappt es wieder. Kylie läuft solange weiter.",
+                    "This window needs OpenGL 2, which isn’t available right now. That often happens over Remote Desktop or without a graphics driver. Restart Desktop Cat at the PC itself and it will work again. Kylie keeps walking meanwhile.",
+                );
+                MessageBoxW(None, &HSTRING::from(text), &HSTRING::from("Desktop Cat"), MB_ICONINFORMATION);
+            });
+        }
     }
 }
 

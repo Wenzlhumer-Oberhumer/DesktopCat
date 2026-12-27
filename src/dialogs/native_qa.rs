@@ -1,5 +1,5 @@
-//! Real eframe / OpenGL captures of the application's own framebuffer.
-//! Never read the rest of the desktop. Run this test in its own process.
+//! Pictures of every dialog page, drawn by the processor: no window, no OpenGL, so they also
+//! come out in a remote session. `hidden_dialog_reopens` covers the real window.
 use super::*;
 use DialogPage::*;
 
@@ -29,30 +29,116 @@ const CASES: &[(&str, DialogPage, [f32;2])] = &[
     ("travel_cards", Life, [940., 1300.]),
     ("editor", Life, [940., 1500.]),
     ("quarrel", Life, [940., 1500.]),
+    ("settings_look", Settings, [720., 1300.]),
+    ("settings_general", Settings, [720., 2300.]),
+    ("big_look", Settings, [940., 900.]),
+    ("big_home", Life, [940., 900.]),
+    ("big_small", Settings, [384., 440.]),
+    ("blind_home", Life, [940., 900.]),
 ];
 
 struct Capture {
-    cases: &'static [(&'static str, DialogPage, [f32;2])],
     host: DialogHostApp,
-    index: usize,
     frames: u32,
-    started: Instant,
-    out: std::path::PathBuf,
-    count: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-impl eframe::App for Capture {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        if self.index >= self.cases.len() || self.started.elapsed() > Duration::from_secs(90) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            return;
+/// egui's meshes on the processor. ponytail: nearest-edge triangles, enough to look at.
+#[derive(Default)]
+struct Painter {
+    textures: std::collections::HashMap<egui::TextureId, egui::ColorImage>,
+}
+
+impl Painter {
+    fn update(&mut self, delta: &egui::TexturesDelta) {
+        for (id, d) in &delta.set {
+            let img = match &d.image {
+                egui::ImageData::Color(c) => (**c).clone(),
+                egui::ImageData::Font(f) => egui::ColorImage { size: f.size, pixels: f.srgba_pixels(None).collect() },
+            };
+            match (d.pos, self.textures.get_mut(id)) {
+                (Some([x, y]), Some(t)) => {
+                    for (row, line) in img.pixels.chunks(img.size[0]).enumerate() {
+                        let at = (y + row) * t.size[0] + x;
+                        t.pixels[at..at + line.len()].copy_from_slice(line);
+                    }
+                }
+                _ => {
+                    self.textures.insert(*id, img);
+                }
+            }
         }
-        let (name,page,size) = self.cases[self.index];
+    }
+
+    fn sample(t: &egui::ColorImage, u: f32, v: f32) -> [f32; 4] {
+        let (x, y) = (u * t.size[0] as f32 - 0.5, v * t.size[1] as f32 - 0.5);
+        let mut out = [0.0; 4];
+        for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            let weight = (1.0 - (x - x.floor() - dx).abs()) * (1.0 - (y - y.floor() - dy).abs());
+            let px = (x.floor() + dx).clamp(0.0, t.size[0] as f32 - 1.0) as usize;
+            let py = (y.floor() + dy).clamp(0.0, t.size[1] as f32 - 1.0) as usize;
+            let c = t.pixels[py * t.size[0] + px].to_array();
+            (0..4).for_each(|i| out[i] += c[i] as f32 / 255.0 * weight);
+        }
+        out
+    }
+
+    fn paint(&self, [w, h]: [usize; 2], ppp: f32, prims: &[egui::ClippedPrimitive]) -> Vec<[f32; 4]> {
+        let mut px = vec![[0.0f32, 0.0, 0.0, 1.0]; w * h];
+        for p in prims {
+            let egui::epaint::Primitive::Mesh(m) = &p.primitive else { continue };
+            let Some(tex) = self.textures.get(&m.texture_id) else { continue };
+            let clip = p.clip_rect * ppp;
+            for tri in m.indices.chunks_exact(3) {
+                let v = [0, 1, 2].map(|i| m.vertices[tri[i] as usize]);
+                let q = v.map(|v| v.pos * ppp);
+                let area = (q[1] - q[0]).x * (q[2] - q[0]).y - (q[1] - q[0]).y * (q[2] - q[0]).x;
+                if area == 0.0 {
+                    continue;
+                }
+                let bounds = egui::Rect::from_points(&q).intersect(clip);
+                let span = |a: f32, b: f32, max: usize| (a.round().max(0.0) as usize)..(b.round().max(0.0) as usize).min(max);
+                for y in span(bounds.min.y.floor(), bounds.max.y.ceil(), h) {
+                    for x in span(bounds.min.x.floor(), bounds.max.x.ceil(), w) {
+                        let c = egui::pos2(x as f32 + 0.5, y as f32 + 0.5);
+                        if !clip.contains(c) {
+                            continue;
+                        }
+                        let edge = |a: egui::Pos2, b: egui::Pos2| ((b - a).x * (c - a).y - (b - a).y * (c - a).x) / area;
+                        let k = [edge(q[1], q[2]), edge(q[2], q[0]), edge(q[0], q[1])];
+                        // A shared edge belongs to one of its two triangles only.
+                        let inside = (0..3).all(|i| {
+                            let d = (q[(i + 2) % 3] - q[(i + 1) % 3]) * area.signum();
+                            k[i] > 0.0 || k[i] == 0.0 && (d.y > 0.0 || d.y == 0.0 && d.x < 0.0)
+                        });
+                        if !inside {
+                            continue;
+                        }
+                        let mix = |f: &dyn Fn(usize) -> f32| (0..3).map(|i| k[i] * f(i)).sum::<f32>();
+                        let t = Self::sample(tex, mix(&|i| v[i].uv.x), mix(&|i| v[i].uv.y));
+                        let src: [f32; 4] = std::array::from_fn(|j| t[j] * mix(&|i| v[i].color.to_array()[j] as f32 / 255.0));
+                        let dst = &mut px[y * w + x];
+                        *dst = std::array::from_fn(|j| (src[j] + dst[j] * (1.0 - src[3])).min(1.0));
+                    }
+                }
+            }
+        }
+        px
+    }
+}
+
+impl Capture {
+    fn update(&mut self, ctx: &egui::Context, name: &str, page: DialogPage) {
         if self.frames == 0 {
             self.host.switch_page(ctx,page);
             self.host.fit_on_open = false;
             if matches!(name, "post" | "compact") {
                 self.host.life.go_post();
+            }
+            let big = if name.starts_with("big") { 2.0 } else { 1.0 };
+            self.host.cfg.set_f64("ui.scale", big);
+            self.host.cfg.set_bool("ui.colorblind", name.starts_with("blind"));
+            if page == Settings {
+                self.host.settings_state.tab = if name.ends_with("general") { settings::SettingsTab::General } else { settings::SettingsTab::Appearance };
             }
             if name == "station" {
                 assert!(crate::story::Story::new(&self.host.store, "main").skip_intro());
@@ -71,62 +157,47 @@ impl eframe::App for Capture {
                 self.host.chat_state.push_user("Kylie, wo ist die erste Post?".into());
                 self.host.chat_state.push_reply("🐾 Schau mal unter mein Kissen. Ich habe da etwas rascheln gehört. Vielleicht willst du die Ecke anheben? Ich halte so lange die andere fest. ❄️".into());
             }
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.into()));
         }
-        self.host.update(ctx, frame);
+        eframe::App::update(&mut self.host, ctx, &mut eframe::Frame::_new_kittest());
         self.frames += 1;
-        if self.frames == 12 {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
-        }
-        let captured = ctx.input(|i| i.events.iter().find_map(|e| match e {
-            egui::Event::Screenshot { image, .. } => Some(image.clone()),
-            _ => None,
-        }));
-        if let Some(img) = captured {
-            let [w,h] = img.size;
-            assert!(img.pixels.iter().any(|c| *c != img.pixels[0]), "blank {name}");
-            let pixels: Vec<u8> = img.pixels.iter().flat_map(|p| p.to_srgba_unmultiplied()).collect();
-            image::save_buffer(self.out.join(format!("{name}.png")), &pixels, w as _, h as _, image::ColorType::Rgba8).unwrap();
-            eprintln!("{name} {w}x{h} @ {:.2}",ctx.pixels_per_point());
-            self.count.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
-            self.index += 1;
-            self.frames = 0;
-        }
-        ctx.request_repaint();
     }
 }
 
 #[test]
-#[ignore = "opens a native Windows dialog briefly and saves only its own frames"]
+#[ignore = "draws every page into target/qa-native to look at"]
 fn windows_dialog_screens() {
-    capture("qa_native_dialog", CASES, Onboarding, true);
-}
-
-fn capture(profile: &str, cases: &'static [(&'static str, DialogPage, [f32;2])], first: DialogPage, egg: bool) {
-    use winit::platform::windows::EventLoopBuilderExtWindows;
-    let store = Arc::new(crate::game::test_store(profile));
+    let store = Arc::new(crate::game::test_store("qa_native_dialog"));
     let cfg = Config::load(store.path.with_file_name("config.json"));
     cfg.set_bool("ai.enabled",false);
     cfg.set_bool("ui.reduced_motion",true);
-    cfg.set_bool("game.start_as_egg",egg);
+    cfg.set_bool("game.start_as_egg",true);
     crate::game::ensure_kylie(&cfg,&store);
     crate::theme::sync(&cfg);
     let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/qa-native");
     std::fs::create_dir_all(&out).unwrap();
-    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let written = count.clone();
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size(cases[0].2).with_active(false).with_transparent(true),
-        event_loop_builder: Some(Box::new(|builder| { builder.with_any_thread(true); })),
-        ..Default::default()
-    };
-    eframe::run_native("DesktopCat QA",options,Box::new(move |cc| {
-        install_base_style(&cc.egui_ctx);
-        let mut host = DialogHostApp::new(cfg,store,false,first,mpsc::channel().1,mpsc::channel().0);
-        host.apply_theme(&cc.egui_ctx);
-        Ok(Box::new(Capture {cases,host,index:0,frames:0,started:Instant::now(),out,count:written}))
-    })).unwrap();
-    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst),cases.len());
+    let ctx = egui::Context::default();
+    install_base_style(&ctx);
+    let mut host = DialogHostApp::new(cfg,store,false,Onboarding,mpsc::channel().1,mpsc::channel().0);
+    host.apply_theme(&ctx);
+    let (mut cap, mut painter, mut time) = (Capture {host,frames:0}, Painter::default(), 0.0);
+    for &(name, page, size) in CASES {
+        cap.frames = 0;
+        let mut last = None;
+        for _ in 0..12 {
+            time += 0.1;
+            let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::from(size) / ctx.zoom_factor());
+            let input = egui::RawInput { screen_rect: Some(area), time: Some(time), focused: true, ..Default::default() };
+            let o = ctx.run(input, |ctx| cap.update(ctx, name, page));
+            painter.update(&o.textures_delta);
+            last = Some((o.shapes, o.pixels_per_point));
+        }
+        let (shapes, ppp) = last.unwrap();
+        let dim = size.map(|s| s as usize);
+        let px = painter.paint(dim, ppp, &ctx.tessellate(shapes, ppp));
+        assert!(px.iter().any(|c| *c != px[0]), "blank {name}");
+        let bytes: Vec<u8> = px.iter().flat_map(|p| p.map(|v| (v * 255.0).round() as u8)).collect();
+        image::save_buffer(out.join(format!("{name}.png")), &bytes, dim[0] as _, dim[1] as _, image::ColorType::Rgba8).unwrap();
+    }
 }
 
 /// Regression (first start): after a dialog was hidden (onboarding's last button, the title-bar X),

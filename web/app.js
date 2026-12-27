@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "8.2.0";
+  const APP_VERSION = "8.3.0";
   const STORAGE_KEY = "desktopcat_state_v1";
   const REPO_API = "https://api.github.com/repos/Wenzlhumer-Oberhumer/DesktopCat/releases/latest";
 

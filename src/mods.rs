@@ -359,8 +359,10 @@ const EXAMPLE: [(&str, &[u8]); 2] = [
     ("teewagen.png", include_bytes!("../examples/mods/teestunde/teewagen.png")),
 ];
 
-/// Lays the example into `mods/`. An existing one is the player's by now and stays.
+/// Lays the example and the guide into `mods/`. An existing one is the player's by now and stays.
 pub fn write_example(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join("ANLEITUNG.md"), include_str!("../docs/mods.md"))?;
     let to = dir.join("teestunde");
     if to.exists() {
         return Ok(());
