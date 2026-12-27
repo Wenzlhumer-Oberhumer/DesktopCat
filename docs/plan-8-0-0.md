@@ -54,10 +54,12 @@ Stand 23.12.2026, Etappe 4 und 5: Dorf, Album und Staffel 2 spielen auf dem Desk
 
 ## Etappe 6 · Technik
 
-- [ ] Mods als reine Daten: Möbel, Tiere, Geschichten. Kein ausführbarer Code.
-- [ ] Spielstand exportieren und auf einem anderen PC importieren.
-- [ ] Sparmodus für schwache Laptops, Ruhemodus bei Spielen, gemessene CPU-Last.
-- [ ] Größere Schrift, Farbenblind-Modus, vollständige Tastaturbedienung.
+- [x] Mods als reine Daten: Möbel, Tiere, Geschichten. Kein ausführbarer Code.
+- [x] Spielstand exportieren und auf einem anderen PC importieren.
+- [x] Sparmodus für schwache Laptops, Ruhemodus bei Spielen, gemessene CPU-Last.
+- [x] Größere Schrift, Farbenblind-Modus, vollständige Tastaturbedienung.
+
+Stand 27.12.2026, Etappe 6: erscheint als 8.3.0. Aufbau, Messwerte und offene Handprüfungen in [etappe-6.md](etappe-6.md).
 
 ## Bewusst nicht in 8.0.0
 

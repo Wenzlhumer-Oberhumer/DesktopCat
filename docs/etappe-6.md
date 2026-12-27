@@ -1,21 +1,41 @@
-# Etappe 6 · Technik (Ziel 8.3.0) – Arbeitsstand 2026-12-27
+# Etappe 6 · Technik (8.3.0)
 
-Branch `feat/8.3.0`, noch nicht veröffentlicht.
+## Wo etwas liegt
 
-Gebaut:
-- Spielstand sichern und auf einem anderen PC einsetzen (`src/transfer.rs`), Mods reisen mit.
-- Sparmodus und Ruhe bei Spielen (`src/power.rs`, cfg `power.mode`).
-- Schriftgröße bis 200 %, Farben für Farbenblinde (`src/theme.rs`).
-- Tastatur: Strg+Alt+D Menü, Strg+Alt+N nächstes Ding (`src/app/keys.rs`).
-- Mods als reine Daten (`src/mods.rs`, Beispiel `examples/mods/teestunde`).
-- Zehn Möbel neu gezeichnet, Einfedern und Wiegen (`src/windows/furniture*.rs`).
-- Datenbankverbindung bleibt offen (`src/memory_store.rs`).
+| Teil | Datei |
+| --- | --- |
+| Spielstand sichern, prüfen, einsetzen, Mods mitnehmen | `src/transfer.rs` |
+| Sparmodus und Ruhe (cfg `power.mode`: auto, on, off) | `src/power.rs`, Umschalten in `src/app/world.rs` |
+| Schriftgröße (cfg `ui.scale`), Farben für Farbenblinde (cfg `ui.colorblind`) | `src/theme.rs` |
+| Desktop per Tastatur | `src/app/keys.rs` |
+| Mods als reine Daten, Format in [mods.md](mods.md) | `src/mods.rs`, Beispiel `examples/mods/teestunde` |
+| Möbel, Einfedern, Wiegen | `src/windows/furniture_art.rs`, `src/windows/furniture.rs` |
 
-Offen vor dem Release:
-- CPU-Last normal, sparend und ruhend messen und hier eintragen.
-- Am echten Programm ansehen: neue Einstellungskarten, 200 % Schrift, Tastaturring; `--ignored`-Fenstertests.
-- Start mit frischem und mit 8.2.0-Spielstand.
-- `docs/mods.md` schreiben (`src/mods.rs` und die Mod-Karte verweisen auf das Format), Plan abhaken, WEITER.md.
-- Tastaturbedienung auf restliche reine Mauswege prüfen.
-- macOS/Linux/Android: erst die CI übersetzt diesen Stand.
-- `version.ps1 minor`, Push auf dev, CI grün, Tag v8.3.0, Prüfsummen und Pages prüfen.
+## Tastatur
+
+Erreichbar sind Kylie, Post, Notizzettel, Möbel, Körbchen, Wollknäuel, Spielzeug, Schneeball, Seifenblasen, Begleiter, Fundstücke, Saison-Objekte und alle Kärtchen. Menüpunkte im Infobereich stehen auch in Kylies Menü.
+
+Bewusst nur mit der Maus: der Laserpointer und der Wind in den Flocken, denn beide folgen dem Mauszeiger. Streicheln geht ohne Maus über Kylies Welt.
+
+## Gemessene CPU-Last
+
+Release-Build 8.3.0 mit einem Spielstand aus 8.2.0, Winter mit Flocken, KI aus, je 10 Sekunden nach dem Start. Angaben in Prozent eines Kerns:
+
+| | Volle Bewegung | Sparmodus | Ruhe (alles ausgeblendet) |
+| --- | --- | --- | --- |
+| Grafikkarte zeichnet | 1,7 % | 0,8 % | 0,0 % |
+| Prozessor zeichnet (`gfx.gpu` aus) | 4,7 % | 2,0 % | – |
+
+Gemessen am 27.12.2026 auf einem schnellen Desktop-PC in einer getrennten Remote-Sitzung. Aussagekräftig ist das Verhältnis: Der Sparmodus braucht weniger als die Hälfte. Mit früheren Werten (8.0.0) lässt sich das nicht vergleichen.
+
+## Prüfen
+
+- `cargo test --lib windows_dialog_screens -- --ignored` zeichnet jede Dialogseite nach `target/qa-native`, auch mit 200 % Schrift und Farben für Farbenblinde. Dafür braucht es kein Fenster und kein OpenGL.
+- Zum Messen und Ansehen immer eine Kopie eines Spielstands mit `DESKTOPCAT_DATA_DIR` und dazu `DESKTOPCAT_TEST=1`. **Nie ein leeres Profil hart beenden:** Es stellt Hintergrundbild und Akzentfarbe um und setzt sie erst beim normalen Beenden zurück.
+
+## Offen
+
+- Messung auf einem echten schwachen Laptop.
+- Neue Fenster am PC selbst ansehen. Geprüft wurde in einer Remote-Sitzung ohne OpenGL, die Seiten deshalb als gezeichnete Bilder.
+- macOS, Linux und Android nur über CI (Bau und kurzer Start).
+- Gegenprüfung durch einen zweiten Agenten.
