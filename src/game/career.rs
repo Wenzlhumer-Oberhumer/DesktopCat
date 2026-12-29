@@ -128,7 +128,17 @@ pub fn settle(cfg: &Config, store: &MemoryStore, p: &mut Pet) -> Option<String> 
         p.habits["shift"] = state;
     }
     let (j, pay) = paid_job?;
-    let line = format!("{} {} hat {pay}🍪 verdient ({}) – auf der Bank.", j.icon, p.name, j.name());
+    let bi = crate::dialogs::bi;
+    let memory = match j.id {
+        "cafe" => bi("Auf dem letzten Milchschaum war eine Pfote.", "The last latte had a paw on top."),
+        "mail" => bi("Die krakelige Adresse? Die kenne ich jetzt auswendig.", "That wobbly address? I know it by heart now."),
+        "garden" => bi("Die erste Erdbeere habe ich für dich aufgehoben.", "I saved the first strawberry for you."),
+        "shop" => bi("Eine Kundin bezahlte mit einem sehr schönen Knopf.", "Someone paid with a very pretty button."),
+        "guard" => bi("Einmal hat der Mond zurückgeblinzelt.", "Once, the moon blinked back."),
+        "trainer" => bi("Heute hat der Ball mich gefangen.", "The ball caught me today."),
+        _ => bi("Jetzt schnurrt sogar die Kaffeemaschine.", "Even the coffee machine purrs now."),
+    };
+    let line = format!("{} {} · {} · +{pay}🍪 {}  «{memory}»", j.icon, p.name, j.name(), bi("aufs Konto", "to the bank"));
     log_event(store, Some(p.id), "work", &line);
     super::bonds::learn(store, p.id, "thrifty", 1, Local::now().date_naive());
     if p.id == 1 {

@@ -21,7 +21,7 @@ mod life_album;
 mod life_visit;
 
 const TABS: [(&str, &str); 11] = [
-    ("🐾 Tiere", "🐾 Pets"),
+    ("🐾 Meine Tiere", "🐾 My pets"),
     ("🛒 Laden", "🛒 Shop"),
     ("🏦 Bank", "🏦 Bank"),
     ("💼 Arbeit", "💼 Work"),
@@ -29,7 +29,7 @@ const TABS: [(&str, &str); 11] = [
     ("🎯 Ziele", "🎯 Goals"),
     ("📖 Tagebuch", "📖 Journal"),
     ("🏠 Zuhause", "🏠 Home"),
-    ("⚙ Optionen", "⚙ Options"),
+    ("Spielregeln", "Game rules"),
     ("✉ Post", "✉ Post"),
     ("🧳 Reisen", "🧳 Travel"),
 ];
@@ -100,6 +100,9 @@ struct Snap {
 }
 
 pub struct LifeUi {
+    pub(super) open_page: Option<DialogPage>,
+    intro_after_switch: bool,
+    shelter: bool,
     revision: Option<u64>,
     switching: Option<String>,
     tab: usize,
@@ -143,6 +146,9 @@ pub struct LifeUi {
 impl LifeUi {
     pub fn new() -> Self {
         Self {
+            open_page: None,
+            intro_after_switch: false,
+            shelter: false,
             revision: None,
             switching: None,
             tab: 0,
@@ -178,6 +184,22 @@ impl LifeUi {
             story: Default::default(),
             news: (false, None),
         }
+    }
+
+    pub(super) fn welcome(&mut self, cfg: &Config, store: &MemoryStore) {
+        *self = Self::new();
+        self.revision = Some(store.mode_revision());
+        if game::goals::mode(cfg) != "story" {
+            self.switching = Some("story".into());
+            self.intro_after_switch = true;
+        } else {
+            self.go_post();
+            self.story.start_intro(cfg, store);
+        }
+    }
+
+    pub(super) fn in_scene(&self) -> bool {
+        self.tab == POST_TAB && self.story.in_scene()
     }
 
     pub fn go_post(&mut self) {
@@ -267,7 +289,9 @@ impl LifeUi {
             let failed = self.switching.as_deref().is_some_and(|mode| mode != game::goals::mode(cfg));
             // Drop old pets, confirmations, cached prices, story player and all
             // edit buffers together. Pet IDs alone cannot identify a profile.
+            let intro = self.intro_after_switch && !failed;
             *self = Self { tab: self.tab, ..Self::new() };
+            if intro { self.welcome(cfg, store); }
             // life_work also keeps the bank confirmation in egui across tabs.
             ctx.data_mut(|d| d.remove_by_type::<Option<Pending>>());
             if failed {
@@ -298,71 +322,48 @@ impl LifeUi {
         }
         self.refresh(&ctx, cfg, store);
 
-        let compact = ui.available_width() < 580.0 || ui.available_height() < 365.0;
-        if !compact {
-            ui.heading(RichText::new(bi("Kylies Welt", "Kylie’s world")).color(COL_ACCENT_TEXT()));
-            ui.add_space(4.0);
-        }
-        // Quiet "new post" dot on the tab (checked twice a second).
-        if self.news.1.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
-            self.news = (crate::app::post_news(store, cfg), Some(Instant::now()));
-        }
-        let mut rects = Vec::new();
-        if compact {
-            let (de, en) = TABS[self.tab];
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("life_tabs").selected_text(bi(de, en)).width(152.0)
-                    .height((ui.available_height() - 50.0).clamp(80.0, 360.0)).show_ui(ui, |ui| {
-                        for (i, (de, en)) in TABS.iter().enumerate() {
-                            if !tab_hidden(cfg, i) {
-                                ui.selectable_value(&mut self.tab, i, bi(de, en));
+        if !self.in_scene() {
+            if self.news.1.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
+                let story = crate::story::Story::new(store, crate::story::profile(cfg));
+                self.news = (!story.keys_with_prefix("pending_letter:").is_empty(), Some(Instant::now()));
+            }
+            let wide = ui.available_width() >= 1000.0;
+            let tiny = ui.available_width() < 440.0;
+            ui.horizontal_wrapped(|ui| {
+                for i in [0, POST_TAB, 7] {
+                    let (de,en) = TABS[i];
+                    let label = match i {
+                        POST_TAB if self.news.0 => bi("✉ Post • neu", "✉ Post • new"),
+                        0 if tiny => bi("🐾 Tiere", "🐾 Pets"),
+                        _ => bi(de,en),
+                    };
+                    if tab_pill(ui, self.tab == i, label) { self.tab = i; }
+                }
+                for (title, items) in [(bi("Entdecken", "Explore"), &[5,6,10][..]), (bi("Verwalten", "Manage"), &[1,2,3,4,8][..])] {
+                    let selected = items.contains(&self.tab);
+                    let (de,en) = TABS[self.tab];
+                    let mut list = |ui: &mut egui::Ui| {
+                        for &i in items {
+                            if !tab_hidden(cfg,i) && tab_pill(ui, i == self.tab, bi(TABS[i].0, TABS[i].1)) {
+                                self.tab = i;
+                                if !wide { ui.close_menu(); }
                             }
                         }
-                    });
-                if self.tab != POST_TAB && ui.button(if self.news.0 { bi("✉ Post • neu", "✉ Post • new") } else { "✉ Post" }).clicked() {
-                    self.tab = POST_TAB;
+                        if items[0] == 5 {
+                            for (caption, action) in [(bi("🏡 Ins Dorf", "🏡 To the village"), DialogAction::GoVillage),
+                                                       (bi("📖 Unser Jahr", "📖 Our year"), DialogAction::OpenReview)] {
+                                if ui.button(caption).clicked() {
+                                    let _ = tx.send(action);
+                                    if !wide { ui.close_menu(); }
+                                }
+                            }
+                        }
+                    };
+                    if wide { list(ui); } else { ui.menu_button(if selected { bi(de,en) } else { title }, list); }
                 }
             });
-        } else {
-            ui.horizontal_wrapped(|ui| {
-                for (i, (de, en)) in TABS.iter().enumerate() {
-                    if tab_hidden(cfg, i) {
-                        rects.push(egui::Rect::NOTHING);
-                        continue;
-                    }
-                    let sel = i == self.tab;
-                    let (fill, fg) = if sel { (COL_ACCENT(), Color32::from_rgb(24, 24, 30)) } else { (COL_PANEL(), COL_TEXT()) };
-                    let mut text = bi(de, en).to_string();
-                    if i == POST_TAB && self.news.0 && !sel {
-                        text.push_str(bi(" • neu", " • new"));
-                    }
-                    let r = ui.add(egui::Button::new(RichText::new(text).color(fg).strong()).fill(fill).corner_radius(CornerRadius::same(255)));
-                    if r.clicked() {
-                        self.tab = i;
-                    }
-                    rects.push(r.rect);
-                }
-                // Not a page: the village comes onto the desktop.
-                if ui.button(RichText::new(bi("🏡 Ins Dorf", "🏡 To the village")).strong()).clicked() {
-                    let _ = tx.send(DialogAction::GoVillage);
-                }
-                if ui.button(RichText::new(bi("📖 Unser Jahr", "📖 Our year")).strong()).clicked() {
-                    let _ = tx.send(DialogAction::OpenReview);
-                }
-            });
+            ui.add_space(5.0);
         }
-        // Sliding underline under the active pill + content fade.
-        if let Some(r) = rects.get(self.tab) {
-            let x = smooth(&ctx, cfg, "life_tab_x", r.center().x, 0.22);
-            let w = smooth(&ctx, cfg, "life_tab_w", r.width() * 0.5, 0.22);
-            let y = r.bottom() + 4.0;
-            ui.painter().rect_filled(egui::Rect::from_center_size(egui::pos2(x, y), Vec2::new(w, 3.0)), 2.0, COL_ACCENT());
-        }
-        if !compact {
-            ui.add_space(10.0);
-        }
-        let t = smooth(&ctx, cfg, "life_tab_fade", self.tab as f32, 0.25);
-        ui.multiply_opacity(1.0 - (t - self.tab as f32).abs().min(1.0) * 0.85);
 
         let scroll = ("life_scroll", self.tab, (self.tab == POST_TAB).then(|| self.story.scroll_key()));
         egui::ScrollArea::both().id_salt(scroll).min_scrolled_height(44.0).auto_shrink([false, false]).show(ui, |ui| {
@@ -429,10 +430,17 @@ impl LifeUi {
         match p {
             Pending::Buy { account, item: id, n } => {
                 let total = shop::item(id).map_or(0, |i| shop::price(cfg, i)) * n;
+                let balance = money::balance(store, account);
+                let after = if balance < total {
+                    format!("{} {}", bi("Es fehlen", "Short by"), total - balance)
+                } else {
+                    (balance - total).to_string()
+                };
                 format!(
-                    "{n}× {}\n{}: {total}🍪\n{}: {}\n{}: {}",
+                    "{n}× {}\n{}: {total}🍪\n{}: {}\n{}: {}\n{}: {} 🍪 → {} 🍪",
                     item(id), bi("Preis", "Price"), bi("Bezahlt von", "Paid by"), self.acc_label(account),
-                    bi("Geht an", "Goes to"), self.owner_label("shared")
+                    bi("Geht an", "Goes to"), self.owner_label("shared"),
+                    bi("Verfügbar", "Available"), balance, after
                 )
             }
             Pending::Sell { account, owner, item: id } => {
@@ -563,12 +571,21 @@ impl LifeUi {
                 self.stage_choice(ui, cfg, store, &kylie, speed);
             }
         }
+        if self.shelter {
+            if ui.button(bi("← Meine Tiere", "← My pets")).clicked() { self.shelter = false; }
+            self.adoption(ui, store, speed);
+            return;
+        }
         self.quarrel_card(ui, store);
         let pets = self.snap.pets.clone();
         for p in &pets {
             ui.push_id(p.id, |ui| self.pet_card(ui, cfg, store, tx, p, speed));
         }
-        self.adoption(ui, store, speed);
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(bi("Aussehen", "Appearance")).clicked() { self.open_page = Some(DialogPage::CharacterTree); }
+            if ui.button(bi("Beziehungen", "Relationships")).clicked() { self.open_page = Some(DialogPage::Friendship); }
+            if ui.button(bi("Neue Tiere", "New pets")).clicked() { self.shelter = true; }
+        });
     }
 
     fn stage_choice(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore, kylie: &Pet, speed: Speed) {
@@ -611,22 +628,47 @@ impl LifeUi {
         let kylie = p.id == 1;
         let (stage, pct) = p.stage(speed);
         section_card(ui, |ui| {
-            let layout = if ui.available_width() < 415.0 { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Center) };
+            let layout = if ui.available_width() < 460.0 { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Center) };
             // Starts flat: `with_layout` would centre the row in the whole height of a tall window.
             ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 0.0), layout, |ui| {
                 // Portrait: Kylie keeps the classic big one; younger pets are drawn smaller.
                 ui.vertical(|ui| {
                     let worn: Vec<String> = if kylie { cfg.get_str("fun.worn", "").split(',').map(str::to_owned).collect() } else { Vec::new() };
-                    let base = if kylie { 160.0 } else { 110.0 };
+                    let base = if kylie { 196.0 } else { 130.0 };
                     // ponytail: every portrait re-renders at 30 fps; throttle the small ones if 6 pets get heavy.
                     let tex = self.portraits.entry(p.id).or_insert_with(PreviewTexture::new);
-                    tex.show(ui, &ctx, &p.species, &worn, base * stage.scale());
+                    if stage == Stage::Egg {
+                        if tex.egg(ui, &p.species, pct as f32, base) && kylie {
+                            self.go_post();
+                            self.story.start_intro(cfg, store);
+                        }
+                    } else {
+                        tex.show(ui, &ctx, &p.species, &worn, base * stage.scale().max(0.75));
+                    }
                     if !p.active {
                         ui.label(RichText::new(bi("💤 im Ruhestand", "💤 retired")).color(COL_MUTED()));
                     }
                 });
                 ui.vertical(|ui| {
                     self.name_row(ui, cfg, store, tx, p);
+                    if stage == Stage::Egg {
+                        ui.label(RichText::new(bi("Psst … unter dem Kissen klopft es.", "Psst … there’s a knock under the pillow.")).size(18.0));
+                        if kylie && accent_button(ui, bi("Hilf dem Ei beim Wackeln", "Help the egg wobble")).clicked() {
+                            self.go_post();
+                            self.story.start_intro(cfg, store);
+                        }
+                    } else if let Some((de, en)) = shop::favorite_food(p).and_then(|f| shop::food_memory(f.id)) {
+                        ui.label(RichText::new(bi(de, en)).size(17.0).color(COL_TEXT()));
+                    }
+                    if !p.visiting && stage != Stage::Egg {
+                        self.feed_row(ui, store, tx, p, kylie && get_care_stats(cfg).hunger < 65);
+                    }
+                    if stage != Stage::Egg {
+                        if let Some(f) = shop::favorite_food(p) {
+                            ui.label(format!("{} {} {}", bi("Liebt", "Loves"), f.icon, f.name()));
+                        }
+                    }
+                    egui::CollapsingHeader::new(bi("Pflege & Wachstum", "Care & growth")).id_salt(("care",p.id)).show(ui, |ui| {
                     if kylie {
                         let level = crate::fun::level_for(store.get_friendship_points()).0;
                         ui.label(RichText::new(format!("{} {level}", bi("Freundschaftsstufe", "Friendship level"))).color(COL_ACCENT_TEXT()));
@@ -635,7 +677,7 @@ impl LifeUi {
                     let next = if stage == Stage::Experienced { String::new() } else { format!(" → {}", Stage::from_i(stage as i64 + 1).label()) };
                     ui.label(RichText::new(format!("{}{next}   ·   {:.0} %", stage.label(), pct * 100.0)).strong().color(COL_TEXT()));
                     let v = smooth(&ctx, cfg, ("stage", p.id), pct as f32, 0.6);
-                    ui.add(egui::ProgressBar::new(v).fill(COL_ACCENT()).desired_height(7.0));
+                    ui.add(egui::ProgressBar::new(v).fill(COL_OK()).desired_height(7.0));
                     if cfg.get_bool("game.growth_paused", false) {
                         ui.label(RichText::new(bi("⏸ Wachstum pausiert", "⏸ Growth paused")).color(COL_MUTED()).size(12.0));
                     }
@@ -655,18 +697,13 @@ impl LifeUi {
                         ui.add(egui::ProgressBar::new(v).fill(col).desired_height(7.0));
                     }
                     let cash = self.snap.cash.get(&p.id).copied().unwrap_or(0);
-                    let fav = shop::favorite_food(p).map_or_else(String::new, |f| format!("   ·   {} {} {}", bi("Liebt", "Loves"), f.icon, f.name()));
-                    ui.label(RichText::new(format!("👛 {cash}🍪{fav}")).color(COL_TEXT()));
-                    if let Some((de, en)) = shop::favorite_food(p).and_then(|f| shop::food_memory(f.id)) {
-                        ui.label(RichText::new(bi(de, en)).italics().color(COL_MUTED()).size(12.5));
-                    }
+                    ui.label(format!("👛 {cash}🍪"));
+                    });
                 });
             });
             ui.add_space(4.0);
             if p.visiting {
                 ui.label(RichText::new(bi("🧳 Gerade zu Besuch, dort wird sie bestens versorgt. Mehr dazu unter „Reisen“.", "🧳 On a visit right now and very well looked after. More under “Travel”.")).color(COL_ACCENT_TEXT()));
-            } else {
-                self.feed_row(ui, store, tx, p);
             }
             egui::CollapsingHeader::new(bi("🎭 Persönlichkeit", "🎭 Personality")).id_salt(("traits", p.id)).show(ui, |ui| {
                 for (key, de, en) in TRAITS {
@@ -769,16 +806,18 @@ impl LifeUi {
         });
     }
 
-    fn feed_row(&mut self, ui: &mut egui::Ui, store: &MemoryStore, tx: &Sender<DialogAction>, p: &Pet) {
+    fn feed_row(&mut self, ui: &mut egui::Ui, store: &MemoryStore, tx: &Sender<DialogAction>, p: &Pet, hungry: bool) {
         let foods = self.snap.food.get(&p.id).cloned().unwrap_or_default();
         ui.horizontal_wrapped(|ui| {
             if p.id == 1 {
                 // Through the main loop so the desktop cat eats and reacts (she picks her favourite in stock).
-                if accent_button(ui, bi("🐟 Füttern", "🐟 Feed")).clicked() {
+                let feed = bi("🐟 Füttern", "🐟 Feed");
+                if (if hungry { accent_button(ui, feed) } else { ui.button(feed) }).clicked() {
                     let _ = tx.send(DialogAction::FeedPet);
                     self.dirty = true;
                 }
-                if ui.button(bi("Streicheln", "Pet")).clicked() {
+                let pet = bi("Streicheln", "Pet");
+                if (if hungry { ui.button(pet) } else { accent_button(ui, pet) }).clicked() {
                     let _ = tx.send(DialogAction::PlayWithPet);
                 }
                 if ui.button(bi("Wollknäuel werfen", "Throw yarn")).clicked() {
@@ -864,6 +903,8 @@ impl LifeUi {
                     Some(id) => {
                         self.sel = id;
                         self.adopt_name.clear();
+                        self.shelter = false;
+                        self.dirty = true;
                         let msg = if is_en() { format!("🎉 Welcome home, {name}!") } else { format!("🎉 Willkommen zu Hause, {name}!") };
                         self.say(msg, true);
                     }
@@ -1131,6 +1172,7 @@ mod tests {
         life.adopt_species = "custom".into();
         life.dirty = true;
         check(&mut life, 6000.0, ("💬 Beiden zuhören", "💬 Listen to both"));
+        life.shelter = true;
         check(&mut life, 6000.0, ("🎲 Überrasch mich", "🎲 Surprise me"));
         life.tab = 6;
         game::log_event(&store, None, "recap", "🐾 Während du weg warst\n🛒 Einkäufe: 12 (123🍪) · 🏡 Besuche: 1 · 💰 Guthaben: 12345🍪\n🍽 Luna: 3x");

@@ -23,6 +23,27 @@ struct Project {
     runtime: Result<String, String>,
 }
 
+// Show the changed span, keeping work linear even for large pasted scripts.
+fn changes(before: &str, after: &str) -> String {
+    let lines = |s: &str| s.split_inclusive('\n').count();
+    let prefix = before.split_inclusive('\n').zip(after.split_inclusive('\n'))
+        .take_while(|(a, b)| a == b).count();
+    let suffix = before.split_inclusive('\n').rev().zip(after.split_inclusive('\n').rev())
+        .take(lines(before).min(lines(after)) - prefix).take_while(|(a, b)| a == b).count();
+    let mut result = String::new();
+    for (sign, text) in [('-', before), ('+', after)] {
+        let count = lines(text) - prefix - suffix;
+        for (index, line) in text.split_inclusive('\n').enumerate().skip(prefix).take(count.min(16)) {
+            let line = line.strip_suffix('\n').unwrap_or(line);
+            let short: String = line.chars().take(180).collect();
+            let tail = if short.len() < line.len() { "…" } else { "" };
+            result.push_str(&format!("{sign} {}  {short}{tail}\n", index + 1));
+        }
+        if count > 16 { result.push_str(&format!("{sign} … ({} {})\n", count-16, bi("weitere Zeilen", "more lines"))); }
+    }
+    result
+}
+
 fn prompt(task: &str, react: bool, english: bool) -> String {
     let interface = if react {
         "A fixed React page sends a JSON object and displays the returned JSON. Define handle(data: dict) -> dict. Document example input keys in a comment. No server, React code or main loop."
@@ -107,6 +128,7 @@ fn generate(cfg: &Config, task: &str, react: bool, english: bool) -> Result<Proj
 enum ResultData {
     Listed(Vec<(String, bool)>),
     Created(Project),
+    Compared(Project),
     Installed(String),
     Started(RunningTool),
 }
@@ -122,6 +144,7 @@ pub(super) struct Assistant {
     task: String,
     react: bool,
     project: Option<Project>,
+    previous: Option<Project>,
     projects: Option<Vec<(String, bool)>>,
     job: Option<(&'static str, Receiver<Result<ResultData, String>>)>,
     approval: Option<Approval>,
@@ -146,7 +169,10 @@ impl Assistant {
         if let Some((_, rx)) = &self.job {
             match rx.try_recv() {
                 Ok(Ok(ResultData::Listed(entries))) => self.projects = Some(entries),
-                Ok(Ok(ResultData::Created(p))) => self.project = Some(p),
+                Ok(Ok(ResultData::Created(p))) => {
+                    self.previous = self.project.replace(p);
+                }
+                Ok(Ok(ResultData::Compared(p))) => self.previous = Some(p),
                 Ok(Ok(ResultData::Installed(info))) => {
                     if let Some(p) = &mut self.project { p.runtime = Ok(info); }
                 }
@@ -169,10 +195,10 @@ impl Assistant {
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, cfg: &Config) -> bool {
         self.poll(ui.ctx());
-        let back = ui.horizontal(|ui| {
+        let back = ui.horizontal_wrapped(|ui| {
             let back = ui.button("← Chat").clicked();
-            ui.heading(bi("Python-Helfer", "Python helper"));
-            if self.running.is_some() && ui.button(bi("Stopp", "Stop")).clicked() {
+            ui.heading(bi("Python-Werkstatt", "Python workshop"));
+            if self.running.is_some() && accent_button(ui, bi("Stopp", "Stop")).clicked() {
                 self.running = None;
                 self.log = Some(Ok(bi("Beendet.", "Stopped.").into()));
             }
@@ -222,6 +248,21 @@ impl Assistant {
                 ui.add(egui::Label::new(egui::RichText::new(&p.source).monospace()).extend().selectable(true));
             });
             if self.job.is_none() && self.running.is_none() {
+                if let Some(old) = &self.previous {
+                    let name = old.dir.file_name().unwrap_or_default().to_string_lossy();
+                    egui::CollapsingHeader::new(format!("{} · {name}", bi("Vergleich mit", "Compare with")))
+                        .id_salt((&old.dir, &p.dir)).show(ui, |ui| {
+                            ui.small(bi("− Vergleichsstand   + Aktuelles main.py", "− Reference   + Current main.py"));
+                            let changes = changes(&old.source, &p.source);
+                            if changes.is_empty() {
+                                ui.label(bi("Code unverändert.", "Code unchanged."));
+                            } else {
+                                egui::ScrollArea::both().id_salt("project_diff").max_height(155.0).show(ui, |ui| {
+                                    ui.add(egui::Label::new(egui::RichText::new(changes).monospace()).extend());
+                                });
+                            }
+                        });
+                }
                 self.confirm(ui);
             }
         });
@@ -251,15 +292,23 @@ impl Assistant {
             ui.label(bi("Keine gespeicherten Projekte.", "No saved projects."));
             return;
         }
-        ui.label(bi("Projekt zur Codeprüfung öffnen", "Open a project to review its code"));
+        ui.label(bi("Projektarchiv · zuletzt erstellt zuerst", "Project archive · newest first"));
+        if self.project.is_some() {
+            ui.small(bi("Vergleichen behält das aktuelle Projekt geöffnet.", "Compare keeps the current project open."));
+        }
         for (name, react) in entries {
             let mode = if *react { "Python + React" } else { "Python" };
-            if ui.button(format!("{name} · {mode}")).clicked() {
+            let (open, compare) = ui.horizontal_wrapped(|ui| {
+                let open = ui.button(format!("{name} · {mode}")).clicked();
+                let compare = self.project.is_some() && ui.small_button(bi("Vergleichen", "Compare")).clicked();
+                (open, compare)
+            }).inner;
+            if open || compare {
                 let name = name.clone();
                 self.projects = None;
-                self.project = None;
                 self.spawn(ui.ctx(), bi("Öffne Projekt …", "Opening project …"), move || {
                     let mut p = library::open(&projects_dir(), &name)?;
+                    if compare { return Ok(ResultData::Compared(p)); }
                     p.runtime = runtime::probe(p.react);
                     Ok(ResultData::Created(p))
                 });
@@ -285,7 +334,6 @@ impl Assistant {
         let ready = !self.task.trim().is_empty();
         if ui.add_enabled(ready, egui::Button::new(bi("Code erstellen", "Generate code"))).clicked() {
             let (cfg, task, react, en) = (cfg.clone(), self.task.clone(), self.react, is_en());
-            self.project = None;
             self.spawn(ui.ctx(), bi("Erstelle Projekt …", "Generating project …"), move || {
                 generate(&cfg, &task, react, en).map(ResultData::Created)
             });

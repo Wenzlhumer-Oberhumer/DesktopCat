@@ -12,7 +12,7 @@ pub mod power;
 pub mod quests;
 pub mod voice;
 pub mod daily;
-#[cfg(not(target_os = "windows"))]
+#[cfg(any(not(target_os = "windows"), test))]
 pub mod desktop_unix;
 pub mod dialogs;
 pub mod fun;

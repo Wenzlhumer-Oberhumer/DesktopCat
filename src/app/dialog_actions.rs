@@ -7,6 +7,7 @@ impl App {
         let cat_fullscreen_hidden = self.cat_fullscreen_hidden;
         let bed_fullscreen_hidden = self.bed_fullscreen_hidden;
         let mut vision_requested = false;
+        let mut approved = None;
         // Dialog actions from background egui thread
         for d_act in self.dialogs.drain_actions() {
             let d_act = if let DialogAction::SwitchMode(mode) = d_act {
@@ -20,15 +21,11 @@ impl App {
             if let DialogAction::OnboardingFinished { benchmark } = &d_act {
                 self.start_first_benchmark(*benchmark);
             }
-            let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, tray_host, dialogs, current_weather, last_theme_check, win_actions, sw_events, mind, village, review, sticky_notes, .. } = self;
+            let App { cfg, store, pet, bed, yarn, laser, bubble, input_bar, icard, update_prompt, season_world, tray_host, current_weather, last_theme_check, win_actions, sw_events, mind, village, review, sticky_notes, .. } = self;
             match d_act {
                 DialogAction::SwitchMode(_) => unreachable!("handled before refreshing the desktop"),
                 DialogAction::SendChat(msg) => win_actions.push(WindowAction::SendChat(msg)),
-                act @ (DialogAction::ConfigChanged | DialogAction::OnboardingFinished { .. }) => {
-                    // A fresh profile meets the egg in the post right after the welcome (H01).
-                    if matches!(act, DialogAction::OnboardingFinished { .. }) && !seasons_only && super::post_news(store, cfg) {
-                        dialogs.open_post();
-                    }
+                DialogAction::ConfigChanged | DialogAction::OnboardingFinished { .. } => {
                     let cid = cfg.get_str("pet.character", "cat_mochi");
                     let char_changed = cid != pet.character_id;
                     if char_changed {
@@ -179,6 +176,7 @@ impl App {
                 DialogAction::VisionLook => {
                     vision_requested = true;
                 }
+                DialogAction::VisionApproved(image) => approved = Some(image),
                 DialogAction::StickyNotesChanged => {
                     if !seasons_only {
                         sticky_notes.reload(store);
@@ -188,6 +186,8 @@ impl App {
         }
         if vision_requested {
             self.trigger_vision_look();
+        } else if let Some(image) = approved {
+            self.analyse_vision(image);
         }
     }
 

@@ -71,6 +71,7 @@ pub(super) enum Act {
     /// The card, with its first page.
     Open,
     Book(bool),
+    Mat,
     Go(Place),
     Home,
     Post,
@@ -137,6 +138,7 @@ enum Game {
 #[derive(Default)]
 struct Doing {
     book: bool,
+    mat: bool,
     buy: Option<(&'static str, i64)>,
     rain: Option<(usize, Instant)>,
     cast: Option<Cast>,
@@ -215,6 +217,7 @@ pub struct Village {
     payer: usize,
     song: Option<Song>,
     post_news: bool,
+    tracks: u8,
     doing: Doing,
     out: Vec<Out>,
     was_inside: bool,
@@ -352,6 +355,7 @@ impl Village {
             payer: 0,
             song: None,
             post_news: false,
+            tracks: 0,
             doing: Doing::default(),
             out: vec![],
             was_inside: false,
@@ -464,7 +468,8 @@ impl Village {
         let floor = art::H;
         Some(match self.place {
             Place::Garden if self.doing.story.is_some() => (400.0, 460.0, floor),
-            Place::Map | Place::Garden => return None,
+            Place::Map => (190.0, 410.0, 209.0),
+            Place::Garden => return None,
             Place::Market => (330.0, 410.0, floor),
             Place::Beach => (300.0, 330.0, 177.0),
             Place::Kitchen => (270.0, 330.0, floor),
@@ -582,6 +587,18 @@ impl Village {
         let now = now();
         if self.dirty || self.look.2.elapsed() > Duration::from_secs(1) {
             village::arrive(store, now);
+            let rain = matches!(house::fall_for(theme, weather), house::Fall::Rain);
+            let old = store.get_stat("village:wet_mat");
+            let mark = match (rain, old.as_deref()) {
+                (true, Some("dry" | "pair")) => "pair",
+                (true, _) => "wet",
+                (false, Some("wet" | "pair")) => "dry",
+                _ => "",
+            };
+            self.tracks = if mark == "pair" { 2 } else if mark == "wet" { 1 } else { 0 };
+            if !mark.is_empty() && old.as_deref() != Some(mark) {
+                store.set_stat("village:wet_mat", mark);
+            }
             self.look = (village::Look::new(store), village::orders(store, now), Instant::now());
             // The market takes cash only, so the bank isn't offered here.
             self.purses = crate::game::pets(store)
@@ -761,7 +778,11 @@ impl Village {
         match self.place {
             Place::Map => {
                 let news = self.news(now);
-                (Box::new(move |c| art::map(c, &air, hover, &news, true)), 12.0)
+                let tracks = self.tracks;
+                (Box::new(move |c| {
+                    art::map(c, &air, hover, &news, true);
+                    if tracks > 0 { art::tracks(c, tracks); }
+                }), 12.0)
             }
             Place::Market => (Box::new(move |c| art::market(c, &air)), 10.0),
             Place::Garden => {
@@ -882,6 +903,7 @@ impl Village {
                 .zip(ICONS)
                 .map(|((_, name, (x, y)), (to, _))| spot(x - 44.0, y - 58.0, 88.0, 72.0, two(*name), to.map_or(Act::Post, Act::Go)))
                 .chain([spot(284.0, 210.0, 78.0, 40.0, bi("Nach Hause", "Home"), Act::Home)])
+                .chain((self.tracks > 0).then(|| spot(164.0, 143.0, 36.0, 37.0, bi("Pfoten?", "Paws?"), Act::Mat)))
                 .collect(),
             Place::Market => vec![spot(130.0, 44.0, 212.0, 178.0, bi("Einkaufen", "Shop"), Act::Open), spot(394.0, 44.0, 212.0, 178.0, bi("Einkaufen", "Shop"), Act::Open)],
             Place::Garden => (0..BEDS)
@@ -1076,6 +1098,25 @@ impl Village {
                     v.push(Line(format!("{} {}: {}", f.icon, bi("Heute im Dorf", "Today in the village"), two(f.name)), vec![Btn::new(bi("Hingehen", "Join in"), Act::Go(Place::Feasts)).accent()]));
                 }
                 let news = self.news(now);
+                if self.tracks > 0 {
+                    v.push(Line(if d.mat {
+                        if self.tracks > 1 { bi("Heute liegen zwei trockene Socken unter der Matte. Eine ist winzig.", "Two dry socks under the mat today. One is tiny.") }
+                        else { bi("Nasse Pfoten bis zur trockenen Matte. Wer kommt beim nächsten Regen mit?", "Wet paws up to a dry mat. Who will join them next time it rains?") }
+                    } else { bi("Auf dem Postweg glänzt etwas.", "Something glints on the post road.") }.into(),
+                    vec![Btn::new(bi("Matte", "Mat"), Act::Mat)]));
+                }
+                if !d.book {
+                    if self.ahead.0.is_none() {
+                        let i = news.iter().position(|&n| n).unwrap_or(1);
+                        let (to, name) = ICONS[i];
+                        v.push(Line(bi("Nächstes Ziel", "Next stop").into(), vec![Btn::new(two(name), to.map_or(Act::Post, Act::Go)).accent()]));
+                        if !self.lit() {
+                            v.push(small(bi("Drüben blinkt ein Licht. Nach Kapitel 12 wartet dort eine zweite Geschichte.", "A light blinks across the water. A second story awaits after chapter 12.")));
+                        }
+                    }
+                    v.push(Buttons(vec![Btn::new(bi("Ortsplan", "Village map"), Act::Book(true)), Btn::new(bi("🏠 Nach Hause", "🏠 Go home"), Act::Home)]));
+                    return (title, v);
+                }
                 let mut b: Vec<_> = ICONS.iter().enumerate().map(|(i, (to, name))| Btn::new(format!("{}{}", two(*name), if news[i] { " •" } else { "" }), to.map_or(Act::Post, Act::Go))).collect();
                 b.push(Btn::new(bi("🎉 Feste", "🎉 Festivals"), Act::Go(Place::Feasts)));
                 b.push(Btn::new(bi("💭 Träume", "💭 Dreams"), Act::Go(Place::Dreams)));
@@ -1358,6 +1399,10 @@ impl Village {
         let ding = |n: &str| play_sound(n, Some(cfg));
         match a {
             Act::Open => self.folded = false,
+            Act::Mat => {
+                self.folded = false;
+                self.doing.mat = !self.doing.mat;
+            }
             Act::Book(b) => {
                 (self.doing.book, self.doing.buy, self.folded) = (b, None, false);
                 self.card.turn_page();
@@ -1634,11 +1679,11 @@ fn draw_touch(c: &mut Canvas, spots: &[Spot], hover: Option<(RectF, String)>, k:
     let Some((r, label)) = hover else { return };
     // A frame around half the sea would only be in the way; there the label is enough.
     if r.w * r.h < 14_000.0 {
-        c.draw_rounded_rect(r, 10.0, 10.0, Some(&Brush::Solid(tiny_skia::Color::from_rgba8(255, 244, 190, 46))), Some(Pen::round(tiny_skia::Color::from_rgba8(255, 236, 160, 220), 2.0)));
+        c.draw_rounded_rect(r, 10.0, 10.0, None, Some(Pen::round(tiny_skia::Color::from_rgba8(255, 236, 160, 235), 2.0)));
     }
     let px = (15.0 * dpi / k).clamp(5.0, 14.0);
     let (w, _) = measure_text(FontStyle::Bold, px, &label);
-    let pill = RectF::new(r.x + r.w / 2.0 - w / 2.0 - px * 0.7, (r.y - px * 0.4).max(2.0), w + px * 1.4, px * 1.9);
+    let pill = RectF::new(r.x + r.w / 2.0 - w / 2.0 - px * 0.7, (r.y - px * 2.1).max(2.0), w + px * 1.4, px * 1.9);
     c.draw_rounded_rect(pill, px * 0.8, px * 0.8, Some(&Brush::Solid(bg_top())), Some(Pen::round(border_col(), 0.8)));
     c.draw_text_upright(FontStyle::Bold, px, pill, &label, text_white());
 }
@@ -1658,6 +1703,29 @@ mod tests {
         v.on = true;
         look(&mut v, &store);
         (v, cfg, store)
+    }
+
+    #[test]
+    fn compact_map_keeps_home_and_the_whole_keyboard_plan() {
+        let (mut v, cfg, store) = fresh("compact_village");
+        at(&mut v, &cfg, Map);
+        let compact = acts(&v, &cfg);
+        assert!(compact.contains(&Act::Book(true)) && compact.contains(&Act::Home));
+        assert!(!compact.contains(&Act::Go(Dreams)));
+        v.act(Act::Book(true), &cfg, &store);
+        let plan = acts(&v, &cfg);
+        assert!(plan.contains(&Act::Go(Dreams)) && plan.contains(&Act::Go(Feasts)));
+        v.tracks = 2;
+        assert!(acts(&v, &cfg).contains(&Act::Mat));
+        v.act(Act::Mat, &cfg, &store);
+        assert!(v.doing.mat);
+        for (w, h) in [(1280,720), (1920,1080), (2560,1440)] {
+            let mon = MonitorRect { full: (0,0,w,h), work: (0,0,w,h-48), is_primary: true };
+            let g = geo(&mon, true, 1.0);
+            let (left, right, y) = v.stand().unwrap();
+            assert!(g.x + left * g.k >= 0.0 && g.x + right * g.k <= w as f32);
+            assert!(g.y + y * g.k <= (h - 48) as f32);
+        }
     }
 
     fn look(v: &mut Village, store: &MemoryStore) {

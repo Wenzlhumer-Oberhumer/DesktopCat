@@ -18,7 +18,6 @@ import androidx.webkit.WebViewAssetLoader
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
-    private var overlayRunning = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,13 +73,11 @@ class MainActivity : AppCompatActivity() {
         } else {
             startService(intent)
         }
-        overlayRunning = true
         Toast.makeText(this, "Kylie schwebt jetzt auf deinem Bildschirm! 🐾", Toast.LENGTH_SHORT).show()
     }
 
     private fun stopFloatingCat() {
         stopService(Intent(this, FloatingCatService::class.java))
-        overlayRunning = false
         Toast.makeText(this, "Floating-Katze pausiert.", Toast.LENGTH_SHORT).show()
     }
 
@@ -88,7 +85,8 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun toggleOverlay() {
             runOnUiThread {
-                if (overlayRunning || FloatingCatService.isRunning) {
+                // Long-pressing Kylie can stop the service outside this activity.
+                if (FloatingCatService.isRunning) {
                     stopFloatingCat()
                 } else {
                     startFloatingCat()

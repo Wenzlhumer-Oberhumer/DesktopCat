@@ -2,7 +2,7 @@ use eframe::egui::{self, Color32, RichText};
 
 use crate::config::Config;
 use crate::dialogs::{
-    accent_button, bi, section_card, status_badge, DialogAction, COL_ACCENT, COL_MUTED, COL_OK,
+    accent_button, bi, section_card, DialogAction, COL_ACCENT, COL_MUTED, COL_OK,
     COL_TEXT,
 };
 use crate::season_world::snow::{SnowProfile, PRESETS};
@@ -20,6 +20,32 @@ pub fn active_theme_label(t: ActiveTheme) -> &'static str {
     }
 }
 
+// Decode the selected season once per egui context. Previewing never changes Windows.
+fn desktop_preview(ui: &mut egui::Ui, cfg: &Config, theme: ActiveTheme) -> bool {
+    use crate::season_world::desktop_theme as desktop;
+    let path = desktop::custom_wallpaper_path(cfg, theme);
+    let id = egui::Id::new(("season_photo", theme, &path));
+    let image = ui.data_mut(|d| d.get_temp::<egui::TextureHandle>(id)).or_else(|| {
+        let photo = match path {
+            None => desktop::render_embedded_wallpaper(theme, 640, 360)?,
+            Some(file) => image::open(file).ok()?.resize_to_fill(640, 360, image::imageops::FilterType::Triangle),
+        };
+        let pixels = egui::ColorImage::from_rgba_unmultiplied([640,360], photo.to_rgba8().as_raw());
+        let tex = ui.ctx().load_texture("season_photo", pixels, egui::TextureOptions::LINEAR);
+        ui.data_mut(|d| d.insert_temp(id, tex.clone()));
+        Some(tex)
+    });
+    let Some(tex) = image else {
+        ui.label(bi("Bildvorschau nicht verfügbar.", "Image preview unavailable."));
+        return false;
+    };
+    let width = ui.available_width().min(384.0);
+    ui.vertical_centered(|ui| {
+        ui.add(egui::Image::new((tex.id(), egui::vec2(width,width*9.0/16.0))).corner_radius(10.0));
+    });
+    true
+}
+
 pub fn ui(
     ui: &mut egui::Ui,
     cfg: &Config,
@@ -32,51 +58,37 @@ pub fn ui(
         .id_salt("season_hub_scroll")
         .min_scrolled_height(32.0)
         .show(ui, |ui| {
-            ui.heading(
-                RichText::new(bi("❄ Saison-Welt Zentrale", "❄ Season World Hub"))
-                    .color(COL_ACCENT())
-                    .size(20.0),
-            );
-            ui.label(
-                RichText::new(bi(
-                    "Gestalte deinen Desktop je nach Jahreszeit & Event — mit Schneepflug, Lichterketten, Fenstersims-Effekten & interaktiven Props.",
-                    "Customize your desktop by season & event — with snowplows, string lights, window-ledge accumulation & interactive props.",
-                ))
-                .color(COL_MUTED()),
-            );
-            ui.add_space(8.0);
-
+            ui.heading(bi("Deine Jahreszeit", "Your season"));
             let mut theme = cfg.get_str("season_world.theme", "auto");
             let resolved = SeasonTheme::from_str(&theme).resolve_now();
 
+            let ready = desktop_preview(ui, cfg, resolved);
             ui.horizontal_wrapped(|ui| {
-                let active_badge = if theme == "auto" {
-                    format!(
-                        "{}: {} ({})",
-                        bi("Aktiv", "Active"),
-                        active_theme_label(resolved),
-                        bi("Auto", "Auto")
-                    )
-                } else {
-                    format!("{}: {}", bi("Aktiv", "Active"), active_theme_label(resolved))
-                };
-                status_badge(
-                    ui,
-                    &active_badge,
-                    COL_ACCENT(),
-                    Color32::from_rgb(62, 42, 54),
-                );
-                status_badge(
-                    ui,
-                    bi(
-                        "🛡 Vollbild-Schutz: Aktiv (kein Schnee über Vollbild-Apps)",
-                        "🛡 Fullscreen Guard: Active (no snow over fullscreen apps)",
-                    ),
-                    COL_OK(),
-                    Color32::from_rgb(30, 54, 42),
-                );
+                ui.strong(format!("{} · {}", bi("Desktop-Vorschau", "Desktop preview"), active_theme_label(resolved)));
+                let (r,g,b,dark) = crate::season_world::desktop_theme::preview_accent(resolved);
+                let (chip, _) = ui.allocate_exact_size(egui::vec2(34.0,16.0), egui::Sense::hover());
+                ui.painter().rect_filled(chip, 6.0, Color32::from_rgb(r,g,b));
+                if dark { ui.label(bi("Dunkler Modus", "Dark mode")); }
             });
-            ui.add_space(10.0);
+            ui.add_space(6.0);
+            let mut wallpaper = cfg.get_bool("season_world.desktop_wallpaper", false);
+            let mut colors = cfg.get_bool("season_world.windows_colors", false);
+            let mut particles = cfg.get_bool("season_world.particles", true);
+            let mut changed = false;
+            ui.horizontal_wrapped(|ui| {
+                changed |= ui.checkbox(&mut particles, bi("Partikel", "Particles")).changed();
+                changed |= ui.add_enabled(ready || wallpaper, egui::Checkbox::new(&mut wallpaper, bi("🖼 Hintergrundbild", "🖼 Wallpaper"))).changed();
+                changed |= ui.checkbox(&mut colors, bi("🎨 Windows-Farben", "🎨 Windows colors")).changed();
+            });
+            if changed {
+                cfg.set_bool("season_world.particles", particles);
+                cfg.set_bool("season_world.desktop_wallpaper", wallpaper);
+                cfg.set_bool("season_world.windows_colors", colors);
+                cfg.save();
+                actions.push(DialogAction::SeasonChanged);
+            }
+            ui.label(bi("Nur die gewählten Bereiche folgen der Jahreszeit.", "Only the selected parts follow the season."));
+            ui.add_space(8.0);
 
             // The seasons-only edition gets the seven season stories here (no pets, no economy).
             if let Some(story) = story.filter(|_| seasons_only) {
@@ -177,9 +189,6 @@ pub fn ui(
 
             particle_card(ui, cfg, resolved, actions);
 
-            let mut particles = cfg.get_bool("season_world.particles", true);
-            let mut wallpaper = cfg.get_bool("season_world.desktop_wallpaper", true);
-            let mut win_colors = cfg.get_bool("season_world.windows_colors", true);
             let mut lights = cfg.get_bool("season_world.window_lights", true);
             let mut pileup = cfg.get_bool("season_world.snow_pileup", true);
             let mut patrol = cfg.get_bool("season_world.patrol_events", true);
@@ -193,15 +202,6 @@ pub fn ui(
                 );
                 ui.add_space(4.0);
                 let mut changed = false;
-                changed |= ui
-                    .checkbox(
-                        &mut particles,
-                        bi(
-                            "❄ Fallende Animationen (Schnee / Laub / Blüten / Funken)",
-                            "❄ Falling Animations (Snow / Leaves / Petals / Sparks)",
-                        ),
-                    )
-                    .changed();
                 changed |= ui
                     .checkbox(
                         &mut lights,
@@ -239,7 +239,6 @@ pub fn ui(
                     )
                     .changed();
                 if changed {
-                    cfg.set_bool("season_world.particles", particles);
                     cfg.set_bool("season_world.window_lights", lights);
                     cfg.set_bool("season_world.snow_pileup", pileup);
                     cfg.set_bool("season_world.patrol_events", patrol);
@@ -302,46 +301,9 @@ pub fn ui(
             });
 
             section_card(ui, |ui| {
-                ui.label(
-                    RichText::new(bi("Desktop-Theme (Windows)", "Desktop Theme (Windows)"))
-                        .strong()
-                        .color(COL_TEXT()),
-                );
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(bi(
-                        "Wähle für jeden Bereich: saisonal oder dein Original. Alles ist einzeln umschaltbar.",
-                        "Pick per area: seasonal or your original. Each one is independent.",
-                    ))
-                    .color(COL_MUTED()),
-                );
-                ui.add_space(6.0);
+                ui.strong(bi("Eigenes Saisonbild", "Custom seasonal wallpaper"));
                 let mut effects = cfg.get_bool("season_world.effects", true);
-                let mut tchanged = false;
-                egui::Grid::new("desktop_theme_choice")
-                    .num_columns(3)
-                    .spacing([12.0, 8.0])
-                    .show(ui, |ui| {
-                        for (val, de, en) in [
-                            (&mut wallpaper, "🖼 Hintergrundbild", "🖼 Wallpaper"),
-                            (&mut win_colors, "🎨 Windows-Farben", "🎨 Windows colors"),
-                            (&mut effects, "❄ Effekte (Schnee, Lichter, Props)", "❄ Effects (snow, lights, props)"),
-                        ] {
-                            ui.label(RichText::new(bi(de, en)).color(COL_TEXT()));
-                            if crate::dialogs::tab_pill(ui, *val, bi("Saisonal", "Seasonal")) && !*val {
-                                *val = true;
-                                tchanged = true;
-                            }
-                            if crate::dialogs::tab_pill(ui, !*val, bi("Original", "Original")) && *val {
-                                *val = false;
-                                tchanged = true;
-                            }
-                            ui.end_row();
-                        }
-                    });
-                if tchanged {
-                    cfg.set_bool("season_world.desktop_wallpaper", wallpaper);
-                    cfg.set_bool("season_world.windows_colors", win_colors);
+                if ui.checkbox(&mut effects, bi("Desktop-Effekte", "Desktop effects")).changed() {
                     cfg.set_bool("season_world.effects", effects);
                     cfg.save();
                     actions.push(DialogAction::SeasonChanged);
@@ -356,7 +318,7 @@ pub fn ui(
                     {
                         if let Some(path) = crate::season_world::desktop_theme::pick_image_file_dialog() {
                             cfg.set_str(&key, &path);
-                            cfg.set_bool("season_world.desktop_wallpaper", true);
+                            cfg.set_bool("season_world.desktop_wallpaper", false);
                             cfg.save();
                             actions.push(DialogAction::SeasonChanged);
                         }

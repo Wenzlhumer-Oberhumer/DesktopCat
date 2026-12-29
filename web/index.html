@@ -15,23 +15,27 @@
   <div class="app">
     <header class="topbar">
       <div class="brand">
-        <img src="icons/icon-192.png" alt="Kylie" class="brand-icon" />
+        <img id="petIcon" src="kylie/portrait.png" alt="" class="brand-icon" />
         <div>
           <strong id="petTitle">Kylie</strong>
-          <span class="sub" id="appVersionBadge">v8.3.1</span>
+          <span class="sub" id="petMood">Dein Gefährte</span>
         </div>
       </div>
       <nav class="tabs" aria-label="Navigation">
         <button class="tab active" data-tab="stage">Gefährte</button>
-        <button class="tab" data-tab="seasons">Saison-Welt</button>
+        <button class="tab" data-tab="seasons">Wetter</button>
         <button class="tab" data-tab="notes">Notizen</button>
-        <button class="tab" data-tab="downloads">Downloads</button>
       </nav>
       <div class="topbar-actions">
-        <button id="installPwaBtn" class="btn accent hidden" type="button">Als App installieren</button>
-        <button id="androidOverlayBtn" class="btn hidden" type="button">Floating-Katze</button>
+        <button class="tab" data-tab="downloads">ⓘ Info</button>
       </div>
     </header>
+    <div id="storageWarning" role="alert" class="banner hidden">
+      <span>Speichern nicht möglich. Änderungen bleiben nur bis zum Schließen oder Neuladen erhalten.</span>
+      <button id="copyNotes" class="btn" type="button">Notizen kopieren</button>
+    </div>
+    <textarea id="copyFallback" class="hidden" aria-label="Zum Kopieren markieren" readonly></textarea>
+    <span id="copyStatus" role="status"></span>
 
     <div id="updateBanner" class="banner hidden" role="status">
       <span id="updateBannerText">Neue Version verfügbar!</span>
@@ -43,43 +47,48 @@
       <section id="tab-stage" class="panel active">
         <div class="stage-wrap">
           <canvas id="stageCanvas" width="960" height="460" aria-label="Desktop Cat Bühne"></canvas>
-          <div id="speechBubble" class="bubble hidden"></div>
+          <div id="speechBubble" role="status" class="bubble hidden"></div>
         </div>
         <div class="stats-row">
           <div class="stat">
-            <span>🍲 Hunger</span>
+            <span>Satt</span>
             <div class="bar"><div id="hungerBar" class="fill"></div></div>
             <strong id="hungerVal">80%</strong>
           </div>
           <div class="stat">
-            <span>💖 Glück</span>
+            <span>Glück</span>
             <div class="bar"><div id="happyBar" class="fill pink"></div></div>
             <strong id="happyVal">88%</strong>
           </div>
           <div class="stat">
-            <span>🫧 Blasen</span>
+            <span aria-label="Seifenblasen">🫧</span>
             <strong id="bubblesScore">0</strong>
           </div>
         </div>
         <div class="actions-row">
           <button id="petBtn" class="btn accent" type="button">🤗 Streicheln</button>
-          <button id="feedBtn" class="btn" type="button">🐟 Füttern</button>
+          <button id="feedBtn" class="btn" type="button">Füttern</button>
           <button id="bubblesBtn" class="btn" type="button">🫧 Seifenblasen</button>
           <button id="soundToggleBtn" class="btn" type="button">🔊 Sound: An</button>
           <select id="speciesSelect" class="select" aria-label="Tier wählen"></select>
         </div>
         <form id="chatForm" class="chat-row">
-          <input id="chatInput" type="text" placeholder="Schreib Kylie etwas… (z.B. „kein Schnee“ oder „leichter Schnee“)" />
+          <input id="chatInput" type="text" maxlength="400" aria-label="Nachricht" placeholder="Schreib Kylie etwas…" />
           <button class="btn accent" type="submit">Senden</button>
         </form>
-        <div id="chatLog" class="chat-log"></div>
+        <div id="chatLog" class="chat-log" role="log"></div>
+        <details id="dailyLetter" class="letter">
+          <summary id="letterTitle">Dein Tagesbrief</summary>
+          <p id="letterText"></p>
+          <button id="letterAction" class="btn accent"></button>
+        </details>
       </section>
 
       <!-- Season World -->
       <section id="tab-seasons" class="panel">
         <div class="card">
           <h2>Saison-Welt &amp; Wetter</h2>
-          <p class="muted">Deine Einstellungen (auch „Kein Schnee / Partikel aus“) bleiben über jedes Update erhalten.</p>
+          <canvas id="preview" aria-label="Wettervorschau"></canvas>
           <div class="grid-themes" id="themeButtons"></div>
           <div class="controls-grid">
             <label class="switch-row">
@@ -107,18 +116,38 @@
             <button class="btn accent" type="submit">+ Notiz</button>
           </form>
           <ul id="notesList" class="notes-list"></ul>
+          <div id="firstNote">
+            <p>Hier kannst du kleine Pläne festhalten und später abhaken. Möchtest du mit Kylies Vorschlag anfangen?</p>
+            <button type="button" class="btn" id="addSuggestion">+ Mit Kylie die Sterne zählen</button>
+          </div>
         </div>
       </section>
 
       <!-- Downloads & Updates -->
       <section id="tab-downloads" class="panel">
         <div class="card">
-          <h2>Desktop Cat herunterladen &amp; updaten</h2>
+          <h2>Desktop Cat <span id="appVersionBadge">v8.4.0</span></h2>
           <p class="muted" id="releaseMeta">Aktuelle Version wird geladen…</p>
           <div class="dl-grid">
             <article class="dl-card">
+              <h3>Android &amp; ChromeOS</h3>
+              <p class="muted">Tagesbrief und Pflege wie im Browser, dazu Kylie als schwebende Begleiterin mit eigener Berechtigung.</p>
+              <a id="dlAndroid" class="btn accent" href="https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/latest" target="_blank" rel="noopener">Android APK laden</a>
+              <button id="androidOverlayBtn" class="btn hidden" type="button">Schwebende Kylie an/aus</button>
+              <button id="androidCheckUpdateBtn" class="btn hidden" type="button">APK-Update prüfen</button>
+            </article>
+            <article class="dl-card">
+              <h3>Im Browser</h3>
+              <p class="muted">Tierpflege, Wetter, Tagesbrief und Notizen auf diesem Gerät. Im Browsermenü „App installieren“ oder „Zum Home-Bildschirm“ wählen, falls verfügbar.</p>
+              <button id="installPwaBtn" class="btn accent hidden" type="button">Als App installieren</button>
+            </article>
+          </div>
+          <details class="other">
+            <summary>Für einen anderen Computer</summary>
+          <div class="dl-grid">
+            <article class="dl-card">
               <h3>Windows</h3>
-              <p class="muted">Eine einzige Setup-EXE. Alle Einstellungen bleiben beim Update erhalten.</p>
+              <p class="muted">Mit Dorf, Post, Geschichte und optionaler lokaler KI. Kein automatischer Abgleich mit dem Browser.</p>
               <a id="dlWin" class="btn accent" href="https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/latest" target="_blank" rel="noopener">Setup-EXE laden</a>
               <code class="cmd">irm https://raw.githubusercontent.com/Wenzlhumer-Oberhumer/DesktopCat/dev/install.ps1 | iex</code>
             </article>
@@ -134,13 +163,8 @@
               <a id="dlLinux" class="btn" href="https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/latest" target="_blank" rel="noopener">Linux tar.gz laden</a>
               <code class="cmd">curl -fsSL https://raw.githubusercontent.com/Wenzlhumer-Oberhumer/DesktopCat/dev/install.sh | sh</code>
             </article>
-            <article class="dl-card">
-              <h3>Android &amp; ChromeOS</h3>
-              <p class="muted">Echte APK mit schwebender Floating-Katze &amp; Auto-Updater.</p>
-              <a id="dlAndroid" class="btn" href="https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/latest" target="_blank" rel="noopener">Android APK laden</a>
-              <button id="androidCheckUpdateBtn" class="btn hidden" type="button">APK-Update prüfen</button>
-            </article>
           </div>
+          </details>
           <div class="card-foot">
             <button id="checkReleaseBtn" class="btn" type="button">Nach Updates suchen</button>
             <span id="updateStatus" class="muted"></span>
@@ -149,6 +173,7 @@
       </section>
     </main>
   </div>
+  <script src="stage.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

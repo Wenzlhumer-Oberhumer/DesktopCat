@@ -70,6 +70,7 @@ pub enum DialogAction {
     OpenReview,
     /// On-demand local vision ("Schau mal!") of the active window.
     VisionLook,
+    VisionApproved(VisionApproval),
     /// Close and start again (an imported save is swapped in at the start).
     Restart,
     /// Save or delete a desktop sticky note from the UI.
@@ -79,12 +80,73 @@ pub enum DialogAction {
 enum DialogCmd {
     ProfileChanged,
     Open(DialogPage),
+    VisionPreview(String, VisionApproval),
     /// After `Open(Life)`: jump to the "✉ Post" tab.
     PostTab,
     ChatReply(String),
     ChatPartial(String),
     ChatUser(String),
     Shutdown,
+}
+
+#[derive(Clone)]
+pub struct VisionApproval {
+    pub(crate) revision: u64,
+    pub(crate) jpeg: Arc<[u8]>,
+}
+
+impl std::fmt::Debug for VisionApproval {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VisionApproval").finish_non_exhaustive()
+    }
+}
+
+struct VisionPreview {
+    title: String,
+    texture: TextureHandle,
+    image: VisionApproval,
+    shown: bool,
+}
+
+impl VisionPreview {
+    fn new(ctx: &egui::Context, title: String, image: VisionApproval) -> Option<Self> {
+        let rgb = image::load_from_memory_with_format(&image.jpeg, image::ImageFormat::Jpeg).ok()?.to_rgb8();
+        let pixels = ColorImage::from_rgb([rgb.width() as usize, rgb.height() as usize], rgb.as_raw());
+        let texture = ctx.load_texture("vision_preview", pixels, egui::TextureOptions::LINEAR);
+        Some(Self { title, texture, image, shown: false })
+    }
+
+    fn show(&mut self, ui: &mut egui::Ui) -> Option<bool> {
+        let mut answer = None;
+        // Never inherit a press or keyboard focus from Chat or a previous image.
+        ui.push_id(self.texture.id(), |ui| {
+            let height = ui.available_height();
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.heading(bi("Fenstervorschau", "Window preview"));
+                ui.add(egui::Label::new(&self.title).truncate()).on_hover_text(&self.title);
+                let size = self.texture.size_vec2();
+                let scale = (ui.available_width() / size.x).min((height - 205.0).max(108.0) / size.y).min(1.0);
+                ui.vertical_centered(|ui| ui.image((self.texture.id(), size * scale)));
+                ui.label(bi(
+                    "Nur dieses Bild wird einmalig auf deinem PC analysiert. Für ein anderes Fenster wechsle dorthin und drücke Strg+Alt+V.",
+                    "Only this image will be analysed once on your PC. To choose another window, switch to it and press Ctrl+Alt+V.",
+                ));
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(bi("Abbrechen", "Cancel")).clicked() {
+                        answer = Some(false);
+                    }
+                    if accent_button(ui, bi("Bild lokal analysieren", "Analyse image locally")).clicked() && self.shown {
+                        answer = Some(true);
+                    }
+                });
+            });
+        });
+        self.shown = true;
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            return Some(false);
+        }
+        answer
+    }
 }
 
 pub struct DialogHost {
@@ -154,6 +216,11 @@ impl DialogHost {
         self.thread = Some(handle);
     }
 
+    pub(crate) fn preview_vision(&mut self, title: String, jpeg: Vec<u8>, revision: u64) {
+        self.open(DialogPage::Chat);
+        self.send(DialogCmd::VisionPreview(title, VisionApproval { revision, jpeg: jpeg.into() }));
+    }
+
     /// "✉ Post" from the pet menu, tray or desktop envelope: the Life dialog on its Post tab
     /// (the seasons-only edition keeps its post in the Season hub).
     pub fn open_post(&mut self) {
@@ -221,8 +288,8 @@ const HUB_PAGES: &[(DialogPage, &str, &str)] = &[
     (DialogPage::Life, "★ Kylies Welt", "★ Kylie’s world"),
     (DialogPage::Day, "📅 Unser Tag", "📅 Our day"),
     (DialogPage::Settings, "⚙ Einstellungen", "⚙ Settings"),
-    (DialogPage::CharacterTree, "🌳 Charaktere", "🌳 Characters"),
-    (DialogPage::Friendship, "💖 Freundschaft", "💖 Friendship"),
+    (DialogPage::CharacterTree, "🌳 Aussehen", "🌳 Appearance"),
+    (DialogPage::Friendship, "💖 Beziehungen", "💖 Relationships"),
     (DialogPage::SeasonHub, "❄ Saison-Welt", "❄ Season world"),
 ];
 
@@ -624,7 +691,7 @@ pub fn apply_cozy_theme(ctx: &egui::Context) {
     visuals.widgets.open.bg_fill = c32(p.hover);
     visuals.widgets.open.weak_bg_fill = c32(p.hover);
     // Selection.stroke also supplies the text colour in selectable rows.
-    let selected = crate::theme::mix(p.panel, p.accent, 0.26);
+    let selected = crate::theme::mix(p.panel, p.text, 0.15);
     visuals.selection.bg_fill = c32(selected);
     visuals.selection.stroke = Stroke::new(1.5, c32(crate::theme::ensure_contrast(p.text, selected, 4.5)));
     visuals.window_corner_radius = CornerRadius::same(crate::theme::RADIUS as u8);
@@ -753,14 +820,14 @@ fn nav_item(ui: &mut egui::Ui, id: egui::Id, selected: bool, text: &str) -> bool
     let sel_t = motion(ctx, id.with("sel"), selected, 0.22);
     let hov_t = motion(ctx, id.with("hov"), resp.hovered() || resp.has_focus(), 0.14);
     let painter = ui.painter();
-    let fill = crate::theme::mix(p.panel, p.accent, 0.10 * hov_t + 0.16 * sel_t);
+    let fill = crate::theme::mix(p.panel, p.text, 0.05 * hov_t + 0.10 * sel_t);
     painter.rect_filled(rect, CornerRadius::same(12), c32(fill));
     if sel_t > 0.01 {
         let bar_h = 18.0 * sel_t;
         let bar = egui::Rect::from_center_size(egui::pos2(rect.left() + 5.0, rect.center().y), Vec2::new(4.0, bar_h));
-        painter.rect_filled(bar, CornerRadius::same(2), COL_ACCENT());
+        painter.rect_filled(bar, CornerRadius::same(2), COL_OK());
     }
-    let col = if selected { c32(crate::theme::ensure_contrast(p.accent, fill, 4.5)) } else { COL_TEXT() };
+    let col = c32(crate::theme::ensure_contrast(p.text, fill, 4.5));
     painter.text(
         egui::pos2(rect.left() + 16.0 + 3.0 * hov_t, rect.center().y),
         egui::Align2::LEFT_CENTER,
@@ -790,17 +857,15 @@ fn draw_focus_ring(ctx: &egui::Context) {
 
 /// Pill-style tab button; returns true when clicked.
 pub fn tab_pill(ui: &mut egui::Ui, selected: bool, text: &str) -> bool {
-    let (fill, fg) = if selected {
-        (COL_ACCENT(), COL_ON_ACCENT())
-    } else {
-        (COL_PANEL(), COL_TEXT())
-    };
-    ui.add(
-        egui::Button::new(RichText::new(text).color(fg).strong())
-            .fill(fill)
-            .corner_radius(CornerRadius::same(255)),
-    )
-    .clicked()
+    let p = crate::theme::palette();
+    let fill = if selected { crate::theme::mix(p.panel, p.text, 0.11) } else { p.panel };
+    let fg = c32(crate::theme::ensure_contrast(p.text, fill, 4.5));
+    let r = ui.add(egui::Button::new(RichText::new(text).color(fg).strong()).fill(c32(fill)).corner_radius(8.0));
+    if selected {
+        let edge = r.rect.shrink2(Vec2::new(8.0, 1.0));
+        ui.painter().line_segment([edge.left_bottom(), edge.right_bottom()], Stroke::new(2.0, COL_OK()));
+    }
+    r.clicked()
 }
 
 /// Rounded card with a gentle hover lift (deeper shadow + warm accent rim).
@@ -856,6 +921,7 @@ struct DialogHostApp {
     onboarding_state: onboarding::OnboardingState,
     tree_state: character_tree::CharacterTreeState,
     chat_state: chat::ChatState,
+    vision: Option<VisionPreview>,
     life: life::LifeUi,
     day: day::DayUi,
     story: story_ui::StoryUi,
@@ -898,6 +964,7 @@ impl DialogHostApp {
             onboarding_state,
             tree_state,
             chat_state: chat::ChatState::new(),
+            vision: None,
             life: life::LifeUi::new(),
             day: day::DayUi::default(),
             story: story_ui::StoryUi::new(),
@@ -986,6 +1053,7 @@ impl eframe::App for DialogHostApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Intercept OS window close button so winit's EventLoop is never destroyed/recreated
         if !self.shutting_down && ctx.input(|i| i.viewport().close_requested()) {
+            self.vision = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             // Open comes through a channel and can overtake the WM_CLOSE meant for the page before it.
             // ponytail: nobody closes a page on purpose this soon after it appeared.
@@ -998,11 +1066,13 @@ impl eframe::App for DialogHostApp {
         while let Ok(cmd) = self.cmd_rx.try_recv() {
             match cmd {
                 DialogCmd::ProfileChanged => {
+                    self.vision = None;
                     self.story = story_ui::StoryUi::new();
                     self.chat_state = chat::ChatState::new();
                     self.reload_page_state();
                 }
                 DialogCmd::Open(p) => {
+                    self.vision = None;
                     self.page = p;
                     self.reload_page_state();
                     self.opened_at = Some(std::time::Instant::now());
@@ -1012,6 +1082,11 @@ impl eframe::App for DialogHostApp {
                     self.fit_on_open = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                DialogCmd::VisionPreview(title, image) => {
+                    if self.visible && self.page == DialogPage::Chat && self.store.mode_revision() == image.revision {
+                        self.vision = VisionPreview::new(ctx, title, image);
+                    }
                 }
                 DialogCmd::PostTab => self.life.go_post(),
                 DialogCmd::ChatReply(t) => {
@@ -1067,7 +1142,8 @@ impl DialogHostApp {
         let mut actions = Vec::new();
         let mut close_now = false;
 
-        let is_hub = HUB_PAGES.iter().any(|(p, _, _)| *p == self.page);
+        let is_hub = HUB_PAGES.iter().any(|(p, _, _)| *p == self.page)
+            && !(self.page == DialogPage::Life && self.life.in_scene());
         let size = ctx.screen_rect().size();
         let compact = size.x < 760.0 || size.y < 380.0;
         if is_hub && !compact {
@@ -1131,7 +1207,7 @@ impl DialogHostApp {
                         let pages = self.hub_pages();
                         let mut page = self.page;
                         let title = pages.iter().find(|(p, _, _)| *p == page).map(|(_, de, en)| bi(de, en)).unwrap_or_default();
-                        egui::ComboBox::from_id_salt("hub_nav_compact").selected_text(title).width(180.0)
+                        egui::ComboBox::from_id_salt("hub_nav_compact").selected_text(title).width(ui.available_width().min(180.0))
                             .height((ui.available_height() - 48.0).max(64.0)).show_ui(ui, |ui| {
                                 for (p, de, en) in pages {
                                     ui.selectable_value(&mut page, p, bi(de, en));
@@ -1143,7 +1219,12 @@ impl DialogHostApp {
                     }
                 }
                 match self.page {
-                    DialogPage::Life => self.life.show(ui, &self.cfg, &self.store, &self.act_tx),
+                    DialogPage::Life => {
+                        self.life.show(ui, &self.cfg, &self.store, &self.act_tx);
+                        if let Some(page) = self.life.open_page.take() {
+                            self.switch_page(ctx, page);
+                        }
+                    }
                     DialogPage::Day => self.day.show(ui, &self.cfg, &self.store, &mut actions),
                     DialogPage::Settings => {
                         settings::ui(
@@ -1158,15 +1239,18 @@ impl DialogHostApp {
                         );
                     }
                     DialogPage::Onboarding => {
-                        onboarding::ui(
+                        if onboarding::ui(
                             ui,
-                            ctx,
                             &self.cfg,
                             &mut self.onboarding_state,
                             &mut self.preview,
                             &mut actions,
                             &mut close_now,
-                        );
+                        ) && !self.seasons_only {
+                            self.life.welcome(&self.cfg, &self.store);
+                            self.switch_page(ctx, DialogPage::Life);
+                            self.fit_on_open = true;
+                        }
                     }
                     DialogPage::CharacterTree => {
                         character_tree::ui(
@@ -1189,6 +1273,17 @@ impl DialogHostApp {
                         egui::ScrollArea::vertical().id_salt("snooze").show(ui, |ui| snooze::ui(ui, &mut actions, &mut close_now));
                     }
                     DialogPage::Chat => {
+                        if let Some(preview) = &mut self.vision {
+                            if self.store.mode_revision() != preview.image.revision {
+                                self.vision = None;
+                            } else if let Some(approve) = preview.show(ui) {
+                                if approve {
+                                    actions.push(DialogAction::VisionApproved(preview.image.clone()));
+                                }
+                                self.vision = None;
+                            }
+                            return;
+                        }
                         let name = self.cfg.get_str("pet.name", "Kylie");
                         chat::ui(ui, ctx, &self.cfg, &self.store, &name, &mut self.chat_state, &mut actions);
                     }
@@ -1222,6 +1317,7 @@ impl DialogHostApp {
         }
 
         if close_now {
+            self.vision = None;
             self.visible = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
@@ -1231,6 +1327,55 @@ impl DialogHostApp {
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vision_preview_requires_approval() {
+        assert!(crate::local_llm::capture_active_window(Default::default()).is_none());
+        let ctx = egui::Context::default();
+        let store = Arc::new(crate::game::test_store("vision_preview"));
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        let (tx, actions) = mpsc::channel();
+        let mut app = DialogHostApp::new(cfg, store.clone(), false, DialogPage::Chat, mpsc::channel().1, tx);
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(128, 80).write_to(&mut jpeg, image::ImageFormat::Jpeg).unwrap();
+        let image = VisionApproval { revision: store.mode_revision(), jpeg: jpeg.into_inner().into() };
+        let preview = || VisionPreview::new(&ctx, "Sample window".into(), image.clone()).unwrap();
+        let frame = |app: &mut DialogHostApp, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(480.0, 640.0))),
+                events, ..Default::default()
+            };
+            ctx.run(input, |ctx| app.draw(ctx))
+        };
+        for approve in [false, true] {
+            app.vision = Some(preview());
+            frame(&mut app, vec![]);
+            let output = frame(&mut app, vec![]);
+            let pos = |text: &str| output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == text => Some(t.pos + t.galley.size() * 0.5),
+                _ => None,
+            }).unwrap_or_else(|| panic!("missing {text}"));
+            pos("Sample window");
+            let pos = pos(if approve { bi("Bild lokal analysieren", "Analyse image locally") } else { bi("Abbrechen", "Cancel") });
+            for pressed in [true, false] {
+                assert!(actions.try_recv().is_err());
+                frame(&mut app, vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                    pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+                }]);
+            }
+            assert!(app.vision.is_none());
+            if approve {
+                let DialogAction::VisionApproved(sent) = actions.try_recv().unwrap() else { panic!("no approval") };
+                assert!(Arc::ptr_eq(&sent.jpeg, &image.jpeg));
+                assert_eq!(sent.revision, store.mode_revision());
+            }
+            assert!(actions.try_recv().is_err());
+        }
+        app.vision = Some(preview());
+        store.finish_mode_switch();
+        frame(&mut app, vec![]);
+        assert!(app.vision.is_none() && actions.try_recv().is_err());
+    }
 
     /// winit allows one EventLoop per process: a dead dialog thread must not be respawned.
     #[test]

@@ -111,7 +111,7 @@ pub fn ui(
         let w = ui.available_width();
         let title = RichText::new(format!("💬 {pet_name}")).color(COL_ACCENT_TEXT()).size(20.0).strong();
         let short = w < 420.0;
-        let room = w - if short { 198.0 } else { 290.0 };
+        let room = w - if short { 224.0 } else { 260.0 };
         let model_width = ui.painter().layout_no_wrap(model.clone(), egui::FontId::proportional(12.0), COL_MUTED()).size().x;
         let show_model = !ai || room > model_width + 105.0;
         let name_w = if show_model { room - model_width - ui.spacing().item_spacing.x } else { room };
@@ -122,11 +122,20 @@ pub fn ui(
             if ui.button(tab).clicked() {
                 st.show_diary = !st.show_diary;
             }
-            let helper = bi("Python-Helfer", "Python helper");
-            if ui.button(if short { "Python" } else { helper }).on_hover_text(helper).clicked() {
-                st.show_diary = false;
-                st.show_tools = true;
-            }
+            ui.menu_button(bi("Werkzeuge", "Tools"), |ui| {
+                if ui.button(bi("Python-Helfer", "Python helper")).clicked() {
+                    st.show_diary = false;
+                    st.show_tools = true;
+                    ui.close_menu();
+                }
+                if ui.button(bi("Fenster zeigen", "Show window"))
+                    .on_hover_text(bi("Aktives Fenster lokal ansehen (Strg+Alt+V)", "Inspect active window locally (Ctrl+Alt+V)"))
+                    .clicked()
+                {
+                    actions.push(DialogAction::VisionLook);
+                    ui.close_menu();
+                }
+            });
             if show_model {
                 ui.label(RichText::new(model).color(COL_MUTED()).size(12.0));
             }
@@ -145,7 +154,7 @@ pub fn ui(
         .frame(egui::Frame::new().inner_margin(Margin::symmetric(0, 8)))
         .show_inside(ui, |ui| {
             ui.horizontal(|ui| {
-                let w = (ui.available_width() - 134.0).max(80.0);
+                let w = (ui.available_width() - 96.0).max(80.0);
                 let resp = ui.add_sized(
                     [w, 34.0],
                     egui::TextEdit::singleline(&mut st.input)
@@ -157,12 +166,6 @@ pub fn ui(
                 }
                 if !resp.has_focus() && !st.waiting {
                     resp.request_focus();
-                }
-                if ui.add_sized([32.0, 34.0], egui::Button::new("👁"))
-                    .on_hover_text(bi("Schau mal! (aktives Fenster lokal ansehen, Strg+Alt+V)", "Take a look! (local vision on active window, Ctrl+Alt+V)"))
-                    .clicked()
-                {
-                    actions.push(DialogAction::VisionLook);
                 }
                 if accent_button(ui, bi("Senden", "Send")).clicked() {
                     send = true;
@@ -184,8 +187,11 @@ pub fn ui(
         .show(ui, |ui| {
             if st.log.is_empty() && !ai {
                 super::section_card(ui, |ui| {
-                    ui.strong(bi("Lokale Befehle", "Local commands"));
-                    ui.label(bi("Wähle einen Befehl für das Eingabefeld.", "Choose a command to put it in the message field."));
+                    ui.strong(if cfg.get_bool("pet.is_at_home", false) {
+                        bi("Ich höre etwas vor der Tür. Gehen wir raus?", "I hear something outside. Shall we go out?")
+                    } else {
+                        bi("Mir ist kalt. Gehen wir rein?", "I’m cold. Shall we go inside?")
+                    });
                     ui.horizontal_wrapped(|ui| {
                         for cmd in [bi("Geh rein", "Go inside"), bi("Geh raus", "Go outside"), bi("Mehr Schnee", "More snow")] {
                             if ui.button(cmd).clicked() {

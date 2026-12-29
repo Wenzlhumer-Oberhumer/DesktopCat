@@ -65,6 +65,11 @@ fn absence_recap(store: &MemoryStore, now: f64, (since, row): (f64, i64), mut li
                 "🛒 {}: {buys} ({spent}🍪) · 🏡 {}: {visits} · 💰 {}: {balance}🍪",
                 bi("Einkäufe", "Purchases"), bi("Besuche", "Visits"), bi("Guthaben", "Balance")
             );
+            let hours = (now - since) / 3600.0;
+            if hours > crate::game::sim::MAX_CATCHUP_H {
+                lines.insert(0, bi("Für die Versorgung zählen höchstens 24 Stunden deiner Pause.",
+                    "Up to 24 hours of your break count towards care.").to_owned());
+            }
             let short = format!("{}\n{summary}", recap_heading());
             tx.execute(
                 "INSERT INTO events(ts, pet_id, kind, text) VALUES (strftime('%s','now'), NULL, 'recap', ?1)",
@@ -78,7 +83,7 @@ fn absence_recap(store: &MemoryStore, now: f64, (since, row): (f64, i64), mut li
 }
 
 fn recap_heading() -> &'static str {
-    crate::dialogs::bi("🐾 Während du weg warst", "🐾 While you were away")
+    crate::dialogs::bi("🐾 Da bist du ja! Ich habe dir Platz gemacht.", "🐾 There you are! I saved you a spot.")
 }
 
 fn queue_notice(store: &MemoryStore, slot: &mut Option<(Instant, String)>, text: String) {
@@ -189,7 +194,11 @@ fn an_absence_is_summed_up_once_even_after_a_crash_in_the_catch_up() {
     assert_eq!(recaps(&reopened), 1);
     // The lines of the first run are gone, but the ledger still knows what was bought.
     let entry = game::recent_events(&reopened, 1).pop().unwrap().1;
-    let details: Vec<_> = entry.lines().skip(2).collect();
+    assert_eq!(entry.lines().nth(2), Some(crate::dialogs::bi(
+        "Für die Versorgung zählen höchstens 24 Stunden deiner Pause.",
+        "Up to 24 hours of your break count towards care."
+    )));
+    let details: Vec<_> = entry.lines().skip(3).collect();
     assert!(!details.is_empty() && details.iter().all(|l| l.contains("× ") && l.contains('🍪')), "{entry}");
     // Another save has neither the mark nor the summary.
     assert!(mark_absence(&reopened, back + 3600.0).is_some());

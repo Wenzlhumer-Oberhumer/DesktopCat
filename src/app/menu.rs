@@ -267,16 +267,7 @@ impl App {
                     }
                     season_world.apply_config(&swc, pet.always_on_top);
                 }
-                tray::MenuCmd::ToggleWallpaper => {
-                    cfg.set_bool("season_world.desktop_wallpaper", !sw.desktop_wallpaper);
-                    cfg.save();
-                    *last_theme_check = crate::ago(Duration::from_secs(10));
-                }
-                tray::MenuCmd::ToggleWinColors => {
-                    cfg.set_bool("season_world.windows_colors", !sw.windows_colors);
-                    cfg.save();
-                    *last_theme_check = crate::ago(Duration::from_secs(10));
-                }
+                tray::MenuCmd::ToggleWallpaper | tray::MenuCmd::ToggleWinColors => dialogs.open(DialogPage::SeasonHub),
                 tray::MenuCmd::OpenSeasonHub => dialogs.open(DialogPage::SeasonHub),
                 tray::MenuCmd::HideAndSeek | tray::MenuCmd::Trick(_) | tray::MenuCmd::ToggleGiant if cat_fullscreen_hidden || !season_world.mode.shows_cat() => {}
                 tray::MenuCmd::HideAndSeek => {

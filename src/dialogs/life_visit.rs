@@ -427,10 +427,12 @@ impl LifeUi {
             }
             "travel_cards" => drop(visit::send_home(store, cfg, "", 7, now)),
             "editor" => {
+                self.shelter = true;
                 (self.tab, self.adopt_species, self.own.pattern) = (0, "custom".into(), "stripes".into());
                 self.own.worn = vec!["beanie".into()];
             }
             "quarrel" => {
+                self.shelter = false;
                 let traits = serde_json::json!({});
                 let id = game::adopt(store, "Pünktchen", &crate::sprites::custom::CustomChar { pattern: "spots".into(), worn: vec!["beanie".into()], ..crate::sprites::custom::CustomChar::preset("dog") }.id(), Stage::Adult, Speed::Normal, traits).unwrap();
                 store.set_stat("quarrel", &serde_json::to_string(&game::bonds::Quarrel { a: 1, b: id, reason: 1, since: now }).unwrap());

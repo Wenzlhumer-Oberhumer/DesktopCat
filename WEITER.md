@@ -4,6 +4,8 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 
 ## Stand
 
+- [ ] 8.4.0 „Kylie im Mittelpunkt“ liegt lokal auf `dev`. Vor einer Veröffentlichung [Abnahme und offene Geräteprüfungen](docs/abnahme-8.4.0.md) lesen. Für die Änderungen siehe [Versionshinweise](docs/release-notes-8.4.0.md).
+
 - [x] [7.0.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.0.0) veröffentlicht. CI, Pi, öffentlicher Setup-Download und SHA-256 geprüft.
 - [x] [7.1.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.1.0) veröffentlicht. Im Chat unter **Python-Helfer → Gespeicherte Projekte** lassen sich Python- und React-Projekte erneut öffnen. Keine automatische Ausführung.
 - [x] [Release-Lauf](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/50837281651) und CI erfolgreich. Der Pi hat zehn Dateien veröffentlicht, darunter beide Update-Patches von 7.0.0. Öffentlicher Setup-Download gegen GitHub und die SHA-256-Datei geprüft.
@@ -35,7 +37,7 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 - [ ] Frisches Windows ohne Python, Node und npm testen. Installation ablehnen, erneut anfordern, erlauben und nach Neustart offline arbeiten.
 - [x] React 18.3.1 mit npm im leeren Profil installiert und mit der Rust-Laufzeit in Edge auf Deutsch und Englisch getestet. Nach Stopp erreichte der alte Tab den Server nicht mehr. Details in [Laufzeittest](docs/qa-710-runtime.md).
 - [ ] Update aus der laufenden Version testen. Vorher und danach Haustiere, Homes, Guthaben, Post und Projekte vergleichen.
-- [ ] Einen beschädigten Patch simulieren. Der Updater muss die alte EXE behalten und einen vollständigen Download anbieten.
+- [ ] Windows-Setup-Update mit unterbrochenem Download, falscher Prüfsumme und gesperrtem Setup prüfen. Die alte Installation und der Spielstand müssen erhalten bleiben.
 - [ ] GitHub-Runner nach längerer Pause auf Erreichbarkeit prüfen. Bei Fehlern Registrierungsstatus, Timer und Workflow-Labels vergleichen.
 - [ ] Zeitbedarf der Windows-Tests messen. Die langsamsten Oberflächentests beschleunigen und die Abdeckung beibehalten.
 

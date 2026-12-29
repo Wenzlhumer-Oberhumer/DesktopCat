@@ -98,7 +98,7 @@ impl SettingsState {
             weather_outfits: cfg.get_bool("fun.weather_outfits", true),
             music_react: cfg.get_bool("fun.music_react", true),
             weather_city: city,
-            autostart: cfg.get_bool("autostart", true),
+            autostart: cfg.get_bool("autostart", false),
             bedtime: cfg.get_str("daily.bedtime", "23:00"),
             curious: cfg.get_bool("daily.curious", true),
             freq: cfg.get_str("daily.interaction_frequency", "calm"),
@@ -170,7 +170,7 @@ pub fn ui(
         tabs.push((SettingsTab::Appearance, bi("🎨 Aussehen", "🎨 Appearance")));
         if compact {
             let title = tabs.iter().find(|(t, _)| *t == st.tab).map(|(_, l)| *l).unwrap_or_default();
-            egui::ComboBox::from_id_salt("settings_tabs").selected_text(title).width(206.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("settings_tabs").selected_text(title).width(ui.available_width().min(206.0)).show_ui(ui, |ui| {
                 for (tab, label) in tabs {
                     ui.selectable_value(&mut st.tab, tab, label);
                 }
@@ -187,10 +187,11 @@ pub fn ui(
         ui.add_space(8.0);
     }
 
+    let stacked = ui.available_width() < 235.0 || ui.available_width() < 400.0 && ui.available_height() >= 190.0;
     egui::ScrollArea::both()
         .id_salt(("settings_body_scroll", st.tab as u8))
         .min_scrolled_height(32.0)
-        .max_height((ui.available_height() - 58.0).max(32.0))
+        .max_height((ui.available_height() - if stacked { 98.0 } else { 58.0 }).max(32.0))
         .show(ui, |ui| match st.tab {
             SettingsTab::Appearance => appearance_tab(ui, cfg, st),
             SettingsTab::General => general_tab(ui, cfg, st, actions, store),
@@ -201,7 +202,8 @@ pub fn ui(
         });
 
     ui.separator();
-    ui.horizontal(|ui| {
+    let layout = if stacked { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Center) };
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
         if accent_button(
             ui,
             if compact { bi("💾 Speichern", "💾 Save") } else { bi("💾 Übernehmen & Speichern", "💾 Apply & Save") },
@@ -230,12 +232,22 @@ fn transfer_card(ui: &mut egui::Ui, cfg: &Config, t: &mut Transfer, actions: &mu
     section_card(ui, |ui| {
         ui.label(RichText::new(bi("📦 Auf einen anderen PC umziehen", "📦 Move to another PC")).strong().color(COL_TEXT()));
         ui.label(RichText::new(bi(
-            "Eine Datei mit allem: Kylie und ihre Freunde, Haus, Geschichten, Einstellungen, Mods. Sie enthält auch eure Chats, Notizen und was Kylie über dich weiß – gib sie nur dir selbst. Fotos, KI-Modelle und der Kalender-Link bleiben hier.",
-            "One file with everything: Kylie and her friends, house, stories, settings, mods. It also holds your chats, notes and what Kylie knows about you – keep it to yourself. Photos, AI models and the calendar link stay here.",
+            "Enthalten sind Tiere, Haus, Geschichten, Spieloptionen und Mods. Sie enthält auch eure Chats, Notizen und was Kylie über dich weiß – gib sie nur dir selbst. Fotos, Python-Projekte, KI-Modelle, Freigaben und der Kalender-Link bleiben hier.",
+            "Includes pets, home, stories, game settings and mods. It also holds your chats, notes and what Kylie knows about you – keep it to yourself. Photos, Python projects, AI models, permissions and the calendar link stay here.",
         )).color(COL_MUTED()).size(12.5));
         ui.add_space(4.0);
         if ui.button(bi("📤 Spielstand sichern", "📤 Save to a file")).clicked() {
             t.msg = Some(match transfer::export(cfg, store, &transfer::default_folder()) {
+                Ok(p) => (true, format!("{} {}", bi("Gesichert:", "Saved:"), p.display())),
+                Err(e) => (false, format!("{} {e}", bi("Nicht gesichert:", "Not saved:"))),
+            });
+        }
+        ui.add_space(6.0);
+        ui.label(RichText::new(bi("Nur meine Spielwelt", "My game world only")).strong());
+        ui.label(bi("Kommt mit · Tiere samt Namen, Zimmer, Guthaben, Inventar und Teile des Spiel- und Storyfortschritts. Nicht anonym.", "Included · pets and their names, rooms, balances, inventory and partial game and story progress. Not anonymous."));
+        ui.label(bi("Bleibt hier · Benutzername, Chats, Notizen, Kalender, Lernkarten, KI-Erinnerungen, eigene Briefe, Tagebuch, Kontoauszüge, Mods und die meisten Einstellungen. Beim Import wird der Zielspielstand ersetzt, nicht zusammengeführt.", "Excluded · user name, chats, notes, calendar, study cards, AI memories, personal letters, journal, statements, mods and most settings. Import replaces the destination save without merging."));
+        if ui.button(bi("📤 Nur meine Spielwelt sichern", "📤 Save my game world only")).clicked() {
+            t.msg = Some(match transfer::export_world(cfg, store, &transfer::default_folder()) {
                 Ok(p) => (true, format!("{} {}", bi("Gesichert:", "Saved:"), p.display())),
                 Err(e) => (false, format!("{} {e}", bi("Nicht gesichert:", "Not saved:"))),
             });
@@ -784,10 +796,41 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
         ui.label(RichText::new(hw.summary()).color(COL_MUTED()).size(12.0));
         ui.add_space(4.0);
         let choice = cfg.get_str("ai.model", "auto");
-        let auto_label = format!("✨ {} → {}", bi("Automatisch", "Automatic"), active.label());
+        let auto_label = if choice == "auto" {
+            format!("✨ {} → {}", bi("Automatisch", "Automatic"), active.label())
+        } else {
+            bi("Automatisch", "Automatic").to_string()
+        };
         let mut new_choice = choice.clone();
+        let fits = Model::ALL.into_iter().filter(|&m| hw.can_load(m));
+        let small = fits.clone().min_by(|a,b| a.download_gb().total_cmp(&b.download_gb()));
+        let measured = fits.clone()
+            .map(|m| (m, cfg.get_f64(&local_llm::bench_key(m), 0.0)))
+            .filter(|(_, tps)| tps.is_finite() && *tps > 0.0)
+            .max_by(|a,b| a.1.total_cmp(&b.1));
+        let detailed = fits.filter(|&m| !hw.is_too_heavy(m, Some(cfg.get_f64(&local_llm::bench_key(m), 0.0)))).next_back();
+        ui.add_enabled_ui(!dl.active, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (title, model) in [
+                    (bi("Schnelle Antworten", "Fast replies"), measured.map(|v| v.0).or(small)),
+                    (bi("Ausführliche Gespräche", "Detailed chats"), detailed.or(small)),
+                    (bi("Wenig Speicher", "Low memory"), small),
+                ] {
+                    if let Some(m) = model {
+                        if ui.button(title).on_hover_text(format!("{} · {:.1} GB", m.label(), m.download_gb())).clicked() {
+                            new_choice = m.id().to_owned();
+                        }
+                    }
+                }
+            });
+        });
+        if measured.is_none() {
+            ui.small(bi("Ohne Tempotest wählen schnelle Antworten das kleinste passende Modell.", "Until you run a speed test, fast replies use the smallest model that fits."));
+        }
+        ui.collapsing(format!("{} · {}", bi("Modell wählen", "Choose model"), active.label()), |ui| {
+        ui.add_enabled_ui(!dl.active, |ui| {
         egui::ComboBox::from_id_salt("ai_model_pick")
-            .width(320.0)
+            .width(ui.available_width().min(320.0))
             .selected_text(Model::from_id(&choice).map_or(auto_label.clone(), |m| m.label().to_string()))
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut new_choice, "auto".to_string(), &auto_label);
@@ -812,6 +855,8 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                     ui.selectable_value(&mut new_choice, m.id().to_string(), line);
                 }
             });
+        });
+        });
         if new_choice != choice {
             cfg.set_str("ai.model", &new_choice);
             cfg.save();
@@ -975,6 +1020,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
 
 #[cfg(target_os = "windows")]
 pub fn set_windows_autostart(enable: bool) {
+    if crate::paths::is_test_mode() { return; }
     use windows::core::PCWSTR;
     use windows::Win32::System::Registry::{
         RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY_CURRENT_USER, KEY_WRITE,

@@ -1,14 +1,25 @@
-# Desktop Cat 🐾❄️ · v8.3.1
+# Desktop Cat 🐾❄️ · v8.4.0
 
-Kylie lebt auf deinem Desktop — jetzt für **Windows**, **macOS**, **Linux / Chromebook (Linux)**, **Android** und als **ChromeOS / Browser-PWA**. Öffne **Kylies Welt → Post**, um die Geschichte zu beginnen. Komplett offline und ohne KI spielbar.
+Kylie lebt auf deinem Desktop — jetzt für **Windows**, **macOS**, **Linux / Chromebook (Linux)**, **Android** und als **ChromeOS / Browser-PWA**. Die vollständige Desktop-Welt mit Dorf und Post gibt es unter Windows. Du kannst sie offline und ohne KI spielen.
 
-[Was ist neu in 8.3.1?](docs/release-notes-8.3.1.md)
+| Funktion | Windows | macOS und Linux | Android | Browser |
+|---|---|---|---|---|
+| Begleiter, Füttern, Streicheln | Ja | Ja | Ja | Ja |
+| Darstellung | Auf dem Desktop | App-Fenster | App und schwebendes Tier | Browserfenster |
+| Kylies Welt und Post | Ja | Im App-Fenster | – | – |
+| Dorf direkt auf dem Desktop | Ja | – | – | – |
+| Lokaler KI-Chat | Ja | Lokale Wetterbefehle | – | – |
+| Spielstand | Lokal | Lokal | App-Speicher | Browserprofil |
+
+Android und Browser sind kompakte Begleiter. Es gibt keine automatische Synchronisierung zwischen Geräten. Das Löschen der Websitedaten kann den Browser-Spielstand entfernen.
+
+[Was ist neu in 8.4.0?](docs/release-notes-8.4.0.md)
 
 ## Installieren & Updaten
 
 ### Windows (eine Setup-EXE)
 
-Öffne PowerShell und führe diesen Befehl aus — oder lade **`DesktopCat-Setup-8.3.1.exe`** direkt aus den Releases:
+Öffne PowerShell und führe diesen Befehl aus — oder lade **`DesktopCat-Setup-8.4.0.exe`** direkt aus den Releases:
 
 ```powershell
 irm https://raw.githubusercontent.com/Wenzlhumer-Oberhumer/DesktopCat/dev/install.ps1 | iex
@@ -18,7 +29,7 @@ Das Setup enthält sowohl *Katze + Saison-Welt* als auch *Nur Saison-Welt*. Alle
 
 ### macOS
 
-Lade **`DesktopCat-macOS-8.3.1.dmg`** oder installiere per Terminal (inkl. Auto-Update-Prüfung):
+Lade **`DesktopCat-macOS-8.4.0.dmg`** oder installiere per Terminal (inkl. Auto-Update-Prüfung):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Wenzlhumer-Oberhumer/DesktopCat/dev/install.sh | sh
@@ -26,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/Wenzlhumer-Oberhumer/DesktopCat/dev
 
 ### Linux & Chromebook (Linux / Crostini)
 
-Lade **`DesktopCat-Linux-x86_64-8.3.1.tar.gz`** oder nutze dasselbe Installationsskript:
+Lade **`DesktopCat-Linux-x86_64-8.4.0.tar.gz`** oder nutze dasselbe Installationsskript:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Wenzlhumer-Oberhumer/DesktopCat/dev/install.sh | sh
@@ -34,7 +45,7 @@ curl -fsSL https://raw.githubusercontent.com/Wenzlhumer-Oberhumer/DesktopCat/dev
 
 ### Android & ChromeOS
 
-- **Android-App (APK)**: **`DesktopCat-Android-8.3.1.apk`** mit echter schwebender Floating-Katze und integriertem SHA-256-Auto-Updater.
+- **Android-App (APK)**: **`DesktopCat-Android-8.4.0.apk`** mit echter schwebender Floating-Katze und integriertem SHA-256-Auto-Updater.
 - **Chrome / Chromebook PWA**: https://wenzlhumer-oberhumer.github.io/DesktopCat/ — einfach im Browser auf *„Als App installieren“* klicken. Updates kommen automatisch per Service Worker.
 
 ## Highlights

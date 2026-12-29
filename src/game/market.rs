@@ -68,6 +68,16 @@ fn active_days(store: &MemoryStore) -> usize {
     store.with_db(|db| db.query_row("SELECT COALESCE(MAX(active_days), 0) FROM pets", [], |r| r.get::<_, i64>(0))).unwrap_or(0).max(0) as usize
 }
 
+pub fn next_unlock(store: &MemoryStore) -> Option<(&'static str, usize)> {
+    if store.game_profile() == "sandbox" { return None; }
+    TICKERS.get(open(store)).map(|t| (t.name, 5 - active_days(store) % 5))
+}
+
+pub fn realized(store: &MemoryStore, pet: i64, symbol: &str) -> i64 {
+    store.with_db(|db| db.query_row("SELECT CAST(value AS INTEGER) FROM stats WHERE key=?1",
+        [format!("market:closed:{pet}:{symbol}")], |r| r.get(0))).unwrap_or(0)
+}
+
 pub fn ticker(symbol: &str) -> Option<&'static Ticker> {
     TICKERS.iter().find(|t| t.symbol == symbol)
 }
@@ -187,10 +197,10 @@ pub fn sell_all(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, consen
                 return Ok(Err(MoneyError::Invalid));
             }
             let tx = db.transaction()?;
-            let q: f64 = tx
-                .query_row("SELECT qty FROM holdings WHERE pet_id=?1 AND symbol=?2", params![p.id, t.symbol], |r| r.get(0))
+            let (q, cost): (f64, i64) = tx
+                .query_row("SELECT qty,cost FROM holdings WHERE pet_id=?1 AND symbol=?2", params![p.id, t.symbol], |r| Ok((r.get(0)?, r.get(1)?)))
                 .optional()?
-                .unwrap_or(0.0);
+                .unwrap_or((0.0, 0));
             if q <= 0.0 || tx.execute("DELETE FROM holdings WHERE pet_id=?1 AND symbol=?2", params![p.id, t.symbol])? != 1 {
                 return Ok(Err(MoneyError::Insufficient));
             }
@@ -198,6 +208,9 @@ pub fn sell_all(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, consen
             if let Err(e) = money::book(&tx, ACCOUNT, proceeds, &format!("Verkauf {} ({})", t.name, p.name), Some(t.symbol)) {
                 return Ok(Err(e));
             }
+            tx.execute("INSERT INTO stats(key,value) VALUES (?1,?2)
+                ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+excluded.value",
+                params![format!("market:closed:{}:{}", p.id, t.symbol), proceeds - cost])?;
             tx.commit()?;
             Ok(Ok(proceeds))
         })
@@ -264,7 +277,9 @@ mod tests {
         let back = sell_all(&cfg, &store, &k, "PFOT", Consent::confirmed()).unwrap();
         assert!((19..=20).contains(&back), "same-day round trip loses at most rounding: {back}");
         assert_eq!(money::balance(&store, "bank"), 30 + back);
+        assert_eq!(realized(&store, k.id, "PFOT"), back - 20);
         assert_eq!(sell_all(&cfg, &store, &k, "PFOT", Consent::confirmed()), Err(MoneyError::Insufficient));
+        assert_eq!(realized(&store, k.id, "PFOT"), back - 20);
         // Two sells of the same position from stale views (double click, second dialog): paid once.
         buy(&cfg, &store, &k, "MIAU", 10, Consent::confirmed()).unwrap();
         let (view_a, view_b) = (pet(&store, 1).unwrap(), pet(&store, 1).unwrap());

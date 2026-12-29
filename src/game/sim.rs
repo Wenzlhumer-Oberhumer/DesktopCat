@@ -70,7 +70,7 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Report {
         }
         let elapsed_h = ((now - p.care_ts) / 3600.0).min(MAX_CATCHUP_H);
         let away = elapsed_h > 0.25;
-        let mut reserve = BANK_RESERVE;
+        let mut reserve = cfg.get_i64(&format!("game.food_limit.{}.{}", p.profile, p.id), BANK_RESERVE).clamp(0, 1000);
         let first_meal = rep.meals.len();
         // Hourly steps keep feeding decisions realistic; ≤ 24 iterations.
         let mut left = elapsed_h;
@@ -145,22 +145,29 @@ fn absence_meal(store: &MemoryStore, cfg: &Config, p: &mut Pet, reserve: &mut i6
             return meal(p, Some(food), 0, Paid::Stock);
         }
     }
+    let policy = cfg.get_str(&format!("game.food_policy.{}.{}", p.profile, p.id), "favorite");
+    if policy == "stock" {
+        p.hunger = p.hunger.max(HUNGRY);
+        return meal(p, None, 0, Paid::Ration);
+    }
+    let protected = cfg.get_i64(&format!("game.food_floor.{}", p.profile), 0).max(0);
     let (stage, finds) = (p.stage(Speed::from_cfg(cfg)).0, super::discoveries(store));
     let foods: Vec<&'static Item> = shop::CATALOG.iter().filter(|i| i.kind == shop::Kind::Food && shop::unlocked(i, stage, finds)).collect();
     let favorite = foods.iter().copied().max_by(|a, b| shop::liking(p, a.id).total_cmp(&shop::liking(p, b.id)));
     let cheap = foods.iter().copied().filter(|i| shop::liking(p, i.id) > -0.3).min_by_key(|i| shop::price(cfg, i));
     let cheap = cheap.or_else(|| foods.iter().copied().min_by_key(|i| shop::price(cfg, i)));
+    let favorite = if policy == "save" { None } else { favorite };
     let (purse, own) = (p.cash_account(), p.id.to_string());
     let cash = money::balance(store, &purse);
     for it in [favorite, cheap].into_iter().flatten() {
         let cost = shop::price(cfg, it);
-        if cost <= cash && shop::auto_buy(store, &purse, &own, it, cost, "Futter (Abwesenheit)") && shop::feed(store, p, it.id).is_some() {
+        if cost <= cash && shop::auto_buy(store, &purse, &own, it, cost, "Futter (Abwesenheit)", 0) && shop::feed(store, p, it.id).is_some() {
             return meal(p, Some(it.id), cost, Paid::Cash);
         }
     }
     for it in [favorite, cheap].into_iter().flatten() {
         let cost = shop::price(cfg, it);
-        if *reserve >= cost && shop::auto_buy(store, "bank", &own, it, cost, &format!("Futter für {} (Reserve)", p.name)) && shop::feed(store, p, it.id).is_some() {
+        if *reserve >= cost && shop::auto_buy(store, "bank", &own, it, cost, &format!("Futter für {} (Reserve)", p.name), protected) && shop::feed(store, p, it.id).is_some() {
             *reserve -= cost;
             return meal(p, Some(it.id), cost, Paid::Bank);
         }
@@ -278,6 +285,23 @@ mod tests {
         let id = adopt(&store, "Luna", "cat_luna", Stage::Kitten, Speed::Normal, serde_json::json!({})).unwrap();
         let t0 = pet(&store, id).unwrap().care_ts;
         (store, cfg, id, t0)
+    }
+
+    #[test]
+    fn an_absence_respects_the_household_floor_and_stock_only_choice() {
+        let (store, cfg, id, _) = luna("food_rules");
+        let mut p = pet(&store, id).unwrap();
+        store.with_db(|db| db.execute_batch("DELETE FROM inventory; UPDATE accounts SET balance=0; UPDATE accounts SET balance=90 WHERE id='bank';")).unwrap();
+        let mut remaining = 15;
+        cfg.set_i64("game.food_floor.main", 90);
+        assert!(matches!(absence_meal(&store, &cfg, &mut p, &mut remaining).paid, Paid::Ration));
+        assert_eq!(money::balance(&store, "bank"), 90);
+        cfg.set_i64("game.food_floor.main", 0);
+        cfg.set_str(&format!("game.food_policy.main.{id}"), "stock");
+        assert!(matches!(absence_meal(&store, &cfg, &mut p, &mut remaining).paid, Paid::Ration));
+        cfg.set_str(&format!("game.food_policy.main.{id}"), "save");
+        assert!(matches!(absence_meal(&store, &cfg, &mut p, &mut remaining).paid, Paid::Bank));
+        assert_eq!(money::balance(&store, "bank"), 75 + remaining);
     }
 
     #[test]

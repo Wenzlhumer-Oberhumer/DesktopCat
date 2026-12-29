@@ -166,10 +166,14 @@ pub fn buy(store: &MemoryStore, cfg: &Config, account: &str, owner: &str, id: &s
 
 /// Automatic purchase the player enabled (absence care): pay and stock up in one transaction.
 /// Never a trade, so no consent; the CHECK constraint still refuses overdrafts.
-pub(crate) fn auto_buy(store: &MemoryStore, account: &str, owner: &str, it: &Item, cost: i64, memo: &str) -> bool {
+pub(crate) fn auto_buy(store: &MemoryStore, account: &str, owner: &str, it: &Item, cost: i64, memo: &str, protected: i64) -> bool {
     store
         .with_db(|db| {
             let tx = db.transaction()?;
+            if protected > 0 {
+                let available: i64 = tx.query_row("SELECT balance FROM accounts WHERE id=?1", [account], |r| r.get(0))?;
+                if available.saturating_sub(cost) < protected { return Ok(false); }
+            }
             if money::book(&tx, account, -cost, memo, Some(it.id)).and_then(|_| money::add_item(&tx, owner, it.id, 1)).is_err() {
                 return Ok(false);
             }

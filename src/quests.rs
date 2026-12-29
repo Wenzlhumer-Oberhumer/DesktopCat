@@ -24,7 +24,7 @@ impl Quest {
 }
 
 const POOL: &[Quest] = &[
-    Quest { kind: "chat", goal: 5, reward: 10, de: "Schreib {n} Nachrichten", en: "Send {n} messages" },
+    Quest { kind: "chat", goal: 5, reward: 10, de: "Stell eine Frage oder schreib {n} Nachrichten", en: "Ask a question or send {n} messages" },
     Quest { kind: "treat", goal: 2, reward: 8, de: "Gib {n} Leckerlis", en: "Give {n} treats" },
     Quest { kind: "play", goal: 3, reward: 10, de: "Spiel {n}× zusammen", en: "Play together {n}×" },
     Quest { kind: "yarn", goal: 3, reward: 8, de: "Fang {n} Wollknäuel", en: "Catch {n} yarn balls" },
@@ -108,11 +108,17 @@ pub fn record(store: &MemoryStore, kind: &str) -> Option<String> {
 }
 
 pub fn record_on(store: &MemoryStore, kind: &str, d: NaiveDate) -> Option<String> {
-    let weekly = record_weekly(store, kind, d);
+    let weekly = record_weekly(store, if kind == "chat_question" { "chat" } else { kind }, d);
+    let question = kind == "chat_question";
+    let kind = if question { "chat" } else { kind };
     let daily = (|| {
         let q = quests_on(d).into_iter().find(|q| q.kind == kind)?;
         let day = day_key(d);
-        let n = store.increment_stat(&format!("quest:{day}:{kind}"), 1);
+        let key = format!("quest:{day}:{kind}");
+        let mut n = store.increment_stat(&key, 1);
+        if question && n < q.goal {
+            n = store.increment_stat(&key, q.goal - n);
+        }
         if n != q.goal || !crate::game::goals::claim(store, &format!("qdone:{day}:{kind}")) {
             return None;
         }
@@ -187,6 +193,19 @@ mod tests {
         // Consecutive weeks cycle through more than two sets.
         let sets: std::collections::HashSet<_> = (0..6).map(|w| k(weekly_on(d(2027, 1, 4) + chrono::Duration::weeks(w)))).collect();
         assert_eq!(sets.len(), 6);
+    }
+
+    #[test]
+    fn one_question_finishes_chat_without_repeating_the_reward() {
+        let store = crate::game::test_store("question_daily");
+        let d = (1..=28).map(|d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap())
+            .find(|&d| quests_on(d).iter().any(|q| q.kind == "chat")).unwrap();
+        record_on(&store, "chat", d);
+        let before = treats(&store);
+        record_on(&store, "chat_question", d);
+        assert_eq!(treats(&store), before + 10);
+        record_on(&store, "chat_question", d);
+        assert_eq!(treats(&store), before + 10);
     }
 
     #[test]

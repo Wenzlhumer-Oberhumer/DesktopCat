@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "8.3.1";
+  const APP_VERSION = "8.4.0";
   const STORAGE_KEY = "desktopcat_state_v1";
   const REPO_API = "https://api.github.com/repos/Wenzlhumer-Oberhumer/DesktopCat/releases/latest";
 
@@ -13,6 +13,14 @@
     { id: "animal_panda", name: "Panda", fur: "#f5f5f5", accent: "#23262d", ear: "#23262d", sound: "Mampf~" },
     { id: "animal_frog", name: "Frosch", fur: "#72bd68", accent: "#d7f0b2", ear: "#4d9146", sound: "Quak!" },
   ];
+
+  const preferences = [
+    ["Lachs","Kraul mich hinter den Ohren.","pet"], ["Milchsnack","Lass uns Blasen jagen.","play"],
+    ["Hundekeks","Ein Keks wäre herrlich.","feed"], ["Hering","Kannst du mir einen Hering bringen?","feed"],
+    ["Möhre","Streich mir über die langen Ohren.","pet"], ["Beeren","Fang eine Blase mit mir.","play"],
+    ["Bambus","Hast du frischen Bambus?","feed"], ["Mücke","Die Blasen erinnern mich an meinen Teich.","play"],
+  ];
+  SPECIES.forEach((s,i)=>{ [s.food,s.wish,s.favorite]=preferences[i]; });
 
   const THEMES = [
     { id: "auto", label: "Auto (Jahreszeit)", sky: "#1c263e" },
@@ -38,20 +46,35 @@
     notes: [],
   };
 
+  const warning = document.getElementById("storageWarning");
+  let unreadable=false;
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return { ...defaultState };
       const parsed = JSON.parse(raw);
-      return { ...defaultState, ...parsed, notes: Array.isArray(parsed.notes) ? parsed.notes : [] };
+      return { ...defaultState, ...parsed, notes: Array.isArray(parsed.notes) ? parsed.notes.filter(n=>typeof n?.text==="string") : [] };
     } catch {
+      unreadable=true;
+      warning.classList.remove("hidden");
       return { ...defaultState };
     }
   }
 
   let state = loadState();
+  if(!SPECIES.some(s=>s.id===state.species)) state.species=SPECIES[0].id;
+  state.pets = state.pets && typeof state.pets==="object" && !Array.isArray(state.pets) ? state.pets : {};
+  // Keep the 8.3 shared scores with the companion last selected.
+  let pet = state.pets[state.species] ||= {hunger:state.hunger,happiness:state.happiness,bubblesPopped:state.bubblesPopped};
+  const companion = () => SPECIES.find(s=>s.id===state.species);
+  const title = () => companion().name.split(" ")[0];
+  const day = () => new Date().toDateString();
   function saveState() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+    if(unreadable) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      warning.classList.add("hidden");
+    } catch { warning.classList.remove("hidden"); }
   }
 
   function resolveTheme(id) {
@@ -92,6 +115,7 @@
   const canvas = $("stageCanvas");
   const ctx = canvas.getContext("2d");
   const bubbleEl = $("speechBubble");
+  let scene="outside";
   let bubbleTimer = null;
   function say(text, secs = 3.5) {
     bubbleEl.textContent = text;
@@ -101,11 +125,11 @@
   }
 
   function renderStats() {
-    $("hungerBar").style.width = `${state.hunger}%`;
-    $("hungerVal").textContent = `${state.hunger}%`;
-    $("happyBar").style.width = `${state.happiness}%`;
-    $("happyVal").textContent = `${state.happiness}%`;
-    $("bubblesScore").textContent = String(state.bubblesPopped);
+    $("hungerBar").style.width = `${pet.hunger}%`;
+    $("hungerVal").textContent = `${pet.hunger}%`;
+    $("happyBar").style.width = `${pet.happiness}%`;
+    $("happyVal").textContent = `${pet.happiness}%`;
+    $("bubblesScore").textContent = String(pet.bubblesPopped);
     $("soundToggleBtn").textContent = state.sound ? "🔊 Sound: An" : "🔇 Sound: Aus";
     $("particlesToggle").checked = Boolean(state.particles);
     $("densitySlider").value = String(state.density);
@@ -113,7 +137,25 @@
     $("windSlider").value = String(state.wind);
     $("windVal").textContent = String(state.wind);
     const sp = SPECIES.find((s) => s.id === state.species) || SPECIES[0];
-    $("petTitle").textContent = sp.name.split(" ")[0];
+    $("petTitle").textContent = title();
+    if($("petIcon").dataset.pet!==sp.id) {
+      $("petIcon").src=stage.icon(sp);
+      $("petIcon").dataset.pet=sp.id;
+    }
+    $("petMood").textContent = pet.today===day() ? "Tageswunsch erfüllt ♥" : sp.wish;
+    $("chatInput").placeholder="Schreib "+title()+" etwas …";
+    canvas.setAttribute("aria-label",title()+" · "+sp.wish);
+    $("feedBtn").textContent="🍲 "+sp.food;
+    $("feedBtn").title=title()+" füttern";
+    $("letterTitle").textContent="✉ Tagesbrief von "+title()+" · "+new Date().toLocaleDateString("de-DE",{day:"numeric",month:"long"});
+    const greetings=["Unter der Bank liegt ein winziger Stern. Ich glaube, er wartet auf uns.",
+      "Heute habe ich unseren Platz am Fenster für dich frei gehalten.",
+      "Der Wind hat mir einen Zettel vor die Füße geweht. Darauf stand dein Name.",
+      "Ich habe auf dem Weg zum Dorf zwei Spuren entdeckt. Gehen wir ihnen zusammen nach?"];
+    $("letterText").textContent=greetings[(new Date().getDate()+SPECIES.indexOf(sp))%greetings.length]+" "+
+      (pet.today===day()?"Danke, dass wir uns heute Zeit genommen haben. Ich denke noch daran.":sp.wish);
+    $("letterAction").textContent=({pet:"Streicheln",feed:sp.food+" geben",play:"Seifenblasen starten"})[sp.favorite];
+    $("letterAction").hidden=pet.today===day();
     document.querySelectorAll(".theme-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.theme === state.theme);
     });
@@ -121,6 +163,7 @@
 
   function renderNotes() {
     const ul = $("notesList");
+    $("firstNote").hidden=state.notes.length>0;
     ul.innerHTML = "";
     for (const n of state.notes) {
       const li = document.createElement("li");
@@ -134,6 +177,8 @@
       const del = document.createElement("button");
       del.className = "btn";
       del.type = "button";
+      del.setAttribute("aria-label","Notiz löschen");
+      cb.setAttribute("aria-label",n.text);
       del.textContent = "🗑";
       del.onclick = () => {
         state.notes = state.notes.filter((x) => x.id !== n.id);
@@ -144,6 +189,28 @@
       ul.appendChild(li);
     }
   }
+
+  async function copy(text) {
+    const field=$("copyFallback");
+    try {
+      await navigator.clipboard.writeText(text);
+      field.classList.add("hidden"); $("copyStatus").textContent="Kopiert.";
+    } catch {
+      field.value=text; field.classList.remove("hidden"); field.focus(); field.select();
+      $("copyStatus").textContent="Text ist markiert. Bitte manuell kopieren.";
+    }
+  }
+  $("copyNotes").onclick=()=>copy(state.notes.map(n=>(n.done?"✓ ":"• ")+n.text).join("\n"));
+  $("addSuggestion").onclick=()=>{
+    $("noteInput").value="Mit Kylie die Sterne zählen";
+    $("noteForm").requestSubmit();
+  };
+  document.querySelectorAll(".cmd").forEach(cmd=>{
+    const button=document.createElement("button");
+    button.className="btn"; button.textContent="Befehl kopieren";
+    button.onclick=()=>copy(cmd.textContent);
+    cmd.after(button);
+  });
 
   function addChat(me, text) {
     const div = document.createElement("div");
@@ -176,6 +243,11 @@
   spSelect.value = state.species;
   spSelect.onchange = () => {
     state.species = spSelect.value;
+    const i=SPECIES.indexOf(companion());
+    pet=state.pets[state.species] ||= {hunger:65+i,happiness:78+i,bubblesPopped:0};
+    bubblesActive=false; bubbles=[]; hearts=[]; scene="outside";
+    $("chatLog").replaceChildren(); $("dailyLetter").open=false;
+    stage.react("walk");
     saveState();
     renderStats();
     const sp = SPECIES.find((s) => s.id === state.species) || SPECIES[0];
@@ -223,7 +295,20 @@
   let particles = [];
   let pointer = null;
   let prevPointer = null;
-  let bounce = 0;
+  let side=1;
+  function care(action) {
+    stage.react(action,side);
+    side=-side;
+    if(companion().favorite===action)pet.today=day();
+    saveState();renderStats();
+  }
+  $("letterAction").onclick=()=>{
+    if(companion().favorite==="play" && bubblesActive) bubblesActive=false;
+    $(({pet:"petBtn",feed:"feedBtn",play:"bubblesBtn"})[companion().favorite]).click();
+    $("dailyLetter").open=false;
+    canvas.scrollIntoView({block:"nearest"});
+  };
+  setInterval(renderStats,60000);
 
   function spawnHearts(cx, cy, count = 4) {
     for (let i = 0; i < count; i++) {
@@ -237,27 +322,24 @@
   }
 
   $("petBtn").onclick = () => {
-    state.happiness = Math.min(100, state.happiness + 6);
-    saveState();
-    renderStats();
-    bounce = 1;
-    spawnHearts(canvas.width / 2, canvas.height * 0.62, 5);
+    pet.happiness = Math.min(100, pet.happiness + 6);
+    care("pet");
+    spawnHearts(canvas.clientWidth / 2, canvas.clientHeight * 0.43, 5);
     const sp = SPECIES.find((s) => s.id === state.species) || SPECIES[0];
     say(`${sp.sound} Danke fürs Streicheln! 💖`);
     beep(660, 0.11);
   };
   $("feedBtn").onclick = () => {
-    state.hunger = Math.min(100, state.hunger + 15);
-    state.happiness = Math.min(100, state.happiness + 4);
-    saveState();
-    renderStats();
-    bounce = 0.8;
-    say("Nom nom nom! Lecker! 🐟");
+    pet.hunger = Math.min(100, pet.hunger + 15);
+    pet.happiness = Math.min(100, pet.happiness + 4);
+    care("feed");
+    say("Mein Lieblingsessen! Danke für "+companion().food+".");
     beep(420, 0.12, "triangle");
   };
   $("bubblesBtn").onclick = () => {
     bubblesActive = !bubblesActive;
     if (!bubblesActive) bubbles = [];
+    else care("play");
     say(bubblesActive ? "Tippe die Seifenblasen an! 🫧" : "Blasen pausiert.");
   };
   $("soundToggleBtn").onclick = () => {
@@ -279,27 +361,41 @@
       particles = [];
       saveState();
       renderStats();
-      reply = "Alles klar — Schnee & Partikel sind aus und bleiben auch nach Updates aus! ❄❌";
+      reply = "Schnee und Partikel sind aus.";
     } else if (/leicht.*schnee|wenig.*schnee|light snow/.test(low)) {
+      state.theme="winter";
       state.particles = true;
       state.density = 25;
       saveState();
       renderStats();
       reply = "Leichter Schnee aktiviert (25%).";
     } else if (/viel.*schnee|sturm|heavy snow|schnee.*an/.test(low)) {
+      state.theme="winter";
       state.particles = true;
       state.density = 80;
       saveState();
       renderStats();
       reply = "Winter-Schneefall aktiviert (80%)! ❄";
-    } else if (/hallo|hi|hey/.test(low)) {
+    } else if (/\b(geschichte|märchen|erzählung|story)\b/u.test(low)) {
+      reply="Ein Stern fiel in meine Tasse. Ich trank den Tee und ließ das Licht für dich im Fenster.";
+      stage.react("play");
+    } else if (/\b(brief|post|tagesbrief)\b/.test(low)) {
+      $("dailyLetter").open=true;
+      reply="Dein Tagesbrief ist unter dem Chat geöffnet. Die Dorfpost findest du auf Windows.";
+    } else if (/\b(dorf|hause|heim|zuhause|raus|draußen)\b/.test(low)) {
+      scene=low.includes("dorf")?"village":/raus|draußen/.test(low)?"outside":"home";
+      stage.react("walk",scene==="home"?-1:1);
+      reply=scene==="home"?"Der Teppich ist warm. Ich rücke ein Stück für dich.":scene==="village"?"Schon Licht in der Bäckerei! Riechst du den Zimt?":"Endlich wieder frische Luft!";
+    } else if (/\b(schlafen|schlaf|nacht)\b/.test(low)) {
+      stage.react("nap"); reply="Gute Nacht. Bleib noch eine Weile bei mir.";
+    } else if (/\b(hallo|hi|hey)\b/.test(low)) {
       const sp = SPECIES.find((s) => s.id === state.species) || SPECIES[0];
       reply = `${sp.sound} Schön, dass du da bist!`;
     } else {
       const sp = SPECIES.find((s) => s.id === state.species) || SPECIES[0];
-      reply = `${sp.sound} (Offline-Modus — für lokale KI-Chats nutze die Windows/Desktop-Version!)`;
+      reply = `${sp.sound} Gehen wir ins Dorf? Oder soll ich dir eine Geschichte erzählen?`;
     }
-    addChat(false, reply);
+    addChat(false, title()+" · "+reply);
     say(reply, 4.5);
     beep(560, 0.08);
   };
@@ -318,8 +414,8 @@
   function canvasPos(ev) {
     const r = canvas.getBoundingClientRect();
     return {
-      x: ((ev.clientX - r.left) / r.width) * canvas.width,
-      y: ((ev.clientY - r.top) / r.height) * canvas.height,
+      x: ((ev.clientX - r.left) / r.width) * canvas.clientWidth,
+      y: ((ev.clientY - r.top) / r.height) * canvas.clientHeight,
     };
   }
   canvas.addEventListener("pointermove", (ev) => { pointer = canvasPos(ev); });
@@ -337,211 +433,39 @@
       });
     }
     if (popped > 0) {
-      state.bubblesPopped += popped;
+      pet.bubblesPopped += popped;
+      pet.happiness=Math.min(100,pet.happiness+popped);
       saveState();
       renderStats();
       beep(780, 0.06);
       return;
     }
-    const cx = canvas.width / 2;
-    const cy = canvas.height * 0.64;
-    if (Math.hypot(p.x - cx, p.y - cy) < 95) {
+    if (stage.hit(p.x,p.y)) {
+      side=p.x<canvas.clientWidth/2?-1:1;
       $("petBtn").click();
     }
   });
 
-  function drawPet(cx, cy, t, sp) {
-    const bob = Math.sin(t * 2.6) * 4 - bounce * 18;
-    const y = cy + bob;
-    const blink = (t % 4.2) > 4.04;
-
-    ctx.save();
-    ctx.translate(cx, y);
-
-    // Shadow
-    ctx.fillStyle = "rgba(0,0,0,0.28)";
-    ctx.beginPath();
-    ctx.ellipse(0, 68 - bob * 0.35, 58, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Tail
-    ctx.strokeStyle = sp.accent;
-    ctx.lineWidth = 14;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(42, 34);
-    ctx.quadraticCurveTo(86, 18 + Math.sin(t * 3.5) * 16, 78, -14);
-    ctx.stroke();
-
-    // Body
-    ctx.fillStyle = sp.fur;
-    ctx.beginPath();
-    ctx.ellipse(0, 26, 48, 42, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Belly patch
-    ctx.fillStyle = "#fffaf4";
-    ctx.beginPath();
-    ctx.ellipse(0, 32, 28, 25, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Ears
-    const earH = sp.id === "animal_bunny" ? 68 : 34;
-    ctx.fillStyle = sp.fur;
-    [-1, 1].forEach((side) => {
-      ctx.beginPath();
-      ctx.moveTo(side * 16, -34);
-      ctx.lineTo(side * 42, -34 - earH);
-      ctx.lineTo(side * 46, -12);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = sp.ear;
-      ctx.beginPath();
-      ctx.moveTo(side * 22, -30);
-      ctx.lineTo(side * 38, -28 - earH * 0.65);
-      ctx.lineTo(side * 40, -16);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = sp.fur;
-    });
-
-    // Head
-    ctx.fillStyle = sp.fur;
-    ctx.beginPath();
-    ctx.ellipse(0, -16, 52, 42, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Calico patch for Kylie
-    if (sp.id === "cat_mochi") {
-      ctx.fillStyle = sp.accent;
-      ctx.beginPath();
-      ctx.ellipse(-28, -32, 22, 16, -0.4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Eyes
-    ctx.fillStyle = "#1c1f28";
-    if (blink) {
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = "#1c1f28";
-      [-18, 18].forEach((ex) => {
-        ctx.beginPath();
-        ctx.moveTo(ex - 7, -14);
-        ctx.lineTo(ex + 7, -14);
-        ctx.stroke();
-      });
-    } else {
-      [-18, 18].forEach((ex) => {
-        ctx.beginPath();
-        ctx.arc(ex, -14, 6.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#fff";
-        ctx.beginPath();
-        ctx.arc(ex + 2, -16, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#1c1f28";
-      });
-    }
-
-    // Cheeks
-    ctx.fillStyle = "rgba(255, 143, 177, 0.45)";
-    [-31, 31].forEach((cx2) => {
-      ctx.beginPath();
-      ctx.ellipse(cx2, -4, 9, 5, 0, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    // Nose & smile
-    ctx.fillStyle = "#ff8fb1";
-    ctx.beginPath();
-    ctx.arc(0, -5, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#1c1f28";
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.arc(-5, 0, 5, 0, Math.PI);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(5, 0, 5, 0, Math.PI);
-    ctx.stroke();
-
-    ctx.restore();
-  }
-
-  let lastT = performance.now();
+  let lastT=performance.now();
   function frame(now) {
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
-    lastT = now;
-    const t = now / 1000;
-    bounce = Math.max(0, bounce - dt * 3.2);
-
-    const active = resolveTheme(state.theme);
-    const themeObj = THEMES.find((x) => x.id === active) || THEMES[1];
-    ctx.fillStyle = themeObj.sky;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Horizon ground hill
-    ctx.fillStyle = active === "winter" ? "rgba(225,240,255,0.2)" : "rgba(255,255,255,0.08)";
-    ctx.beginPath();
-    ctx.ellipse(canvas.width / 2, canvas.height + 60, canvas.width * 0.72, 160, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Particles (respect persistent "no snow" setting!)
-    const target = state.particles && state.density > 0 ? Math.round((state.density / 100) * 75) : 0;
-    while (particles.length < target) {
-      particles.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        vx: (Math.random() - 0.5) * 24,
-        vy: 30 + Math.random() * 52,
-        r: 2 + Math.random() * 4,
-        hue: Math.floor(Math.random() * 4),
-      });
-    }
-    if (particles.length > target) particles.length = target;
-
-    const dv = pointer && prevPointer
-      ? { x: (pointer.x - prevPointer.x) / dt, y: (pointer.y - prevPointer.y) / dt }
-      : null;
-    prevPointer = pointer ? { ...pointer } : null;
-
-    for (const p of particles) {
-      if (dv && pointer) {
-        const dist = Math.hypot(p.x - pointer.x, p.y - pointer.y);
-        if (dist < 130) {
-          const w = 1 - dist / 130;
-          p.x += Math.max(-420, Math.min(420, dv.x)) * w * dt * 0.3;
-          p.y += Math.max(-280, Math.min(280, dv.y)) * w * dt * 0.2;
-        }
-      }
-      p.x += (p.vx + state.wind) * dt;
-      p.y += (active === "summer" ? -p.vy * 0.45 : p.vy) * dt;
-      if (p.y > canvas.height + 10) { p.y = -8; p.x = Math.random() * canvas.width; }
-      if (p.y < -10) { p.y = canvas.height + 8; p.x = Math.random() * canvas.width; }
-      if (p.x > canvas.width + 10) p.x = -8;
-      if (p.x < -10) p.x = canvas.width + 8;
-
-      if (active === "spring") ctx.fillStyle = "rgba(255,190,215,0.85)";
-      else if (active === "summer") ctx.fillStyle = "rgba(255,232,120,0.85)";
-      else if (active === "autumn") ctx.fillStyle = ["#e88238", "#d4562c", "#f0bc48", "#be602a"][p.hue];
-      else if (active === "newyear") ctx.fillStyle = ["#ff8cb4", "#ffe060", "#6edcFF", "#a8ff8c"][p.hue];
-      else ctx.fillStyle = "rgba(240,248,255,0.86)";
-
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Companion
-    const sp = SPECIES.find((s) => s.id === state.species) || SPECIES[0];
-    drawPet(canvas.width / 2, canvas.height * 0.64, t, sp);
-
+    requestAnimationFrame(frame);
+    const preview=$("preview");
+    const full=canvas.clientWidth>0;
+    if(!full&&!preview.clientWidth)return;
+    if(now-lastT<30)return;
+    const dt=Math.min(.08,(now-lastT)/1000);
+    lastT=now;
+    const wind=pointer&&prevPointer?Math.max(-120,Math.min(120,(pointer.x-prevPointer.x)/dt)):0;
+    prevPointer=pointer;
+    stage.draw(full?canvas:preview,full?companion():null,now,resolveTheme(state.theme),
+      full?scene:"outside",state,particles,dt,wind);
+    if(!full)return;
     // Bubbles minigame
     if (bubblesActive) {
       if (bubbles.length < 9 && Math.random() < dt * 2.4) {
         bubbles.push({
-          x: 40 + Math.random() * (canvas.width - 80),
-          y: canvas.height - 16,
+          x: 40 + Math.random() * (canvas.clientWidth - 80),
+          y: canvas.clientHeight - 16,
           vy: 42 + Math.random() * 48,
           r: 18 + Math.random() * 14,
         });
@@ -570,7 +494,6 @@
       return h.life > 0;
     });
 
-    requestAnimationFrame(frame);
   }
 
   // GitHub Releases lookup for Downloads tab
@@ -629,23 +552,32 @@
 
   // Service Worker auto-update without losing localStorage settings
   let waitingWorker = null;
-  if ("serviceWorker" in navigator) {
+  // Android already serves the versioned assets bundled inside the APK.
+  if ("serviceWorker" in navigator && !window.DesktopCatAndroid) {
+    let controlled = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.register("sw.js").then((reg) => {
-      reg.addEventListener("updatefound", () => {
+      function offer(worker) {
+        if (!worker || !navigator.serviceWorker.controller) return;
+        waitingWorker = worker;
+        $("updateBanner").classList.remove("hidden");
+      }
+      function watch() {
         const nw = reg.installing;
         if (!nw) return;
         nw.addEventListener("statechange", () => {
-          if (nw.state === "installed" && navigator.serviceWorker.controller) {
-            waitingWorker = nw;
-            $("updateBanner").classList.remove("hidden");
-          }
+          if (nw.state === "installed") offer(nw);
         });
-      });
-      setInterval(() => reg.update(), 30 * 60 * 1000);
+      }
+      offer(reg.waiting);
+      watch();
+      reg.addEventListener("updatefound", watch);
+      setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
     }).catch(() => {});
 
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      location.reload();
+      // Initial installation claims the current page; preserve unsaved input.
+      if (controlled) location.reload();
+      controlled = true;
     });
   }
   $("updateApplyBtn").onclick = () => {

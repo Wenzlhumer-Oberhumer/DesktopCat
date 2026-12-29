@@ -87,13 +87,15 @@ pub fn add_friendship_points(
             &owned_date
         }
     };
+    let quest_kind = kind;
+    let kind = if kind == "chat_question" { "chat" } else { kind };
     let limit = daily_limit(kind);
     let pts = points_per_event(kind);
     if let Ok(day) = d.parse() {
         crate::game::bonds::learn_from(store, kind, day);
     }
     let (old_pts, new_pts) = store.award_friendship(kind, d, limit, pts);
-    if let Some(done) = crate::quests::record(store, kind) {
+    if let Some(done) = crate::quests::record(store, quest_kind) {
         crate::app::log_line(&format!("Quest erledigt: {done}"));
         store.set_stat("quest_toast", &done);
     }

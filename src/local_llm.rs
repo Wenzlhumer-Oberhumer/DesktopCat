@@ -800,7 +800,19 @@ impl LocalQwenManager {
         messages: &[Value],
         timeout_s: f64,
         max_tokens: i64,
+        on_partial: Option<&mut dyn FnMut(&str)>,
+    ) -> Result<String, String> {
+        self.send_messages(cfg, messages, timeout_s, max_tokens, on_partial, || true)
+    }
+
+    fn send_messages(
+        &self,
+        cfg: &Config,
+        messages: &[Value],
+        timeout_s: f64,
+        max_tokens: i64,
         mut on_partial: Option<&mut dyn FnMut(&str)>,
+        still_allowed: impl FnOnce() -> bool,
     ) -> Result<String, String> {
         let _busy = InFlight::new();
         let port = self.ensure_started(cfg)?;
@@ -817,6 +829,10 @@ impl LocalQwenManager {
             "stream": on_partial.is_some(),
             "chat_template_kwargs": { "enable_thinking": false }
         });
+        // Loading a local model can take seconds. Recheck before any image leaves the UI process.
+        if !still_allowed() {
+            return Err("Cancelled".into());
+        }
         if let Some(cb) = on_partial.as_mut() {
             use std::io::BufRead;
             let resp = agent
@@ -877,6 +893,7 @@ impl LocalQwenManager {
         jpeg_b64: &str,
         timeout_s: f64,
         max_tokens: i64,
+        same_profile: impl FnOnce() -> bool,
     ) -> Result<String, String> {
         let model = selected_model(cfg);
         if !model.supports_vision() || find_mmproj(model).is_none() {
@@ -892,7 +909,9 @@ impl LocalQwenManager {
                 ]
             }),
         ];
-        self.chat_messages(cfg, &messages, timeout_s, max_tokens)
+        self.send_messages(cfg, &messages, timeout_s, max_tokens, None, || {
+            same_profile() && cfg.get_bool("ai.enabled", true) && selected_model(cfg) == model
+        })
     }
 }
 
@@ -1414,44 +1433,49 @@ pub fn download_mmproj(
     Ok(dest)
 }
 
-/// Captures the foreground window (or primary monitor fallback) into a resized JPEG base64 string.
-/// Only ever called on explicit user action ("Schau mal!" button or Ctrl+Alt+V).
+/// Resolve the foreground window on the requesting thread, before opening the preview.
+/// A lost or ambiguous target must never turn into a screen capture.
 #[cfg(target_os = "windows")]
-pub fn capture_active_window_jpeg_b64() -> Result<String, String> {
-    use base64::Engine;
+pub(crate) fn capture_active_window(hwnd: windows::Win32::Foundation::HWND) -> Option<(String, Vec<u8>)> {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{
-        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetWindowDC,
         GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
         SRCCOPY,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
-
-    let (x, y, w, h) = unsafe {
-        let hwnd = GetForegroundWindow();
-        let mut r = RECT::default();
-        if !hwnd.0.is_null()
-            && GetWindowRect(hwnd, &mut r).is_ok()
-            && r.right - r.left >= 64
-            && r.bottom - r.top >= 64
-        {
-            (r.left, r.top, r.right - r.left, r.bottom - r.top)
-        } else {
-            let mon = crate::gfx::layered_window::primary_monitor();
-            mon.full
-        }
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowRect, GetWindowTextW,
+        IsIconic, IsWindowVisible,
     };
-    let (w, h) = (w.clamp(1, 3840), h.clamp(1, 2160));
+    let target = || unsafe {
+        if hwnd.0.is_null() || hwnd == GetDesktopWindow() || hwnd == GetShellWindow()
+            || hwnd != GetForegroundWindow() || IsIconic(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool()
+        {
+            return None;
+        }
+        let mut r = RECT::default();
+        GetWindowRect(hwnd, &mut r).ok()?;
+        let mut buf = [0u16; 1024];
+        let n = GetWindowTextW(hwnd, &mut buf).max(0) as usize;
+        let title = String::from_utf16_lossy(&buf[..n]);
+        (!title.trim().is_empty()).then_some((title, r))
+    };
+    let (title, rect) = target()?;
+    let (w, h) = (rect.right.checked_sub(rect.left)?, rect.bottom.checked_sub(rect.top)?);
+    if w < 64 || h < 64 || i64::from(w) * i64::from(h) > 16_777_216 {
+        return None;
+    }
     let mut bgra = vec![0u8; (w as usize) * (h as usize) * 4];
     unsafe {
-        let hdc_src = GetDC(None);
+        let hdc_src = GetWindowDC(hwnd);
         if hdc_src.0.is_null() {
-            return Err("Bildschirm-DC nicht verfügbar".into());
+            return None;
         }
         let hdc_mem = CreateCompatibleDC(hdc_src);
         let hbm = CreateCompatibleBitmap(hdc_src, w, h);
         let old = SelectObject(hdc_mem, hbm);
-        let ok = BitBlt(hdc_mem, 0, 0, w, h, hdc_src, x, y, SRCCOPY).is_ok();
+        let ok = !old.0.is_null() && BitBlt(hdc_mem, 0, 0, w, h, hdc_src, 0, 0, SRCCOPY).is_ok();
+        SelectObject(hdc_mem, old);
         let mut bi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -1477,12 +1501,11 @@ pub fn capture_active_window_jpeg_b64() -> Result<String, String> {
         } else {
             0
         };
-        SelectObject(hdc_mem, old);
         let _ = DeleteObject(hbm);
         let _ = DeleteDC(hdc_mem);
-        ReleaseDC(None, hdc_src);
-        if rows <= 0 {
-            return Err("Screenshot fehlgeschlagen".into());
+        ReleaseDC(hwnd, hdc_src);
+        if rows != h || target()? != (title.clone(), rect) {
+            return None;
         }
     }
     let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
@@ -1491,8 +1514,7 @@ pub fn capture_active_window_jpeg_b64() -> Result<String, String> {
         rgb.push(px[1]);
         rgb.push(px[0]);
     }
-    let img = image::RgbImage::from_raw(w as u32, h as u32, rgb)
-        .ok_or_else(|| "Bildpuffer ungültig".to_string())?;
+    let img = image::RgbImage::from_raw(w as u32, h as u32, rgb)?;
     let dyn_img = image::DynamicImage::ImageRgb8(img);
     let max_side = 768u32;
     let scaled = if dyn_img.width() > max_side || dyn_img.height() > max_side {
@@ -1502,15 +1524,13 @@ pub fn capture_active_window_jpeg_b64() -> Result<String, String> {
     };
     let mut jpeg = Vec::new();
     let mut cursor = std::io::Cursor::new(&mut jpeg);
-    scaled
-        .write_to(&mut cursor, image::ImageFormat::Jpeg)
-        .map_err(|e| format!("JPEG-Kodierung fehlgeschlagen: {e}"))?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(&jpeg))
+    scaled.write_to(&mut cursor, image::ImageFormat::Jpeg).ok()?;
+    Some((title, jpeg))
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn capture_active_window_jpeg_b64() -> Result<String, String> {
-    Err("Vision-Screenshot ist nur unter Windows verfügbar".into())
+pub(crate) fn capture_active_window(_: ()) -> Option<(String, Vec<u8>)> {
+    None
 }
 
 pub fn select_llama_zip_asset(assets: &[Value]) -> Option<(String, String)> {

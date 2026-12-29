@@ -68,16 +68,70 @@ pub fn default_folder() -> PathBuf {
 
 /// Writes the whole save into `folder` and returns the new file.
 pub fn export(cfg: &Config, store: &MemoryStore, folder: &Path) -> Result<PathBuf, String> {
-    let stamp = chrono::Local::now().format("%Y-%m-%d-%H%M%S");
-    let target = folder.join(format!("DesktopCat-{stamp}.{EXT}"));
-    let work = folder.join(format!("DesktopCat-{stamp}.{EXT}.tmp"));
-    fs::create_dir_all(&work).map_err(text)?;
-    let made = export_into(cfg, store, &work).and_then(|zip| fs::rename(zip, &target).map_err(text));
+    write_archive(cfg, store, folder, false)
+}
+
+pub fn export_world(cfg: &Config, store: &MemoryStore, folder: &Path) -> Result<PathBuf, String> {
+    write_archive(cfg, store, folder, true)
+}
+
+fn write_archive(cfg: &Config, store: &MemoryStore, folder: &Path, world: bool) -> Result<PathBuf, String> {
+    let stamp = chrono::Local::now().format("%Y-%m-%d-%H%M%S-%3f");
+    let prefix = if world { "DesktopCat-World" } else { "DesktopCat" };
+    let target = folder.join(format!("{prefix}-{stamp}.{EXT}"));
+    fs::create_dir_all(folder).map_err(text)?;
+    let work = folder.join(format!("{prefix}-{:016x}.tmp", rand::random::<u64>()));
+    fs::create_dir(&work).map_err(text)?;
+    let made = export_into(cfg, store, &work, world).and_then(|zip| fs::rename(zip, &target).map_err(text));
     let _ = fs::remove_dir_all(&work);
     made.map(|_| target)
 }
 
-fn export_into(cfg: &Config, store: &MemoryStore, work: &Path) -> Result<PathBuf, String> {
+// Only ever called on the snapshots inside the fresh staging directory.
+fn world_copy(path: &Path) -> rusqlite::Result<()> {
+    let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA secure_delete=ON;")?;
+    let tx = db.transaction()?;
+    let tables = tx.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")?
+        .query_map([], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for name in tables {
+        match name.as_str() {
+            "pets" | "accounts" | "inventory" | "loans" | "holdings" | "friendship" |
+            "friendship_daily" | "play_records" | "play_badges" => continue,
+            "stats" => tx.execute_batch("DELETE FROM stats WHERE NOT (
+                key GLOB 'village:*' OR key GLOB 'owned:*' OR key GLOB 'achievement:*'
+                OR key IN ('treats','hatches','game_mode','discoveries'))")?,
+            "story" => tx.execute_batch("DELETE FROM story WHERE NOT (
+                key GLOB 'scene:*' OR key GLOB 'solved:*' OR key GLOB 'found:*'
+                OR key GLOB 'stamp:*' OR key GLOB 'claim:*' OR key GLOB 'item:*'
+                OR key GLOB 'letter:*' OR key GLOB 'pending_letter:*' OR key GLOB 'ev:*'
+                OR key GLOB 'evn:*' OR key GLOB 'hint:*' OR key GLOB 'decided:*'
+                OR key GLOB 'h[0-9][0-9]_*' OR key GLOB 't[0-9][0-9]_*'
+                OR key IN ('intro_skipped','sf18_ende','foto_fest','migration:room'))")?,
+            _ => tx.execute_batch(&format!("DELETE FROM \"{}\"", name.replace('"', "\"\"")))?,
+        }
+    }
+    tx.execute_batch("DELETE FROM sqlite_sequence")?;
+    tx.commit()?;
+    db.execute_batch("VACUUM")
+}
+
+fn world_settings(cfg: &Config) -> Value {
+    let mut out = json!({});
+    for (group, key) in [
+        ("pet","name"), ("pet","character"), ("pet","is_at_home"),
+        ("game","mode"), ("game","speed"), ("game","start_as_egg"),
+        ("fun","worn"), ("season_world","theme"), ("season_world","mode"),
+        ("care","hunger"), ("care","happiness"), ("care","last_updated"),
+    ] {
+        if let Some(value) = cfg.get_value(&format!("{group}.{key}")).filter(|v| !v.is_object() && !v.is_array()) {
+            out[group][key] = value;
+        }
+    }
+    out
+}
+
+fn export_into(cfg: &Config, store: &MemoryStore, work: &Path, world: bool) -> Result<PathBuf, String> {
     // A copy of the database at one moment; the app keeps running.
     store
         .with_main_db(|db| db.execute("VACUUM INTO ?1", [work.join(DB).to_string_lossy()]))
@@ -89,9 +143,14 @@ fn export_into(cfg: &Config, store: &MemoryStore, work: &Path) -> Result<PathBuf
         db.busy_timeout(std::time::Duration::from_secs(10)).map_err(text)?;
         db.execute("VACUUM INTO ?1", [work.join(SANDBOX).to_string_lossy()]).map_err(text)?;
     }
-    let manifest = json!({"format": FORMAT, "app": "DesktopCat", "version": crate::version::VERSION, "schema": SCHEMA, "sandbox": has_sandbox});
+    if world {
+        world_copy(&work.join(DB)).map_err(text)?;
+        if has_sandbox { world_copy(&work.join(SANDBOX)).map_err(text)?; }
+    }
+    let manifest = json!({"format": FORMAT, "app": "DesktopCat", "version": crate::version::VERSION, "schema": SCHEMA, "sandbox": has_sandbox, "world_only": world});
     fs::write(work.join(MANIFEST), manifest.to_string()).map_err(text)?;
-    fs::write(work.join(CONFIG), with_local(cfg.snapshot(), &json!({})).to_string()).map_err(text)?;
+    let settings = if world { world_settings(cfg) } else { with_local(cfg.snapshot(), &json!({})) };
+    fs::write(work.join(CONFIG), settings.to_string()).map_err(text)?;
 
     let path = work.join("save.zip");
     let mut zip = zip::ZipWriter::new(File::create(&path).map_err(text)?);
@@ -104,7 +163,8 @@ fn export_into(cfg: &Config, store: &MemoryStore, work: &Path) -> Result<PathBuf
         zip.start_file(&name, opt).map_err(text)?;
         std::io::copy(&mut File::open(work.join(&name)).map_err(text)?, &mut zip).map_err(text)?;
     }
-    for m in &crate::mods::all().mods {
+    let mods = if world { &[][..] } else { crate::mods::all().mods.as_slice() };
+    for m in mods {
         for name in &m.files {
             // A picture deleted since the start is no reason to lose the whole save.
             let Ok(bytes) = fs::read(crate::mods::folder().join(&m.id).join(name)) else { continue };
@@ -349,6 +409,53 @@ mod tests {
         }
         z.finish().unwrap();
         p
+    }
+
+    #[test]
+    fn world_export_scrubs_both_copies_and_preserves_live_data() {
+        let a = dir("world");
+        let (cfg, store) = save(&a);
+        let marker = "PRIVATE_8844";
+        cfg.set_str("pet.user_name", marker);
+        cfg.set_str("ai.model", marker);
+        cfg.set_str("calendar.url", marker);
+        cfg.set_str("pet.name", "Kylie");
+        store.add_fact(marker, None, "fact");
+        store.with_main_db(|db| db.execute_batch("
+            INSERT INTO plan(kind,title) VALUES('own','PRIVATE_8844');
+            INSERT INTO story VALUES('main','future_letter','PRIVATE_8844'),('main','scene:H01','done');
+        ")).unwrap();
+        for sandbox in [true, false] {
+            store.select_sandbox(sandbox).unwrap();
+            store.with_db(|db| db.execute_batch("
+                INSERT INTO messages(text) VALUES('PRIVATE_8844');
+                INSERT INTO cards(front) VALUES('PRIVATE_8844');
+                INSERT INTO notes(text) VALUES('PRIVATE_8844');
+                INSERT INTO stats VALUES('diary:test','PRIVATE_8844');
+                UPDATE accounts SET balance=123 WHERE id='bank';
+            ")).unwrap();
+        }
+        let file = export_world(&cfg, &store, &a).unwrap();
+        let mut zip = zip::ZipArchive::new(File::open(&file).unwrap()).unwrap();
+        assert_eq!(zip.len(), 4);
+        for i in 0..zip.len() {
+            let mut raw = Vec::new();
+            zip.by_index(i).unwrap().read_to_end(&mut raw).unwrap();
+            assert!(!raw.windows(marker.len()).any(|s| s == marker.as_bytes()));
+        }
+        assert!(store.facts().iter().any(|f| f.text == marker));
+        assert_eq!(cfg.get_str("pet.user_name", ""), marker);
+        let b = dir("world-arrival");
+        let (dest, old) = save(&b);
+        drop(old);
+        stage(&dest, &file, &b).unwrap();
+        apply_pending(&b).unwrap().unwrap();
+        let (_, imported) = save(&b);
+        assert!(crate::story::Story::new(&imported, "main").done("H01"));
+        for sandbox in [false, true] {
+            imported.select_sandbox(sandbox).unwrap();
+            assert_eq!(crate::game::money::balance(&imported, "bank"), 123);
+        }
     }
 
     #[test]

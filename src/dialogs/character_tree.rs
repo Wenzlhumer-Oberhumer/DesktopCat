@@ -33,6 +33,8 @@ pub struct CharacterTreeState {
     pub bed_visible: bool,
     pub wardrobe_tab: WardrobeTab,
     show_companions: bool,
+    sort_by: usize,
+    draft_first: bool,
 }
 
 impl CharacterTreeState {
@@ -55,6 +57,8 @@ impl CharacterTreeState {
             bed_visible,
             wardrobe_tab: WardrobeTab::All,
             show_companions: false,
+            sort_by: 0,
+            draft_first: false,
         }
     }
 }
@@ -204,9 +208,18 @@ pub fn ui(
                 .id_salt("char_tree_left")
                 .min_scrolled_height(40.0)
                 .show(&mut cols[0], |ui| {
+                    let editing = state.draft_first || state.selected_char == "custom";
+                    if editing {
+                        editor_ui(ui, cfg, state, actions);
+                    }
                     section_card(ui, |ui| {
                         ui.vertical_centered(|ui| {
+                            ui.strong(bi("Aktives Tier", "Active pet"));
                             preview.show(ui, ctx, &state.selected_char, &state.worn, 136.0);
+                            if state.selected_char == "custom" {
+                                ui.label(cfg.get_str("pet.name", "Kylie"));
+                                return;
+                            }
                             let info = CHARACTERS
                                 .iter()
                                 .find(|c| c.id == state.selected_char)
@@ -218,6 +231,10 @@ pub fn ui(
                                     .color(COL_TEXT()),
                             );
                             ui.label(RichText::new(info.species()).color(COL_MUTED()));
+                            if !editing && ui.button(bi("Entwurf bearbeiten", "Edit draft")).clicked() {
+                                state.draft_first = true;
+                                ui.scroll_to_cursor(Some(egui::Align::Min));
+                            }
                             // Extra pets (#9): up to two companions next to the main pet.
                             let main = cfg.get_str("pet.character", "cat_mochi");
                             let mut list: Vec<String> = cfg
@@ -250,7 +267,7 @@ pub fn ui(
                         });
                     });
 
-                    editor_ui(ui, cfg, state, actions);
+                    if !editing { editor_ui(ui, cfg, state, actions); }
 
                     section_card(ui, |ui| {
                         ui.label(
@@ -425,7 +442,24 @@ pub fn ui(
                             .color(COL_TEXT()),
                         );
                         ui.add_space(6.0);
-                        for ch in CHARACTERS {
+                        ui.horizontal_wrapped(|ui| {
+                            for (i, title) in [bi("Nächste Stufe", "Next level"), bi("Art", "Species"), "Name"].iter().enumerate() {
+                                ui.selectable_value(&mut state.sort_by, i, *title);
+                            }
+                        });
+                        let mut pets = CHARACTERS.iter().collect::<Vec<_>>();
+                        match state.sort_by {
+                            1 => pets.sort_by_key(|ch| ch.species()),
+                            2 => pets.sort_by_key(|ch| ch.name),
+                            _ => {
+                                let level = crate::fun::level_for(store.get_friendship_points()).0;
+                                pets.sort_by_key(|ch| {
+                                    let need = get_character_unlock_req(ch.id).0;
+                                    (need != level + 1, need)
+                                });
+                            }
+                        }
+                        for ch in pets {
                             let (unlocked, _, _) = is_character_unlocked(ch.id, Some(store));
                             let (req_lvl, req_pts) = get_character_unlock_req(ch.id);
                             let is_cur = state.selected_char == ch.id;
@@ -435,6 +469,7 @@ pub fn ui(
                                     let label =
                                         format!("{icon} {} — {}", ch.name, ch.species());
                                     if ui.selectable_label(is_cur, label).clicked() {
+                                        state.draft_first = false;
                                         state.selected_char = ch.id.to_string();
                                         cfg.set_str("pet.character", ch.id);
                                         cfg.save();
@@ -497,7 +532,14 @@ pub fn ui(
 fn editor_ui(ui: &mut egui::Ui, cfg: &Config, state: &mut CharacterTreeState, actions: &mut Vec<DialogAction>) {
     use crate::sprites::custom::{self, CustomChar};
     section_card(ui, |ui| {
-        ui.label(RichText::new(bi("🎨 Eigener Charakter", "🎨 Custom character")).strong().color(COL_TEXT()));
+        if state.draft_first && state.selected_char != "custom" && ui.button(bi("← Aktives Tier", "← Active pet")).clicked() {
+            state.draft_first = false;
+        }
+        ui.label(RichText::new(if state.selected_char == "custom" {
+            bi("🎨 Eigener Charakter · aktiv", "🎨 Custom character · active")
+        } else {
+            bi("🎨 Eigener Charakter · Entwurf", "🎨 Custom character · draft")
+        }).strong().color(COL_TEXT()));
         let mut cc = custom::current();
         let before = cc.clone();
         let id = egui::Id::new("own_preview");

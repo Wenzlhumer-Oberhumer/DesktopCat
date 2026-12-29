@@ -174,12 +174,70 @@ fn compact_hub_switch_and_settings_footer() {
     d.show(DialogPage::Onboarding, vec2(340.0, 200.0), 2.0);
     d.reach("English", true);
     assert!(d.fits("Deutsch").is_some());
-    for step in 1..=6 {
-        d.click(bi("Weiter →", "Next →"), true);
-        assert_eq!(d.app.onboarding_state.step, step);
+    d.click(bi("Später", "Later"), true);
+    assert!(d.app.cfg.get_bool("first_run_done", false));
+    assert!(!d.app.cfg.get_bool("autostart", true));
+    assert!(!d.app.life.in_scene());
+}
+
+#[test]
+fn settings_footer_at_double_scale_uses_two_focusable_rows() {
+    let _motion = crate::theme::force_reduced_motion();
+    let mut d = Dialog::new();
+    d.app.settings_state.tab = settings::SettingsTab::Appearance;
+    d.app.settings_state.lang = crate::i18n::lang();
+    // At 200 % the painter has just 192 x 220 points in a 384 x 440 window.
+    d.show(DialogPage::Settings, vec2(192.0, 220.0), 2.0);
+    let save = bi("💾 Speichern", "💾 Save");
+    let close = bi("Schließen", "Close");
+    let buttons = [d.fits(save).unwrap(), d.fits(close).unwrap()];
+    assert!(buttons[0].y + 22.0 < buttons[1].y, "{:?}", d.texts);
+    let mut seen = [false; 2];
+    for _ in 0..80 {
+        for pressed in [true, false] {
+            d.frame(vec![Event::Key {
+                key: egui::Key::Tab, physical_key: None, pressed, repeat: false,
+                modifiers: Default::default(),
+            }]);
+        }
+        if let Some(focus) = d.ctx.memory(|m| m.focused()).and_then(|id| d.ctx.read_response(id)) {
+            for (i, p) in buttons.iter().enumerate() { seen[i] |= focus.rect.contains(*p); }
+        }
+        if seen == [true, true] { break; }
     }
-    // Never submit the last step. That would touch actual Windows startup settings.
-    assert!(d.fits(bi("🚀 Los geht's!", "🚀 Let's go!")).is_some(), "{:?}", d.texts);
+    assert_eq!(seen, [true, true]);
+    d.click(close, false);
+    assert!(d.actions.try_iter().any(|a| matches!(a, DialogAction::ConfigChanged)));
+}
+
+#[test]
+fn welcome_and_nest_both_start_the_real_first_scene() {
+    let _motion = crate::theme::force_reduced_motion();
+    for later in [false, true] {
+        let mut d = Dialog::new();
+        let store = Arc::new(crate::game::test_store("first_nest"));
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        cfg.set_bool("game.start_as_egg", true);
+        cfg.set_bool("ai.enabled", false);
+        crate::game::ensure_kylie(&cfg, &store);
+        d.app.cfg = cfg;
+        d.app.store = store.clone();
+        d.show(DialogPage::Onboarding, vec2(650.0, 540.0), 1.0);
+        if later {
+            d.click(bi("Später", "Later"), true);
+            assert!(!Story::new(&store, "main").started("H01"));
+            d.show(DialogPage::Life, vec2(940.0, 640.0), 1.0);
+            assert!(d.fits(bi("🐟 Füttern", "🐟 Feed")).is_none());
+            assert!(d.fits(bi("✉ Post • neu", "✉ Post • new")).is_none());
+        }
+        d.click(bi("Hilf dem Ei beim Wackeln", "Help the egg wobble"), true);
+        assert_eq!(d.app.page, DialogPage::Life);
+        assert!(d.app.life.in_scene());
+        assert!(Story::new(&store, "main").started("H01"));
+        d.reach(book().scene("H01").unwrap().title.get(is_en()), false);
+        assert!(d.fits(bi("Verwalten", "Manage")).is_none());
+        assert!(!d.app.cfg.get_bool("learning.chat", true));
+    }
 }
 
 #[test]
@@ -202,18 +260,19 @@ fn character_columns_and_selection_contrast() {
 }
 
 #[test]
-fn season_grid_is_reachable_in_both_axes() {
+fn season_preview_permissions_are_independent() {
     let _motion = crate::theme::force_reduced_motion();
     let mut d = Dialog::new();
     d.show(DialogPage::SeasonHub, vec2(340.0, 200.0), 2.0);
-    let pos = d.reach(bi("🖼 Hintergrundbild", "🖼 Wallpaper"), true);
-    for _ in 0..5 {
-        d.frame(vec![Event::PointerMoved(pos), Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point, delta: vec2(-60.0, 0.0), modifiers: Default::default(),
-        }]);
-        d.frame(vec![]);
-    }
-    assert!(d.fits("Original").is_some(), "{:?}", d.texts);
+    let wp = "season_world.desktop_wallpaper";
+    let colors = "season_world.windows_colors";
+    assert!(!d.app.cfg.get_bool(wp, true) && !d.app.cfg.get_bool(colors, true));
+    d.click(bi("🖼 Hintergrundbild", "🖼 Wallpaper"), true);
+    assert!(d.app.cfg.get_bool(wp, false) && !d.app.cfg.get_bool(colors, true));
+    d.click(bi("🎨 Windows-Farben", "🎨 Windows colors"), true);
+    assert!(d.app.cfg.get_bool(wp, false) && d.app.cfg.get_bool(colors, false));
+    d.click(bi("🖼 Hintergrundbild", "🖼 Wallpaper"), false);
+    assert!(!d.app.cfg.get_bool(wp, true) && d.app.cfg.get_bool(colors, false));
 }
 
 #[test]

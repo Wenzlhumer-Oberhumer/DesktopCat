@@ -157,6 +157,10 @@ impl LifeUi {
         });
         ui.add_space(4.0);
 
+        if let Some((name, days)) = market::next_unlock(store) {
+            ui.small(if is_en() { format!("Next: {name} · one discovery or {days} more active growth days.") }
+                else { format!("Als Nächstes: {name} · eine Entdeckung oder noch {days} aktive Wachstumstage.") });
+        }
         let watch = market::watchlist(cfg);
         let mut tickers: Vec<&'static market::Ticker> = market::unlocked(store).iter().collect();
         tickers.sort_by_key(|t| !watch.iter().any(|w| w == t.symbol)); // stable: watched first
@@ -190,12 +194,15 @@ impl LifeUi {
                     });
                     ui.horizontal_wrapped(|ui| {
                         if q > 0.0 {
-                            let value = q * last;
+                            let value = (q * last).floor();
+                            ui.label(format!("{} {cost} 🍪", bi("Einsatz", "Invested")));
                             let pl = value - cost as f64;
                             let pl_col = if pl >= 0.0 { COL_OK() } else { COL_ERR() };
                             ui.label(format!("{} {q:.3} · {} {value:.0}🍪", bi("Im Depot:", "Holding:"), bi("Wert", "worth")));
-                            ui.label(RichText::new(format!("{pl:+.0}🍪")).color(pl_col).strong());
+                            ui.label(RichText::new(format!("{} {pl:+.0}🍪", bi("Offen", "Unrealized"))).color(pl_col).strong());
                         }
+                        let closed = market::realized(store, p.id, t.symbol);
+                        ui.label(format!("{} {closed:+} 🍪", bi("Verkäufe seit 8.4 · Ergebnis", "Realized since 8.4")));
                         if ui.add_enabled(bank > 0, egui::Button::new(format!("{} {}🍪", bi("Kaufen für", "Buy for"), self.stock_amt))).clicked() {
                             self.ask(ui.ctx(), Pending::StockBuy { pet: p.id, symbol: t.symbol, amount: self.stock_amt });
                         }

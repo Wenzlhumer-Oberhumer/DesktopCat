@@ -49,8 +49,8 @@ pub fn defaults() -> Value {
             "snow_pileup": true,
             "patrol_events": true,
             "interactive_props": true,
-            "desktop_wallpaper": true,
-            "windows_colors": true,
+            "desktop_wallpaper": false,
+            "windows_colors": false,
             "effects": true,
             "live_weather_fx": true,
             "day_night_lights": false,
@@ -64,7 +64,7 @@ pub fn defaults() -> Value {
             "bed_visible": true,
             "always_on_top": false
         },
-        "autostart": true,
+        "autostart": false,
         "learning": {
             "chat": false, "play": false, "apps": false, "screen": false, "routine": false
         },
@@ -443,8 +443,8 @@ mod tests {
         assert_eq!(cfg.get_str("ai.provider", ""), "local_qwen");
         assert_eq!(cfg.get_str("season_world.mode", ""), "cat_and_world");
         assert!(cfg.get_bool("season_world.particles", false));
-        assert!(cfg.get_bool("season_world.desktop_wallpaper", false));
-        assert!(cfg.get_bool("season_world.windows_colors", false));
+        assert!(!cfg.get_bool("season_world.desktop_wallpaper", true));
+        assert!(!cfg.get_bool("season_world.windows_colors", true));
         for key in ["learning.chat", "learning.play", "learning.apps", "learning.screen", "learning.routine"] {
             assert!(!cfg.get_bool(key, true));
         }

@@ -315,7 +315,9 @@ fn puzzle_input_hints_and_together() {
                 p.resume_puzzle(id);
                 p.click(bi("Knifflig", "Tricky"));
             }
-            assert!(p.visible(&format!("{caption}: {}", h.get(is_en()))), "{id}");
+            let voice = if i == 0 { bi("Kylie stupst dich an", "Kylie nudges you") }
+                else { bi("Kylie probiert es selbst", "Kylie gives it a try") };
+            assert!(p.visible(&format!("💡 {voice} · {}", h.get(is_en()))), "{id}");
             assert_eq!(Story::new(&p.store, "main").num(&format!("hint:{id}")), (i+1) as i64);
         }
         p.click(together);
@@ -424,7 +426,8 @@ fn puzzle_input_replay_practice_writes_nothing_and_can_be_left() {
     p.press_puzzle(bi("Knifflig", "Tricky"));
     let hint = format!("💡 {} 1", bi("Hinweis", "Hint"));
     p.click(&hint);
-    assert!(p.visible(&format!("{hint}: {}", m02.hints[0].get(is_en()))));
+    let spoken = format!("💡 {} · {}", bi("Kylie stupst dich an", "Kylie nudges you"), m02.hints[0].get(is_en()));
+    assert!(p.visible(&spoken));
     for i in 0..2 {
         p.tab_to(if i == 0 { bi("links", "left") } else { bi("rechts", "right") }, i, false);
         p.enter();
@@ -434,7 +437,7 @@ fn puzzle_input_replay_practice_writes_nothing_and_can_be_left() {
     assert_eq!(snapshot(&p.store), before, "replay practice saves no hint, target or weighing");
     p.press_puzzle(bi("Neu aufstellen", "Set up again"));
     assert!(p.u.pz.weighed.is_empty());
-    assert!(p.visible(&format!("{hint}: {}", m02.hints[0].get(is_en()))), "a new attempt keeps the hint");
+    assert!(p.visible(&spoken), "a new attempt keeps the hint");
     // Practice never traps the step: leave it without solving, and Enter continues again.
     p.click(stop);
     assert!(!p.u.pz.practice && p.visible(bi("Weiter ⏎", "Continue ⏎")));
@@ -454,7 +457,7 @@ fn puzzle_input_replay_practice_writes_nothing_and_can_be_left() {
 fn album_finds_the_last_puzzle_with_its_hints() {
     let (mut p, _motion) = Post::puzzle_game("puzzle_last");
     let heading = bi("🧩 Letztes Rätsel", "🧩 Last puzzle");
-    let hint = |id: &str| format!("💡 {} 1: {}", bi("Hinweis", "Hint"), story::book().puzzle(id).unwrap().hints[0].get(is_en()));
+    let hint = |id: &str| format!("💡 {} · {}", bi("Kylie stupst dich an", "Kylie nudges you"), story::book().puzzle(id).unwrap().hints[0].get(is_en()));
     p.click("📒 Album");
     assert!(!p.visible(heading));
     p.resume_puzzle("T02");

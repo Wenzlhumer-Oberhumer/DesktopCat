@@ -223,6 +223,11 @@ struct SeasonalAccentSpec {
     force_dark_apps: bool,
 }
 
+pub fn preview_accent(theme: ActiveTheme) -> (u8,u8,u8,bool) {
+    let s = SeasonalAccentSpec::for_theme(theme);
+    (s.r,s.g,s.b,s.force_dark_apps)
+}
+
 impl SeasonalAccentSpec {
     fn for_theme(theme: ActiveTheme) -> Self {
         match theme {

@@ -58,6 +58,16 @@ pub const PLACES: [(&str, (&str, &str), (f32, f32)); 9] = [
 fn land(c: &mut Canvas, air: &Air, horizon: f32) {
     let (x0, w) = air.span();
     haze(c, air, horizon + 12.0);
+    for j in -2..=2 {
+        let x = 340.0 + j as f32 * 246.0;
+        let y = horizon - if j % 2 == 0 { 14.0 } else { 6.0 };
+        c.draw_ellipse_center(x, y + 23.0, 174.0, 53.0, Some(&Brush::Solid(alpha(if air.sky.night() { 0x383960 } else { 0x749e99 }, 102))), None);
+        if air.sky.night() {
+            for dx in [0.0, 5.0, 18.0] {
+                c.draw_ellipse_center(x + dx, y - 22.0, 1.6, 1.4, Some(&Brush::Solid(alpha(0xffdf96, 188))), None);
+            }
+        }
+    }
     let ground = ground_rgb(air.theme);
     let (r, g, b) = ground;
     let night = air.sky.night();
@@ -237,6 +247,13 @@ pub(crate) fn map(c: &mut Canvas, air: &Air, hover: Option<usize>, news: &[bool;
     let path = if matches!(air.fall, Fall::Snow) { 0xdfe4ee } else { 0xe6cfa2 };
     a.blob((0.0, 142.0), &[(240.0, 126.0, 420.0, 142.0), (600.0, 152.0, 720.0, 134.0), (720.0, 142.0, 720.0, 146.0), (600.0, 164.0, 420.0, 154.0), (240.0, 138.0, 0.0, 156.0)], path);
     a.poly(&[(312.0, 142.0), (338.0, 142.0), (346.0, 214.0), (300.0, 214.0)], path);
+    // A branch of the riverside walk curves from the bridge to the letter slot.
+    a.blob((166.0, 202.0), &[(214.0, 194.0, 309.0, 201.0), (416.0, 196.0, 504.0, 204.0),
+        (424.0, 217.0, 312.0, 214.0), (188.0, 217.0, 166.0, 202.0)], path);
+    a.poly(&[(166.0, 207.0), (177.0, 139.0), (190.0, 127.0), (208.0, 127.0), (194.0, 148.0), (183.0, 207.0)], path);
+    for i in 0..15 {
+        a.oval(180.0 + i as f32 * 21.0, 206.0 + (i % 3) as f32, 4.0, 1.1, 0xbcab95);
+    }
     // River with the bridge home to the desktop.
     let water = if night { 0x35507e } else { 0x7cc0e4 };
     a.rect(x0, 146.0, -x0, 9.0, 0.0, path);
@@ -259,8 +276,10 @@ pub(crate) fn map(c: &mut Canvas, air: &Air, hover: Option<usize>, news: &[bool;
     }
     if decorated {
         // Its poles stand behind the houses.
+        a.edge = Some(Pen::round(alpha(0x958da0, 145), 0.8));
         garland(&mut a, air, 58.0, &[0xffd75e, 0xf28a8a, 0x8fd3f5, 0x9be0a4], night);
     }
+    let mut a = Art::new(a.c);
     // Far out behind the hills, where the sea is.
     lighthouse(&mut a, air, 688.0, 99.0, 0.72);
     // Back row.
@@ -272,12 +291,18 @@ pub(crate) fn map(c: &mut Canvas, air: &Air, hover: Option<usize>, news: &[bool;
     a.line(sx, sy - 40.0, sx + 3.0, sy - 38.0, 1.4, 0x44292f);
     let (x, y) = PLACES[0].2;
     cottage(&mut a, x, y, 54.0, 34.0, 0xf6c84c, 0x4f7ea8, night, air.t);
-    a.rect(x + 34.0, y - 16.0, 11.0, 15.0, 3.0, 0xf6c84c);
-    a.line(x + 36.0, y - 11.0, x + 43.0, y - 11.0, 1.6, 0x44292f);
+    a.rect(x + 30.0, y - 23.0, 18.0, 23.0, 4.0, 0xc8594b);
+    a.rect(x + 32.0, y - 18.0, 14.0, 4.0, 1.0, 0x44292f);
+    a.poly(&[(x + 33.0,y - 16.0),(x + 44.0,y - 16.0),(x + 42.0,y - 9.0),(x + 31.0,y - 9.0)],0xfff3cf);
     let (x, y) = PLACES[5].2;
     cottage(&mut a, x, y, 62.0, 36.0, 0xe9c6cf, 0x7d5aa0, night, air.t);
     for i in 0..5 {
         a.rect(x - 32.0 + i as f32 * 13.0, y - 37.0, 13.0, 8.0, 3.0, if i % 2 == 0 { 0xe2616a } else { 0xfff6e8 });
+    }
+    for mid in [x - 18.0, x + 18.0] {
+        a.oval(mid, y - 20.0, 9.6, 9.6, if night { 0xffcd78 } else { 0xcce6eb });
+        a.line(mid - 6.0, y - 19.0, mid - 1.0, y - 24.0, 2.4, 0xfff7f1);
+        a.line(mid - 4.0, y - 15.0, mid + 3.0, y - 22.0, 1.2, 0xfff7f1);
     }
     a.oval(x + 42.0, y - 2.0, 9.0, 3.0, 0xb98250);
     let (x, y) = PLACES[7].2;
@@ -304,6 +329,12 @@ pub(crate) fn map(c: &mut Canvas, air: &Air, hover: Option<usize>, news: &[bool;
     }
     let (x, y) = PLACES[4].2;
     cottage(&mut a, x, y, 64.0, 40.0, 0xf7e9d2, 0xc4703c, night, air.t);
+    a.rect(x - 32.0, y - 14.0, 24.0, 4.0, 1.0, 0x85482a);
+    for dx in [-26.0, -15.0] {
+        a.rect(x + dx - 4.0, y - 20.0, 8.0, 6.0, 1.0, 0xe48a5c);
+        a.oval(x + dx - 2.0, y - 23.0, 2.4, 4.5, 0x488553);
+        a.oval(x + dx + 2.0, y - 22.0, 2.5, 3.0, 0x80b653);
+    }
     let (x, y) = PLACES[1].2;
     for (dx, n) in [(-34.0, 0xe2616au32), (22.0, 0x4f9b6d)] {
         a.rect(x + dx - 20.0, y - 18.0, 42.0, 18.0, 2.0, 0xb98250);
@@ -323,15 +354,58 @@ pub(crate) fn map(c: &mut Canvas, air: &Air, hover: Option<usize>, news: &[bool;
         a.poly(&[(x + 8.0, y - 44.0), (x - 22.0 + 60.0 * k, y - 26.0), (x - 22.0 + 60.0 * (k + 0.25), y - 26.0)], if i % 2 == 0 { 0x54b3c8 } else { 0xfff6e8 });
     }
     a.rect(x - 34.0, y - 4.0, 26.0, 5.0, 2.0, 0xe2616a);
+    // Two regulars share the same route. A pear goes to the kitchen and comes back as cake.
+    for (guest, delay) in [(0, 0.0), (2, 3.4)] {
+        let t = (air.t + delay).rem_euclid(39.0);
+        let x = if t < 9.0 { 498.0 - t * 9.0 }
+            else if t < 18.0 { 417.0 - (t - 9.0) * 18.0 }
+            else if t < 21.0 { 255.0 }
+            else if t < 27.0 { 255.0 + (t - 21.0) * 12.0 }
+            else if t < 30.0 { 327.0 }
+            else { 327.0 + (t - 30.0) * 19.0 };
+        let y = (if guest == 0 { 205.0 } else { 212.0 }) - if (18.0..21.0).contains(&t) || (27.0..30.0).contains(&t) { 0.0 } else { (t * 5.0).sin().abs() * 1.7 };
+        who(a.c, REGULARS[guest].look, "", x, y, 25.0, air.t + delay);
+        if (9.0..18.0).contains(&t) {
+            a.oval(x - 9.0, y - 7.0, 3.2, 4.1, 0xdee46d);
+            a.line(x - 9.0, y - 11.0, x - 8.0, y - 13.0, 1.0, 0x408655);
+        } else if (21.0..30.0).contains(&t) {
+            a.rect(x + 6.0, y - 10.0, 8.0, 5.0, 1.0, 0xffcf83);
+            a.dot(x + 10.0, y - 12.0, 1.9, 0xdf505b);
+        }
+    }
     for (i, (_, _, (x, y))) in PLACES.iter().enumerate() {
         let mut a = Art::new(a.c);
         if hover == Some(i) {
-            a.glow(*x, *y - 24.0, 62.0, 0xfff0b0, 140);
+            a.line(*x - 22.0, *y + 3.0, *x + 22.0, *y + 3.0, 2.0, 0xffeda4);
         }
         if news[i] {
             let hop = (air.t * 3.0 + i as f32).sin() * 3.0;
+            if i == 6 || i == 0 {
+                let (l, top) = (*x + 20.0, *y - 65.0 + hop);
+                a.rect(l, top, 20.0, 14.0, 2.0, 0xfff6df);
+                a.poly(&[(l, top), (l + 10.0, top + 8.0), (l + 20.0, top)], 0xffdfae);
+                a.dot(l + 10.0, top + 8.0, 2.3, 0xb64050);
+                continue;
+            }
             a.oval(*x + 30.0, *y - 58.0 + hop, 8.0, 8.0, 0xe2616a);
             a.c.draw_text_upright(crate::gfx::text::FontStyle::Bold, 11.0, RectF::new(*x + 22.0, *y - 66.0 + hop, 16.0, 16.0), "!", col(0xffffff));
+        }
+    }
+}
+
+pub(crate) fn tracks(c: &mut Canvas, n: u8) {
+    let mut a = Art::new(c);
+    a.edge = None;
+    a.rect(174.0, 144.0, 20.0, 6.0, 1.0, 0x99624d);
+    for j in 0..n {
+        let scale = if j == 0 { 1.0 } else { 0.62 };
+        for i in 0..3 {
+            let x = 183.0 - i as f32 * 2.0 + j as f32 * 9.0;
+            let y = 155.0 + i as f32 * 8.0;
+            a.oval(x, y, 2.8 * scale, 2.0 * scale, 0x526576);
+            for dx in [-2.4, 0.0, 2.4] {
+                a.dot(x + dx * scale, y - 3.2 * scale, 0.94 * scale, 0x526576);
+            }
         }
     }
 }

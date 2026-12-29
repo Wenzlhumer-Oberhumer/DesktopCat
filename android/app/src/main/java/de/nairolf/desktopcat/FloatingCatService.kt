@@ -7,8 +7,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
@@ -23,7 +24,6 @@ import android.view.View
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import kotlin.math.abs
-import kotlin.math.sin
 
 class FloatingCatService : Service() {
     companion object {
@@ -57,8 +57,7 @@ class FloatingCatService : Service() {
             sizePx,
             sizePx,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -100,14 +99,19 @@ class FloatingCatService : Service() {
                         moved = true
                         longPressHandler.removeCallbacks(dismissRunnable)
                     }
-                    params.x = startX + dx
-                    params.y = startY + dy
-                    windowManager.updateViewLayout(view, params)
+                    if (moved) {
+                        if (startX + dx != params.x) view.walk(startX + dx > params.x)
+                        params.x = startX + dx
+                        params.y = startY + dy
+                        keepVisible()
+                        windowManager.updateViewLayout(view, params)
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     longPressHandler.removeCallbacks(dismissRunnable)
-                    if (!moved && SystemClock.uptimeMillis() - downTime < 350) {
+                    view.rest()
+                    if (event.actionMasked == MotionEvent.ACTION_UP && !moved && SystemClock.uptimeMillis() - downTime < 350) {
                         val now = SystemClock.uptimeMillis()
                         if (now - lastTap < 320) {
                             val open = Intent(this, MainActivity::class.java).apply {
@@ -126,7 +130,22 @@ class FloatingCatService : Service() {
         }
 
         catView = view
+        keepVisible()
         windowManager.addView(view, params)
+    }
+
+    private fun keepVisible() {
+        val screen = resources.displayMetrics
+        params.x = params.x.coerceIn(0, (screen.widthPixels - params.width).coerceAtLeast(0))
+        params.y = params.y.coerceIn(0, (screen.heightPixels - params.height).coerceAtLeast(0))
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        catView?.let {
+            keepVisible()
+            windowManager.updateViewLayout(it, params)
+        }
     }
 
     private fun buildNotification(): Notification {
@@ -162,71 +181,66 @@ class FloatingCatService : Service() {
     }
 
     private class CatOverlayView(context: Context) : View(context) {
-        private val furPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F5EFE6") }
-        private val calicoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#C98B5B") }
-        private val earPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FFADBC") }
-        private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#1D2029")
-            strokeWidth = 4f
-            style = Paint.Style.FILL
+        // The build bundles the PWA and its original Desktop Cat poses.
+        private fun pose(name: String) = context.assets.open("www/kylie/$name.png").use {
+            requireNotNull(BitmapFactory.decodeStream(it))
         }
-        private val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        private val heartPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 36f
+        private val idle = pose("portrait")
+        private val asleep = pose("pose_sleep_170")
+        private val left = pose("pose_walk_left_40")
+        private val right = pose("pose_walk_right_40")
+        private val pleased = pose("pose_groom_90")
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             textAlign = Paint.Align.CENTER
         }
-        private var heartUntil = 0L
+        private val bounds = RectF()
+        private var current = idle
+        private val nap = Runnable { current = asleep; invalidate() }
+        private val settle = Runnable { rest() }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            rest()
+        }
+
+        override fun onDetachedFromWindow() {
+            removeCallbacks(settle)
+            removeCallbacks(nap)
+            super.onDetachedFromWindow()
+        }
+
+        fun rest() {
+            removeCallbacks(settle)
+            removeCallbacks(nap)
+            current = idle
+            postDelayed(nap, 45000L)
+            invalidate()
+        }
+
+        fun walk(toRight: Boolean) {
+            removeCallbacks(settle)
+            removeCallbacks(nap)
+            current = if (toRight) right else left
+            invalidate()
+        }
 
         fun triggerHeart() {
-            heartUntil = SystemClock.uptimeMillis() + 1400L
+            removeCallbacks(nap)
+            current = pleased
+            postDelayed(settle, 1400L)
             invalidate()
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val now = SystemClock.uptimeMillis()
-            val t = now / 1000.0
-            val bob = (sin(t * 2.8) * 5.0).toFloat()
-            val blink = (t % 4.0) > 3.84
-            val cx = width / 2f
-            val cy = height / 2f + 10f + bob
-            val s = width / 120f
-
-            canvas.save()
-            canvas.translate(cx, cy)
-            canvas.scale(s, s)
-
-            // Body
-            canvas.drawOval(RectF(-30f, -2f, 30f, 44f), furPaint)
-            // Head
-            canvas.drawOval(RectF(-34f, -38f, 34f, 16f), furPaint)
-            // Ears
-            canvas.drawCircle(-22f, -34f, 11f, furPaint)
-            canvas.drawCircle(22f, -34f, 11f, furPaint)
-            canvas.drawCircle(-22f, -34f, 6f, earPaint)
-            canvas.drawCircle(22f, -34f, 6f, earPaint)
-            // Calico patch
-            canvas.drawOval(RectF(-30f, -35f, -4f, -15f), calicoPaint)
-
-            // Eyes
-            if (blink) {
-                canvas.drawLine(-18f, -12f, -8f, -12f, inkPaint)
-                canvas.drawLine(8f, -12f, 18f, -12f, inkPaint)
-            } else {
-                canvas.drawCircle(-13f, -12f, 4.5f, inkPaint)
-                canvas.drawCircle(13f, -12f, 4.5f, inkPaint)
-                canvas.drawCircle(-11.5f, -13.5f, 1.6f, whitePaint)
-                canvas.drawCircle(14.5f, -13.5f, 1.6f, whitePaint)
+            val scale = minOf(width.toFloat() / current.width, height.toFloat() / current.height)
+            val x = (width - current.width * scale) / 2f
+            bounds.set(x, height - current.height * scale, width - x, height.toFloat())
+            canvas.drawBitmap(current, null, bounds, paint)
+            if (current === pleased) {
+                paint.textSize = width * 0.18f
+                canvas.drawText("💖", width / 2f, paint.textSize, paint)
             }
-            // Nose
-            canvas.drawCircle(0f, -4f, 3.2f, earPaint)
-
-            canvas.restore()
-
-            if (now < heartUntil) {
-                canvas.drawText("💖", cx, 28f * s, heartPaint)
-            }
-            postInvalidateDelayed(33)
         }
     }
 }

@@ -205,6 +205,8 @@ pub struct StoryUi {
     visiting: Option<String>,
     together_since: Option<f64>,
     pause_until: Option<Instant>,
+    tea_pause: Option<(usize, Instant)>,
+    draft_guess: Option<usize>,
     stitch: Option<usize>,
     choice_failed: bool,
     focus_step: Option<(String, usize)>,
@@ -264,6 +266,8 @@ impl StoryUi {
             visiting: None,
             together_since: None,
             pause_until: None,
+            tea_pause: None,
+            draft_guess: None,
             stitch: None,
             choice_failed: false,
             focus_step: None,
@@ -324,6 +328,19 @@ impl StoryUi {
     }
 
     /// The dialog window was (re)opened: the next frame counts as opening the post.
+    pub(super) fn in_scene(&self) -> bool {
+        self.play.is_some() || self.revealed.is_some()
+    }
+
+    pub(super) fn start_intro(&mut self, cfg: &Config, store: &MemoryStore) {
+        let st = self.story(cfg, store, false);
+        if !self.in_scene() {
+            if let Some(s) = story::book().thread("main").find(|s| st.available(s)) {
+                self.start(&st, s, false, Vec::new(), None);
+            }
+        }
+    }
+
     pub fn reopened(&mut self) {
         self.last_pass = None;
         self.focus_step = None;
@@ -369,6 +386,18 @@ impl StoryUi {
         let p = ui.painter();
         p.circle_filled(r.center(), size * 0.5, COL_ACCENT().gamma_multiply(0.35));
         p.circle_stroke(r.center(), size * 0.5, Stroke::new(1.5, COL_ACCENT()));
+        if name.eq_ignore_ascii_case("Milla") {
+            let at = |x: f32, y: f32| r.min + Vec2::new(size*x, size*y);
+            let ink = Color32::from_rgb(70, 56, 90);
+            p.circle_filled(r.center(), size * 0.47, Color32::from_rgb(126, 179, 206));
+            p.rect_filled(egui::Rect::from_min_max(at(0.13,0.27),at(0.87,0.74)), 3.0, Color32::from_rgb(255,244,215));
+            for x in [0.14, 0.86] {
+                p.line_segment([at(x,0.29),at(0.5,0.56)], Stroke::new(1.7, ink));
+            }
+            p.circle_filled(at(0.5,0.56), size * 0.135, Color32::from_rgb(176,48,70));
+            p.text(at(0.5,0.56), egui::Align2::CENTER_CENTER, "M", egui::FontId::proportional(size * 0.18), Color32::WHITE);
+            return;
+        }
         let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
         p.text(r.center(), egui::Align2::CENTER_CENTER, initial, egui::FontId::proportional(size * 0.45), COL_TEXT());
     }
@@ -440,7 +469,7 @@ impl StoryUi {
                     match &species {
                         Some(sp) => {
                             let id = self.portrait(ui.ctx(), sp);
-                            ui.image((id, Vec2::splat(52.0)));
+                            Self::cameo(ui, id, 52.0);
                         }
                         None => Self::emblem(ui, &shown, 52.0),
                     }
@@ -634,7 +663,13 @@ impl StoryUi {
             return;
         }
         let end = play.finished || play.idx >= s.steps.len();
-        self.picture(ui, st, cfg, s, play.idx, end, play.replay);
+        let tea = s.id == "H12" && !end && s.steps.iter().position(|step| {
+            matches!(&step.kind, StepKind::Dir { text } if text.get(false) == "Eine halbe Sekunde Stille.")
+        }).is_some_and(|pause| play.idx.abs_diff(pause) <= 2);
+        if !tea {
+            self.tea_pause = None;
+            self.picture(ui, st, cfg, s, play.idx, end, play.replay);
+        }
         if !end && play.reply.is_empty() {
             self.recent_lines(ui, st, cfg, s, play.idx);
         }
@@ -662,6 +697,28 @@ impl StoryUi {
             return;
         }
         let step = &s.steps[i];
+        if tea {
+            if self.tea_pause.is_none_or(|(idx, _)| idx != i) {
+                self.tea_pause = Some((i, Instant::now()));
+            }
+            let pause = matches!(&step.kind, StepKind::Dir { text } if text.get(false) == "Eine halbe Sekunde Stille.");
+            let progress = if pause && !crate::theme::reduced_motion() {
+                (self.tea_pause.unwrap().1.elapsed().as_secs_f32() * 2.0).min(1.0)
+            } else if matches!(&step.kind, StepKind::Say { text, .. } if text.get(false) == "Kalt.") { 0.0 } else { 1.0 };
+            if pause && progress < 1.0 { ui.ctx().request_repaint(); }
+            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), egui::Sense::hover());
+            let p = ui.painter_at(r);
+            let center = r.center();
+            p.rect_filled(r, 10.0, COL_PANEL());
+            p.text(center + Vec2::new(0.0, -6.0 + 11.0 * progress), egui::Align2::CENTER_CENTER, "☕", egui::FontId::proportional(22.0), COL_TEXT());
+            for side in [-1.0, 1.0] {
+                for dx in [-4.6, 4.6] {
+                    let eye = center + Vec2::new(side * 40.0 + dx, 0.0);
+                    p.circle_filled(eye, 4.0, Color32::from_rgb(180, 203, 140));
+                    p.circle_filled(eye + Vec2::new(-side * progress * 1.5, 1.4 * (1.0 - progress)), 2.1, Color32::from_rgb(48, 34, 41));
+                }
+            }
+        }
         let key = (s.id.clone(), i);
         match &step.kind {
             StepKind::Say { who, text, .. } => {
@@ -829,7 +886,7 @@ impl StoryUi {
                 _ if !st.visible_step(s, k) => continue,
                 _ => break,
             }
-            if back.len() == 3 {
+            if back.len() == 2 {
                 break;
             }
         }
@@ -837,7 +894,7 @@ impl StoryUi {
             return;
         }
         ui.scope(|ui| {
-            ui.multiply_opacity(0.55);
+            ui.multiply_opacity(0.94);
             for k in back.into_iter().rev() {
                 let step = s.steps[k].clone();
                 self.line(ui, cfg, &step, None);
@@ -1047,7 +1104,9 @@ impl StoryUi {
 
     fn read_hints(ui: &mut egui::Ui, p: &Puzzle, shown: usize) {
         for (i, h) in p.hints.iter().take(shown).enumerate() {
-            ui.label(RichText::new(format!("💡 {} {}: {}", bi("Hinweis", "Hint"), i + 1, h.get(is_en()))).color(COL_TEXT()));
+            let voice = if i == 0 { bi("Kylie stupst dich an", "Kylie nudges you") }
+                else { bi("Kylie probiert es selbst", "Kylie gives it a try") };
+            ui.label(RichText::new(format!("💡 {voice} · {}", h.get(is_en()))).color(COL_TEXT()));
         }
     }
 
@@ -1061,6 +1120,9 @@ impl StoryUi {
         Self::read_hints(ui, p, shown);
         let lines: Vec<&str> = p.solution.get(en).lines().filter(|l| !l.trim().is_empty()).collect();
         let mut done = false;
+        if shown >= p.hints.len() && self.pz.together == 0 {
+            ui.label(bi("Kylie fragt leise: „Sollen wir es zusammen lösen?“", "Kylie whispers, “Shall we solve this together?”"));
+        }
         ui.horizontal_wrapped(|ui| {
             if shown < p.hints.len() && ui.button(format!("💡 {} {}", bi("Hinweis", "Hint"), shown + 1)).clicked() {
                 if st.replaying() {
@@ -1523,6 +1585,14 @@ impl StoryUi {
             Self::heading(ui, bi("🐾 Kylie hat noch einmal nachgedacht", "🐾 Kylie has been thinking"));
             let line = Step { kind: StepKind::Say { who: "kylie".into(), name: None, text: text.clone() }, when: None, companion: false };
             self.line(ui, cfg, &line, None);
+            if key == "h08_weg" {
+                let ps = match st.get(key).as_deref() {
+                    Some("milla") => bi("Luna hat mit Bleistift ergänzt: „Ich bin noch da. Zwei Stühle weiter.“", "Luna added in pencil, “I’m still here. Two chairs down.”"),
+                    Some("luna") => bi("Milla hat einen Teebeutel angeheftet. „Diesmal bitte selber die Uhr stellen.“", "Milla pinned on a tea bag. “Please set your own timer this time.”"),
+                    _ => bi("Unter Millas Gruß steht in Lunas Schrift: „Dir auch. Morgen wieder?“", "Under Milla’s greeting, Luna wrote, “You too. Same time tomorrow?”"),
+                };
+                Self::paper(ui, |ui| { ui.label(ps); });
+            }
             // The next line may appear under the pointer or the focus: its own id stops a held key,
             // and the second click of a double click does not count.
             let r = ui.push_id(key, |ui| ui.button(bi("💛 Danke, Kylie", "💛 Thank you, Kylie"))).inner;
@@ -1534,7 +1604,7 @@ impl StoryUi {
 
     fn mailbox(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
         let en = is_en();
-        if st.has_news() {
+        if !self.fresh.is_empty() || !st.keys_with_prefix("pending_letter:").is_empty() {
             status_badge(ui, bi("✉ Neue Post ist da", "✉ New post has arrived"), COL_ACCENT_TEXT(), COL_PANEL());
             ui.add_space(6.0);
         }
@@ -1558,7 +1628,7 @@ impl StoryUi {
         got.sort();
         if got.is_empty() {
             section_card(ui, |ui| {
-                ui.label(RichText::new(bi("Der Briefkasten ist noch leer. Nach jeder abgeschlossenen Folge kommt ein Brief.", "The mailbox is still empty. A letter arrives after every finished episode.")).color(COL_MUTED()));
+                ui.label(bi("Kylie hat schon mal einen Platz für deinen ersten Brief freigeräumt. Spiel eine Tierfolge zu Ende, dann kommt er an.", "Kylie has cleared a spot for your first letter. Finish a pet episode and it will arrive here."));
             });
         }
         for (_, id) in got {
@@ -1647,6 +1717,7 @@ impl StoryUi {
     /// The second season is played in the village on the desktop, not in this window.
     fn second_season(&mut self, ui: &mut egui::Ui, st: &Story) {
         if !st.done("H12") {
+            ui.label(bi("🗼 Abends blinkt es drüben am Ufer. Nach Kapitel 12 beginnt dort die zweite Geschichte.", "🗼 A light blinks across the water at dusk. The second story begins there after chapter 12."));
             return;
         }
         let scenes: Vec<&Scene> = story::book().thread("licht").collect();
@@ -1694,7 +1765,34 @@ impl StoryUi {
         }
     }
 
+    fn cameo(ui: &mut egui::Ui, id: egui::TextureId, size: f32) -> egui::Response {
+        let (r, response) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
+        let p = ui.painter();
+        p.circle_filled(r.center(), size * 0.5, Color32::from_rgb(245,224,201));
+        p.image(id, r, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
+        response
+    }
+
     fn station(&mut self, ui: &mut egui::Ui, st: &Story) {
+        let questions = [
+            ("Wie klingt eine Erinnerung im Ei?", "What does a memory inside an egg sound like?"),
+            ("Warum tanzt Luna rückwärts?", "Why does Luna dance backwards?"),
+            ("Für wen klingelt die Fahrradglocke?", "Who is the bicycle bell ringing for?"),
+            ("Wie kurz kann ein Rennen sein?", "How short can a race be?"),
+            ("Wieso raucht es in der Backstube?", "Why is the bakery smoking?"),
+            ("Was fehlt in neun Sekunden?", "What went missing in nine seconds?"),
+            ("Wer sitzt auf Platz sechs?", "Who is in seat six?"),
+            ("Kann es nach oben regnen?", "Can it rain upwards?"),
+            ("Für wen ist die warme Hälfte?", "Who gets the warm half?"),
+            ("Wo sind all die Blumen?", "Where have all the flowers gone?"),
+            ("Gilt der alte Gutschein noch?", "Is that old voucher still valid?"),
+            ("Welche Prise fehlt?", "A pinch of what?"),
+            ("Was passt noch ins volle Fach?", "What fits into a full cubby?"),
+            ("Was liegt in der Flussbiegung?", "What lies in the river bend?"),
+            ("Wie laut ist eine Pause?", "How loud is a pause?"),
+            ("Wohin schickt man Schnee?", "Where can you mail snow?"),
+            ("Wer hat schon im Café bezahlt?", "Who already paid at the café?"),
+        ];
         let b = story::book();
         let en = is_en();
         ui.horizontal_wrapped(|ui| {
@@ -1710,14 +1808,15 @@ impl StoryUi {
             section_card(ui, |ui| {
                 ui.horizontal(|ui| {
                     let id = self.portrait(ui.ctx(), c.id);
-                    let portrait = ui.image((id, Vec2::splat(56.0)));
+                    let portrait = Self::cameo(ui, id, 56.0);
                     if self.visiting.as_ref() == Some(&t) {
                         if let Some(since) = self.together_since {
                             reunions::warmth(ui, portrait.rect, since);
                         }
                     }
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(format!("{t} · {}", c.name)).strong().color(COL_TEXT()));
+                        ui.label(RichText::new(c.name).strong().color(COL_TEXT()));
+                        ui.label(bi(questions[i].0, questions[i].1));
                         ui.label(format!("{}: {done}/3   ·   {}", bi("Szenen", "Scenes"), if stamp { bi("📮 Marke erhalten", "📮 stamp received") } else { bi("Marke offen", "stamp open") }));
                         match scenes.iter().find(|s| st.available(s)) {
                             Some(s) => {
@@ -1865,6 +1964,28 @@ impl StoryUi {
     fn after_breakfast(&mut self, ui: &mut egui::Ui, st: &Story, cfg: &Config) {
         section_card(ui, |ui| {
             Self::heading(ui, bi("Nach dem Frühstück", "After breakfast"));
+            ui.collapsing(bi("☕ Die Messingtasse im Regal", "☕ The brass cup on the shelf"), |ui| {
+                ui.label(bi("Luna: „Kalt.“", "Luna: “Cold.”"));
+                ui.label(bi("Milla: „Ich wollte unbedingt pünktlich sein.“", "Milla: “I really wanted to be on time.”"));
+                ui.label(bi("Unter der Tasse liegen drei Entwürfe. Welchen hat Milla geschrieben?", "There are three drafts under the cup. Which one did Milla write?"));
+                for (i, label) in [
+                    bi("Ich gieße auf, wenn du kommst.", "I’ll put the kettle on when you arrive."),
+                    bi("Der Tee für morgen ist fertig. Seit gestern.", "Tomorrow’s tea is ready. As of yesterday."),
+                    bi("Tee? Ich hab den Keks gefragt.", "Tea? I asked the biscuit."),
+                ].iter().enumerate() {
+                    if ui.selectable_label(self.draft_guess == Some(i), *label).clicked() {
+                        self.draft_guess = Some(i);
+                    }
+                }
+                if let Some(i) = self.draft_guess {
+                    if i == 1 {
+                        Self::emblem(ui, "Milla", 36.0);
+                        ui.label(bi("Milla drückt ihr Siegel daneben. „Diesmal bin ich sogar einen Tag früher dran.“", "Milla stamps her seal beside it. “This time I’m a whole day earlier.”"));
+                    } else {
+                        ui.label(bi("Kylie stupst die Uhr an. „Wer wartet denn hier nie bis morgen?“", "Kylie nudges the clock. “Who never waits till tomorrow?”"));
+                    }
+                }
+            });
             if st.cond("item:schlussfoto") {
                 let mut photo = st.get("foto_fest").or_else(|| st.get("h10_fest")).unwrap_or_else(|| "A".into());
                 ui.label(bi("Welches Foto soll ins Album? Das Fest bleibt, wie es war.", "Which photo belongs in the album? Your celebration stays as it was."));

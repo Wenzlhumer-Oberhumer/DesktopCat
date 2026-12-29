@@ -47,6 +47,9 @@ struct UnixApp {
     store: Arc<MemoryStore>,
     seasons_only: bool,
     page: Option<DialogPage>,
+    life: dialogs::life::LifeUi,
+    simulation: Option<Instant>,
+    notice: Option<(String, Instant)>,
     theme_gen: u32,
     settings: dialogs::settings::SettingsState,
     char_state: dialogs::character_tree::CharacterTreeState,
@@ -84,6 +87,9 @@ impl UnixApp {
         Self {
             settings,
             theme_gen: u32::MAX,
+            life: dialogs::life::LifeUi::new(),
+            simulation: None,
+            notice: None,
             cfg,
             store,
             seasons_only,
@@ -173,6 +179,15 @@ impl eframe::App for UnixApp {
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame).as_secs_f32().clamp(0.001, 0.06);
         self.last_frame = now;
+        if !self.seasons_only && self.simulation.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) {
+            self.simulation = Some(now);
+            let ts = chrono::Local::now().timestamp() as f64;
+            let mut messages = crate::game::sim::tick(&self.store, &self.cfg, ts).lines;
+            messages.extend(crate::game::goals::tick(&self.store, &self.cfg, ts));
+            if let Some(first) = messages.first() {
+                self.notice = Some((first.clone(), now + Duration::from_secs(8)));
+            }
+        }
         ctx.request_repaint_after(Duration::from_millis(33));
         crate::theme::sync(&self.cfg);
         if crate::theme::generation() != self.theme_gen {
@@ -210,6 +225,7 @@ impl eframe::App for UnixApp {
                     self.page = None;
                 }
                 for (p, de, en) in [
+                    (DialogPage::Life, "★ Kylies Welt", "★ Kylie’s world"),
                     (DialogPage::SeasonHub, "❄ Saison-Welt", "❄ Season"),
                     (DialogPage::CharacterTree, "🌳 Tiere", "🌳 Pets"),
                     (DialogPage::Friendship, "💖 Freunde", "💖 Friends"),
@@ -223,9 +239,12 @@ impl eframe::App for UnixApp {
                     }
                 }
             });
+            if let Some((text, until)) = &self.notice {
+                if now < *until { ui.label(text); }
+            }
             if let Some((ver, url, sha)) = self.pending_update.clone() {
                 ui.horizontal(|ui| {
-                    ui.colored_label(Color32::from_rgb(110, 224, 160), format!("✨ Update v{ver} verfügbar!"));
+                    ui.colored_label(Color32::from_rgb(110, 224, 160), format!("✨ Update v{ver} {}", bi("verfügbar!", "available!")));
                     if ui.button(bi("Jetzt installieren", "Install now")).clicked() {
                         self.update_status = bi("Lade Update…", "Downloading update…").into();
                         let tx = self.bg_tx.clone();
@@ -247,6 +266,11 @@ impl eframe::App for UnixApp {
         let mut close_page = false;
         egui::CentralPanel::default().show(ctx, |ui| {
             match self.page {
+                Some(DialogPage::Life) => {
+                    let (tx, rx) = mpsc::channel();
+                    self.life.show(ui, &self.cfg, &self.store, &tx);
+                    actions.extend(rx.try_iter());
+                }
                 Some(DialogPage::SeasonHub) => {
                     dialogs::season_hub::ui(ui, &self.cfg, self.seasons_only, &mut actions, &self.store, None);
                 }
@@ -431,9 +455,37 @@ impl eframe::App for UnixApp {
         }
         for a in actions {
             match a {
+                DialogAction::SwitchMode(mode) => {
+                    if crate::game::goals::set_mode(&self.cfg, &self.store, &mode) {
+                        crate::game::sync_kylie(&self.cfg, &self.store);
+                        self.simulation = None;
+                        self.notice = None;
+                    } else {
+                        self.life = dialogs::life::LifeUi::new();
+                        self.notice = Some((bi("Wechsel fehlgeschlagen", "Could not switch saves").into(), now + Duration::from_secs(6)));
+                    }
+                }
+                DialogAction::FeedPet => {
+                    let (_, text) = feed_pet(&self.cfg, Some(&self.store));
+                    self.notice = Some((text, now + Duration::from_secs(5)));
+                }
+                DialogAction::PlayWithPet | DialogAction::SpawnYarn => {
+                    pet_pet(&self.cfg);
+                    self.page = None;
+                    self.hearts_until = Some(now + Duration::from_secs(2));
+                }
+                DialogAction::CharacterSelected(id) => {
+                    self.cfg.set_str("pet.character", &id);
+                    self.cfg.save();
+                    self.page = None;
+                }
+                DialogAction::WipeAllMemory => {
+                    if self.store.erase_learning(None).is_ok() { self.chat_log.clear(); }
+                }
                 DialogAction::ClearSeasonLedges => self.season_particles.clear(),
                 DialogAction::Restart if crate::transfer::relaunch() => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-                _ => {}
+                DialogAction::ConfigChanged | DialogAction::SeasonChanged => self.cfg.save(),
+                _ => self.notice = Some((bi("Diese Desktop-Aktion ist hier nicht verfügbar.", "This desktop action is unavailable here.").into(), now + Duration::from_secs(5))),
             }
         }
     }

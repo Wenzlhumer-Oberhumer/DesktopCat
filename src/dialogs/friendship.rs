@@ -3,12 +3,25 @@ use eframe::egui::{self, ProgressBar, RichText};
 
 use crate::config::Config;
 use crate::dialogs::{COL_ACCENT_TEXT, 
-    bi, is_en, section_card, COL_ACCENT, COL_MUTED, COL_OK, COL_TEXT,
+    bi, is_en, section_card, COL_MUTED, COL_OK, COL_TEXT,
 };
 use crate::fun::{get_level_name, level_for, LEVEL_THRESHOLDS};
 use crate::memory_store::MemoryStore;
 use crate::paths::data_dir;
 use crate::pet_care::get_care_stats;
+
+// Show how the entry was acquired. Old chat facts have no model attribution.
+fn origin(kind: &str) -> &'static str {
+    match kind {
+        "learning.play" => bi("Im Spiel beobachtet", "Observed in play"),
+        "learning.routine" => bi("Aus Chatzeiten abgeleitet", "Inferred from chat times"),
+        "learning.apps" => bi("Aus aktiven Programmen", "From active apps"),
+        "learning.screen" => bi("Aus dem Fenstertitel abgeleitet", "Inferred from the window title"),
+        "note" => bi("Chatnotiz · eventuell von der KI formuliert", "Chat note · possibly worded by AI"),
+        "fact" => bi("Aus deinen Gesprächsantworten", "From your conversation replies"),
+        _ => bi("Herkunft nicht erfasst", "Origin not recorded"),
+    }
+}
 
 fn format_ts(ts: f64) -> String {
     if let Some(utc) = DateTime::from_timestamp(ts as i64, 0) {
@@ -39,33 +52,23 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
         .min_scrolled_height(48.0)
         .show(ui, |ui| {
             section_card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(bi("🎯 Tages-Quests", "🎯 Daily quests")).strong().color(COL_TEXT()).size(15.0));
-                    ui.label(RichText::new(format!("🍪 {}", crate::quests::treats(store))).color(COL_ACCENT_TEXT()).strong());
-                });
-                for q in crate::quests::todays_quests() {
-                    let p = crate::quests::progress(store, q).min(q.goal);
-                    let done = p >= q.goal;
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(if done { "✅" } else { "⬜" }));
-                        ui.label(RichText::new(q.title()).color(if done { COL_OK() } else { COL_TEXT() }));
-                        ui.label(RichText::new(format!("{p}/{} · +{}🍪", q.goal, q.reward)).color(COL_MUTED()));
-                    });
-                }
-                let col: Vec<String> = [("egg", "🥚"), ("firefly", "✨"), ("leaf", "🍂"), ("pumpkin", "🎃"), ("snowball", "❄"), ("star", "🌠"), ("spark", "🎆")]
-                    .iter()
-                    .map(|(id, e)| format!("{e} {}", store.get_stat(&format!("collect:{id}")).unwrap_or_else(|| "0".into())))
-                    .collect();
-                ui.label(RichText::new(format!("{} {}", bi("Sammlung:", "Collection:"), col.join("  "))).color(COL_TEXT()));
-                ui.label(RichText::new(bi(
-                    "🍪 Kylies Geld: Aufgaben bringen welches; ausgeben im Laden, der Garderobe und hier.",
-                    "🍪 Kylie’s money: quests earn it; spend it in the shop, the wardrobe and here.",
-                )).color(COL_MUTED()).size(11.5));
-            });
-            album_ui(ui);
-            shop_ui(ui, cfg, store);
-            section_card(ui, |ui| {
+                let catches = store.get_stat("yarn_catches").and_then(|n| n.parse::<u64>().ok()).unwrap_or_default();
+                let line = match (catches, is_en()) {
+                    (0,false) => "Ich halte das eine Ende. Wirfst du mir das Knäuel zu?".into(),
+                    (0,true) => "I’ll hold this end. Will you toss me the ball of yarn?".into(),
+                    (n,false) => format!("Schon {n} Mal die Wolle erwischt! Beim nächsten Mal bist du dran."),
+                    (n,true) => format!("I’ve caught the yarn {n} times! Your turn next."),
+                };
+                ui.label(RichText::new(line).size(18.0).strong());
                 let next_pts = LEVEL_THRESHOLDS.get(lvl).copied();
+                if let Some(n) = next_pts {
+                    let names = crate::sprites::CHARACTERS.iter()
+                        .filter(|c| crate::pet_care::get_character_unlock_req(c.id).0 == lvl + 1)
+                        .map(|c| c.name).collect::<Vec<_>>().join(", ");
+                    let next = if is_en() { format!("{} more friendship points to meet {names}.", n - pts) }
+                               else { format!("Noch {} Freundschaftspunkte bis zu {names}.", n - pts) };
+                    ui.label(next);
+                }
                 let lvl_line = match next_pts {
                     Some(nxt) => format!("Level {lvl} — {lvl_name} ({pts} / {nxt} FP)"),
                     None => format!(
@@ -82,8 +85,8 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 ui.add_space(6.0);
                 ui.add(
                     ProgressBar::new(prog as f32)
-                        .fill(COL_ACCENT())
-                        .show_percentage(),
+                        .fill(COL_OK())
+                        .desired_height(7.0),
                 );
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
@@ -101,6 +104,39 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                 });
             });
 
+            section_card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(bi("🎯 Tages-Quests", "🎯 Daily quests")).strong().color(COL_TEXT()).size(15.0));
+                    ui.label(RichText::new(format!("🍪 {}", crate::quests::treats(store))).color(COL_ACCENT_TEXT()).strong());
+                });
+                for q in crate::quests::todays_quests() {
+                    let p = crate::quests::progress(store, q).min(q.goal);
+                    let done = p >= q.goal;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(if done { "✅" } else { "⬜" }));
+                        ui.label(RichText::new(q.title()).color(if done { COL_OK() } else { COL_TEXT() }));
+                        ui.label(RichText::new(format!("{p}/{} · +{}🍪", q.goal, q.reward)).color(COL_MUTED()));
+                    });
+                }
+                ui.strong(bi("Sammlung", "Collection"));
+                ui.horizontal_wrapped(|ui| {
+                    for (id, de, en) in [
+                        ("egg", "🥚 Eier", "🥚 Eggs"), ("firefly", "✨ Glühwürmchen", "✨ Fireflies"),
+                        ("leaf", "🍂 Blätter", "🍂 Leaves"), ("pumpkin", "🎃 Kürbisse", "🎃 Pumpkins"),
+                        ("snowball", "❄ Schneebälle", "❄ Snowballs"), ("star", "🌠 Sterne", "🌠 Stars"),
+                        ("spark", "🎆 Funken", "🎆 Sparks"),
+                    ] {
+                        let amount = store.get_stat(&format!("collect:{id}")).unwrap_or_else(|| "0".into());
+                        ui.label(format!("{} · {amount}", bi(de, en)));
+                    }
+                });
+                ui.label(RichText::new(bi(
+                    "🍪 Kylies Geld: Aufgaben bringen welches; ausgeben im Laden, der Garderobe und hier.",
+                    "🍪 Kylie’s money: quests earn it; spend it in the shop, the wardrobe and here.",
+                )).color(COL_MUTED()).size(11.5));
+            });
+            album_ui(ui);
+            ui.collapsing(bi("Möbelladen", "Furniture shop"), |ui| shop_ui(ui, cfg, store));
             // Privacy & Local Memory Opt-In Control
             section_card(ui, |ui| {
                 ui.label(
@@ -169,7 +205,7 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                     if group.is_empty() {
                         continue;
                     }
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let off = if cfg.get_bool(key, false) { "" } else { bi(" · pausiert", " · paused") };
                         ui.label(RichText::new(format!("{}{off}", bi(de, en))).color(COL_ACCENT_TEXT()).size(12.5));
                         if ui.small_button(bi("Alle löschen", "Delete all")).clicked() {
@@ -178,24 +214,36 @@ pub fn ui(ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
                     });
                     for f in group {
                         let mut editing: Option<(i64, String)> = ui.ctx().data(|d| d.get_temp(edit_id));
-                        ui.horizontal(|ui| {
+                        let error_id = edit_id.with(f.id);
+                        ui.small(format!("{} · {}", origin(&f.kind), format_ts(f.ts)));
+                        ui.horizontal_wrapped(|ui| {
                             if ui.small_button("🗑").on_hover_text(bi("Löschen", "Delete")).clicked() {
                                 store.delete_fact(f.id);
+                                if editing.as_ref().is_some_and(|e| e.0 == f.id) { editing = None; }
+                                return;
                             }
                             match editing.as_mut().filter(|e| e.0 == f.id) {
                                 Some(e) => {
-                                    let r = ui.text_edit_singleline(&mut e.1);
-                                    let save = ui.small_button("✔").clicked()
+                                    let r = ui.add(egui::TextEdit::singleline(&mut e.1).desired_width(ui.available_width()));
+                                    let save = ui.small_button(bi("Speichern", "Save")).clicked()
                                         || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                                     if save {
-                                        store.edit_fact(f.id, &e.1);
+                                        if store.edit_fact(f.id, &e.1) {
+                                            editing = None;
+                                        } else {
+                                            ui.data_mut(|d| d.insert_temp(error_id, true));
+                                        }
+                                    } else if ui.small_button(bi("Abbrechen", "Cancel")).clicked() {
                                         editing = None;
-                                    } else if ui.small_button("✖").clicked() {
-                                        editing = None;
+                                    }
+                                    if ui.data(|d| d.get_temp::<bool>(error_id)).unwrap_or(false) {
+                                        ui.label(bi("Nicht gespeichert. Bitte 1–200 Zeichen eingeben und erneut versuchen.",
+                                            "Not saved. Enter 1–200 characters and try again."));
                                     }
                                 }
                                 None => {
-                                    if ui.small_button("✏").on_hover_text(bi("Bearbeiten", "Edit")).clicked() {
+                                    if ui.small_button(bi("Korrigieren", "Correct")).clicked() {
+                                        ui.data_mut(|d| d.remove::<bool>(error_id));
                                         editing = Some((f.id, f.text.clone()));
                                     }
                                     ui.label(format!("• {}", f.text));

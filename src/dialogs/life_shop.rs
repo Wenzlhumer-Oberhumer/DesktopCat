@@ -270,6 +270,38 @@ impl LifeUi {
         self.pet_chips(ui);
         let Some(p) = self.selected() else { return };
         let cash = self.snap.cash.get(&p.id).copied().unwrap_or(0);
+        ui.collapsing(bi("Futter während deiner Abwesenheit", "Meals while you’re away"), |ui| {
+            let profile = store.game_profile();
+            let limit_key = format!("game.food_limit.{profile}.{}", p.id);
+            let floor_key = format!("game.food_floor.{profile}");
+            let policy_key = format!("game.food_policy.{profile}.{}", p.id);
+            let mut limit = cfg.get_i64(&limit_key, game::sim::BANK_RESERVE);
+            let mut floor = cfg.get_i64(&floor_key, 0);
+            let mut policy = cfg.get_str(&policy_key, "favorite");
+            let before = (limit, floor, policy.clone());
+            ui.label(format!("{} · {}", p.name, bi("Vorräte zuerst, danach", "Use supplies first, then")));
+            ui.horizontal_wrapped(|ui| {
+                for (id, name) in [("favorite", bi("Lieblingsessen", "Favourite")), ("save", bi("Günstig", "Budget")), ("stock", bi("Nichts kaufen", "No purchases"))] {
+                    ui.selectable_value(&mut policy, id.into(), name);
+                }
+            });
+            ui.add(egui::Slider::new(&mut limit, 0..=1000).logarithmic(true).text(bi("Banklimit für dieses Tier", "Bank limit for this pet")));
+            ui.add(egui::Slider::new(&mut floor, 0..=100000).logarithmic(true).text(bi("Auf dem Konto lassen", "Keep in shared bank")));
+            if before != (limit, floor, policy.clone()) {
+                cfg.set_i64(&limit_key, limit);
+                cfg.set_i64(&floor_key, floor);
+                cfg.set_str(&policy_key, &policy);
+                cfg.save();
+            }
+            let total: i64 = self.snap.pets.iter().filter(|a| a.active && cfg.get_str(&format!("game.food_policy.{profile}.{}", a.id), "favorite") != "stock")
+                .map(|a| cfg.get_i64(&format!("game.food_limit.{profile}.{}", a.id), game::sim::BANK_RESERVE).clamp(0,1000)).sum();
+            let available = (self.snap.bank - floor).max(0).min(total);
+            ui.label(if is_en() {
+                format!("Up to {available} 🍪 from the bank for all pets per absence. Cash is used first. Emergency meals are free.")
+            } else {
+                format!("Pro Abwesenheit für alle Tiere bis zu {available} 🍪 vom Konto. Zuerst wird Bargeld verwendet. Notrationen sind kostenlos.")
+            });
+        });
         section_card(ui, |ui| {
             ui.label(RichText::new(bi("🔁 Umbuchen", "🔁 Transfer")).strong().size(16.0).color(COL_ACCENT_TEXT()));
             ui.horizontal_wrapped(|ui| {

@@ -5,15 +5,9 @@
 use super::*;
 use crate::story::{self, Story};
 
-/// Something waits in the post: a letter, a day scene, or the egg on a fresh profile.
+/// The envelope means an actual unread letter. The egg and day stories have their own invitations.
 pub(crate) fn post_news(store: &MemoryStore, cfg: &Config) -> bool {
-    let st = Story::new(store, story::profile(cfg));
-    st.has_news() || egg_waiting(&st)
-}
-
-/// The first chapter has neither been played nor skipped.
-fn egg_waiting(st: &Story) -> bool {
-    !st.started("H01") && !st.done("H01") && st.get("intro_skipped").is_none()
+    !Story::new(store, story::profile(cfg)).keys_with_prefix("pending_letter:").is_empty()
 }
 
 /// Fires `name` at most once per calendar day (an edge, not a level: `fire` writes SQLite).
@@ -156,6 +150,20 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unread_envelope_excludes_egg_and_daily_scenes() {
+        let store = crate::game::test_store("unread_envelope");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        let st = Story::new(&store, story::profile(&cfg));
+        assert!(!post_news(&store, &cfg));
+        st.set("queued:D08", "1");
+        assert!(!post_news(&store, &cfg));
+        st.set("pending_letter:T06", "1");
+        assert!(post_news(&store, &cfg));
+        assert_eq!(st.open_post(), ["B06"]);
+        assert!(!post_news(&store, &cfg));
+    }
 
     #[test]
     fn porto_brings_letters_then_day_scenes_once_per_day() {

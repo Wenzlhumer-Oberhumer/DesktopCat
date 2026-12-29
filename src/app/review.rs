@@ -33,6 +33,7 @@ enum Act {
     Folder,
     Again,
     Year(i32),
+    Wagon(usize),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -50,6 +51,7 @@ struct Player {
     t: f32,
     paused: bool,
     turn: Option<Turn>,
+    wagon: Option<usize>,
 }
 
 impl Player {
@@ -371,6 +373,22 @@ impl Review {
             more.push(Btn::new(bi("📂 Ordner öffnen", "📂 Open folder"), Act::Folder).accent());
         }
         more.extend(self.years.iter().filter(|y| **y != self.year).take(3).map(|y| Btn::new(y.to_string(), Act::Year(*y))));
+        if let data::Chapter::Village(facts) = &al.chapters[i] {
+            v.push(Row::Small(bi("Wähle einen Waggon und hör Kylie zu.", "Choose a carriage to hear Kylie’s memory.").into()));
+            v.push(Row::Buttons(facts.iter().enumerate().rev().map(|(index, f)| {
+                Btn::new(format!("{} {}", f.icon, f.n), Act::Wagon(index)).on(self.play.wagon == Some(index))
+            }).collect()));
+            if let Some(f) = self.play.wagon.and_then(|idx| facts.get(idx)) {
+                let story = match f.icon {
+                    "🐟" => bi("Ich habe jeden einzeln gegrüßt. Einer hat zurückgeblubbert.", "I greeted each one. One bubbled back."),
+                    "🥕" => bi("Die kleinste Karotte hatte zwei Beine. Ich hab sie bis zur Küche getragen.", "The tiniest carrot had two legs. I carried it to the kitchen."),
+                    "🍲" => bi("Ich durfte den Löffel ablecken. Danach war er im Rezept verschwunden.", "I got to lick the spoon. It disappeared from the recipe after that."),
+                    "☕" => bi("Am Fenster steht noch eine Tasse. Falls jemand seine Geschichte weitererzählen will.", "One cup is still by the window. In case somebody wants to finish their story."),
+                    _ => bi("Auf der Rückfahrt habe ich dem Bahnhof gewinkt. Er kam tatsächlich wieder.", "I waved to the station on the way home. It really did come back."),
+                };
+                v.push(Row::Text(format!("{} {} · {story}", f.n, f.label)));
+            }
+        }
         v.push(Row::Buttons(more));
         if !self.note.is_empty() {
             v.push(Row::Small(self.note.clone()));
@@ -398,6 +416,12 @@ impl Review {
             Act::Again => {
                 self.play.paused = false;
                 self.play.go(0, n, still);
+            }
+            Act::Wagon(idx) => {
+                if matches!(&al.chapters[self.play.page], data::Chapter::Village(f) if idx < f.len()) {
+                    self.play.paused = true;
+                    self.play.wagon = Some(idx);
+                }
             }
             Act::Pause => self.play.paused = !self.play.paused,
             Act::Sound => self.sound = !self.sound,
@@ -506,6 +530,10 @@ mod tests {
         let files: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|f| f.file_name().into_string().unwrap()).collect();
         assert_eq!(files.len(), 2, "{files:?}");
         assert_eq!(image::image_dimensions(dir.join(files.iter().find(|f| f.starts_with("01_")).unwrap())).unwrap(), (1920, 1200));
+        r.play.page = al.chapters.iter().position(|c| matches!(c, data::Chapter::Village(_))).unwrap();
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        r.act(Act::Wagon(0), &cfg, &store);
+        assert!(r.play.paused && r.rows().1.iter().any(|row| matches!(row, Row::Text(text) if text.contains('·'))));
         let card = DeskCard::picture(&title, &rows);
         card.save_png(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/qa-native/review_card.png")).unwrap();
     }

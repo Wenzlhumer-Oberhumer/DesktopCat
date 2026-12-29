@@ -212,6 +212,8 @@ impl App {
                         }
                     }
                     let story = crate::story::Story::new(&store, crate::story::profile(cfg));
+                    let question = user_msg.trim_end().ends_with('?') && user_msg.split_whitespace().count() >= 2;
+                    let _ = add_friendship_points(&store, if question { "chat_question" } else { "chat" }, None);
                     if let Some(reply) = crate::story::dialogue::guarded_reply(&story, &user_msg, i18n::lang() == "en") {
                         dialogs.push_chat_reply(reply);
                         if !cat_fullscreen_hidden {
@@ -220,7 +222,6 @@ impl App {
                         }
                         continue;
                     }
-                    let _ = add_friendship_points(&store, "chat", None);
                     pet.physics.set_working(35.0);
                     if !cat_fullscreen_hidden {
                         let (ax, ay) = pet.physics.head_anchor();

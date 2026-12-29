@@ -25,6 +25,8 @@ pub(super) struct DayUi {
     cards_text: String,
     cards_status: String,
     flipped: bool,
+    tutor: Option<PreviewTexture>,
+    retry: bool,
     open_capsule: Option<i64>,
     confirm_delete: Option<i64>,
     note_draft: String,
@@ -465,6 +467,17 @@ impl DayUi {
         let due: Vec<&planner::Card> = s.cards.iter().filter(|c| c.due <= now.timestamp()).collect();
         section_card(ui, |ui| {
             head(ui, "🃏 Lernen mit Kylie", "🃏 Learn with Kylie");
+            ui.horizontal_wrapped(|ui| {
+                let ctx = ui.ctx().clone();
+                self.tutor.get_or_insert_with(PreviewTexture::new).show(ui, &ctx, "cat_mochi", &[], 86.0);
+                ui.label(if self.retry {
+                    bi("Wir probieren es zusammen. Weißt du noch den ersten Buchstaben?", "Let’s try together. Do you remember the first letter?")
+                } else if self.flipped {
+                    bi("Ich halte die Karte. Schau mal nach!", "I’ll hold the card. Take a peek!")
+                } else {
+                    bi("Ich decke die Antwort mit der Pfote zu.", "I’ll hide the answer under my paw.")
+                });
+            });
             let Some(c) = due.first() else {
                 muted(ui, &if s.cards.is_empty() {
                     bi("Noch keine Karten. Trag unten deine ersten Vokabeln ein.", "No cards yet. Add your first words below.").to_string()
@@ -493,6 +506,7 @@ impl DayUi {
                 }
                 let knew = accent_button(ui, bi("✔ Gewusst", "✔ Knew it")).clicked();
                 if knew || ui.button(bi("Noch nicht", "Not yet")).clicked() {
+                    self.retry = !knew;
                     planner::answer_card(store, c, knew, now);
                     if knew && due.len() == 1 { actions.push(DialogAction::Cheer) }
                     self.flipped = false;

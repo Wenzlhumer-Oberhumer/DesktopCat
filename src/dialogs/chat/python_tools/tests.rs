@@ -4,6 +4,15 @@ use crate::local_llm::{global_qwen_manager, Model};
 use egui::{Context, Event, Pos2};
 
 #[test]
+fn comparison_keeps_line_numbers_and_bounds_the_preview() {
+    assert_eq!(changes("a\nb\n", "a\nc\nb\n"), "+ 2  c\n");
+    assert_eq!(changes("a\nb\n", "a\n"), "- 2  b\n");
+    assert_eq!(changes("a\nb\n", "a\nc\n"), "- 2  b\n+ 2  c\n");
+    assert_eq!(changes("same", "same"), "");
+    assert_eq!(changes("", &"🐾\n".repeat(900)).lines().count(), 17);
+}
+
+#[test]
 #[ignore = "requires an existing GGUF, local llama-server and isolated DESKTOPCAT_DATA_DIR"]
 fn live_local_tool_generation() {
     let path = std::env::var("DESKTOPCAT_QA_MODEL").expect("existing GGUF");
@@ -115,6 +124,7 @@ fn chat_requires_separate_install_and_launch_clicks() {
     let mut chat = ChatState::new();
     let drive = chat_driver(&store, egui::vec2(460.0, 900.0));
     let click = |chat: &mut ChatState, label: &str| { drive(chat, Some(label)); };
+    click(&mut chat, bi("Werkzeuge", "Tools"));
     click(&mut chat, bi("Python-Helfer", "Python helper"));
     assert!(chat.show_tools);
     assert!(!drive(&mut chat, None).iter().any(|t| t == bi("Code erstellen", "Generate code")));
@@ -131,6 +141,7 @@ fn chat_requires_separate_install_and_launch_clicks() {
     assert!(chat.tools.approval == Some(Approval::Start) && chat.tools.job.is_none());
     click(&mut chat, "← Chat");
     assert!(!chat.show_tools && chat.tools.approval.is_none());
+    click(&mut chat, bi("Werkzeuge", "Tools"));
     click(&mut chat, bi("Python-Helfer", "Python helper"));
     click(&mut chat, review);
     click(&mut chat, bi("Einmal ausführen", "Run once"));
@@ -184,7 +195,8 @@ fn saved_projects_small_chat() {
     let review = bi("Start prüfen", "Review launch");
     let run = bi("Einmal ausführen", "Run once");
     assert!(drive(&mut chat, None).iter().any(|t| t == bi("KI aus", "AI off")));
-    click(&mut chat, "Python");
+    click(&mut chat, bi("Werkzeuge", "Tools"));
+    click(&mut chat, bi("Python-Helfer", "Python helper"));
     click(&mut chat, saved);
     assert_eq!(chat.tools.projects.as_ref().unwrap().len(), 2);
     save(&projects_dir(), "print(3)\n", false).unwrap();

@@ -276,7 +276,11 @@ impl App {
             return;
         }
         let en = i18n::lang() == "en";
-        if !crate::local_llm::is_vision_ready(&self.cfg) {
+        #[cfg(target_os = "windows")]
+        let target = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        #[cfg(not(target_os = "windows"))]
+        let target = ();
+        if !self.cfg.get_bool("ai.enabled", true) || !crate::local_llm::is_vision_ready(&self.cfg) {
             let model = crate::local_llm::selected_model(&self.cfg);
             let msg = if en {
                 format!(
@@ -293,37 +297,51 @@ impl App {
             self.bubble.show(&msg, ax, ay, Some(7.0));
             return;
         }
-        let cfg_bg = self.cfg.clone();
         let revision = self.store.mode_revision();
+        if let Some((title, jpeg)) = crate::local_llm::capture_active_window(target) {
+            self.dialogs.preview_vision(title, jpeg, revision);
+        } else {
+            let (ax, ay) = self.pet.physics.head_anchor();
+            self.bubble.show(crate::dialogs::bi(
+                "Keine sichere Aufnahme. Aktiviere das gewünschte Fenster und drücke Strg+Alt+V.",
+                "Could not capture that window safely. Focus the window and press Ctrl+Alt+V.",
+            ), ax, ay, Some(6.0));
+        }
+    }
+
+    fn analyse_vision(&mut self, image: crate::dialogs::VisionApproval) {
+        use base64::Engine;
+        let revision = image.revision;
+        if self.seasons_only || self.cat_fullscreen_hidden || revision != self.store.mode_revision()
+            || !self.cfg.get_bool("ai.enabled", true) || !crate::local_llm::is_vision_ready(&self.cfg) {
+            return;
+        }
+        let en = i18n::lang() == "en";
+        let cfg_bg = self.cfg.clone();
+        let store = Arc::clone(&self.store);
         let tx = self.bg_tx.clone();
         let (ax, ay) = self.pet.physics.head_anchor();
         self.bubble.show(
-            if en { "👁 Looking at your window…" } else { "👁 Schau mir kurz dein Fenster an…" },
+            if en { "👁 Looking at your image…" } else { "👁 Ich schaue mir dein Bild an…" },
             ax,
             ay,
             Some(30.0),
         );
         self.pet.physics.set_working(30.0);
         std::thread::spawn(move || {
-            let jpeg = match crate::local_llm::capture_active_window_jpeg_b64() {
-                Ok(b) => b,
-                Err(e) => {
-                    let _ = tx.send(BgResult::ChatReply {
-                        revision,
-                        reply: format!("👁 {e}"),
-                        save_epoch: None,
-                    });
-                    return;
-                }
-            };
+            if revision != store.mode_revision() { return; }
+            let jpeg = base64::engine::general_purpose::STANDARD.encode(&image.jpeg);
             let sys = if en {
                 "You are a cute desktop pet. Briefly comment (1-2 friendly sentences, English) on what is visible in this screenshot."
             } else {
                 "Du bist ein süßes Desktop-Haustier. Kommentiere kurz und freundlich (1-2 Sätze, Deutsch), was in diesem Screenshot zu sehen ist."
             };
             let prompt = if en { "Take a look! What do you see?" } else { "Schau mal! Was siehst du hier?" };
-            let reply = match crate::local_llm::global_qwen_manager().chat_with_image(&cfg_bg, sys, prompt, &jpeg, 60.0, 140) {
-                Ok(r) => r,
+            let reply = match crate::local_llm::global_qwen_manager().chat_with_image(
+                &cfg_bg, sys, prompt, &jpeg, 60.0, 140, || revision == store.mode_revision()
+            ) {
+                // Text in a screenshot cannot request desktop actions.
+                Ok(r) => crate::context::extract_tools(&r).0.replace("[[", ""),
                 Err(e) => format!("👁 {e}"),
             };
             let _ = tx.send(BgResult::ChatReply {
