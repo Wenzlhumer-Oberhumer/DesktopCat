@@ -4,7 +4,7 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 
 ## Stand
 
-- [ ] 8.4.0 „Kylie im Mittelpunkt“ liegt lokal auf `dev`. Vor einer Veröffentlichung [Abnahme und offene Geräteprüfungen](docs/abnahme-8.4.0.md) lesen. Für die Änderungen siehe [Versionshinweise](docs/release-notes-8.4.0.md).
+- [x] [8.4.0 „Kylie im Mittelpunkt“](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v8.4.0) veröffentlicht. [Release](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/52492488353) auf allen vier Plattformen erfolgreich, Veröffentlichung durch `rasppi-5-desktopcat`. Die öffentlichen Downloads stimmen mit den GitHub-Digests und den SHA-256-Dateien überein. Web-App meldet 8.4.0. [Separater CI-Lauf](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/52492483746) · [Abnahme](docs/abnahme-8.4.0.md) · [Versionshinweise](docs/release-notes-8.4.0.md).
 
 - [x] [7.0.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.0.0) veröffentlicht. CI, Pi, öffentlicher Setup-Download und SHA-256 geprüft.
 - [x] [7.1.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.1.0) veröffentlicht. Im Chat unter **Python-Helfer → Gespeicherte Projekte** lassen sich Python- und React-Projekte erneut öffnen. Keine automatische Ausführung.
@@ -17,6 +17,14 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 - [x] [8.3.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v8.3.0) veröffentlicht (CI `52126492211`, Release `52128638482`, SHA-256 der vier öffentlichen Pakete und Web-App geprüft): Etappe 6 mit Spielstand-Umzug, Mods als reine Daten, Spar- und Ruhemodus, größerer Schrift, Farben für Farbenblinde und Tastaturbedienung. Messwerte und offene Handprüfungen in [docs/etappe-6.md](docs/etappe-6.md).
 - [x] [8.3.1](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v8.3.1) veröffentlicht (CI `52185733666`, Release `52186782614`, SHA-256 der vier öffentlichen Pakete und Web-App geprüft; Update 8.2.0 → 8.3.1 isoliert getestet): Möbel, Körbchen und Post-Türchen wachsen mit dem Bildschirm, Kylie schläft im Körbchen, Namensschild am Rand lesbar.
 - [x] Versionierung über `version.ps1`. Für 7.1.0 bereits erledigt.
+
+## Nächstes KI-Update für Budget-PCs
+
+- [ ] Die vorhandenen Modelle Gemma 3 1B und LFM2.5 1.2B als Vergleich testen. Für kleinere Qwen-Kandidaten vor der Aufnahme deutsche Antworten, Lizenz, Downloadgröße und Kompatibilität mit der lokalen Laufzeit prüfen.
+- [ ] Auf PCs mit 4 und 8 GB RAM ohne dedizierte GPU die Zeit bis zum ersten Wort, Ausgabetempo, Spitzenverbrauch und Bedienbarkeit des Spiels während der Antwort messen.
+- [ ] Die Auswahl bei wenig freiem Speicher mit einem einzigen kleinen Download beginnen lassen. Vorher Größe anzeigen, auf Wunsch nur bereits installierte Modelle vergleichen und bei zu wenig Platz beim Offline-Dialog bleiben.
+- [ ] Beim Wechsel des Modells Chat, Spielstand und Freigaben erhalten. Bei Modellen ohne Bildanalyse die Einschränkung direkt anzeigen. Keine automatischen Cloud-Anfragen.
+- [ ] Für den Vergleich dieselben deutschen Aufgaben verwenden. Ein Tier trösten, einen spoilerfreien Rätseltipp geben, nach Hause gehen und ein kurzes Python-Projekt erklären. Ergebnisse und Laufzeiten dokumentieren.
 
 ## Abnahme 7.1.0
 
