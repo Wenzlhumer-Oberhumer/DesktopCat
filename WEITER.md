@@ -18,7 +18,9 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 - [x] [8.3.1](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v8.3.1) veröffentlicht (CI `52185733666`, Release `52186782614`, SHA-256 der vier öffentlichen Pakete und Web-App geprüft; Update 8.2.0 → 8.3.1 isoliert getestet): Möbel, Körbchen und Post-Türchen wachsen mit dem Bildschirm, Kylie schläft im Körbchen, Namensschild am Rand lesbar.
 - [x] Versionierung über `version.ps1`. Für 7.1.0 bereits erledigt.
 
-## 8.5.0 · Budget-PCs · lokale Abnahme
+## 8.5.0 · Budget-PCs
+
+- [x] [8.5.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v8.5.0) für vier Plattformen über den Pi veröffentlicht. [Release und Pages](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/52498486617) bestanden, alle öffentlichen Pakete mit GitHub und SHA-256-Dateien verglichen. Separater macOS-CI-Job abgebrochen, macOS-Release-Build erfolgreich.
 
 - [x] Gemma 3 1B und LFM2.5 1.2B mit Qwen3 0.6B und Qwen3 1.7B verglichen. [Messwerte und Grenzen](docs/qa-8.5.0.md) · [Versionshinweise](docs/release-notes-8.5.0.md).
 - [ ] Auf PCs mit 4 und 8 GB RAM ohne dedizierte GPU die Zeit bis zum ersten Wort, Ausgabetempo, Spitzenverbrauch und Bedienbarkeit des Spiels während der Antwort messen.
@@ -42,11 +44,11 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 - [x] (7.2.0) **Dialoge öffnen nicht beim ersten Start.** Gesehen am 20.12. mit frischem Profil (`DESKTOPCAT_DATA_DIR`): Nach „Los geht's“ im Onboarding öffneten weder Post (inklusive automatischem Ei-Angebot) noch Kylies Welt oder Einstellungen. Kylie lief weiter. Parallel lud der erste KI-Leistungstest Gemma 4 E2B (2,5 GB). Nach einem Neustart öffnete die Post sofort. Verdacht: Der Dialog-Thread blockiert beim ersten Life-Frame, solange der Leistungstest läuft (Sperren in `local_llm` / `Config` / `MemoryStore` prüfen). Der Headless-Test `fresh_profile_first_open_does_not_hang` deckt es noch nicht ab. Nachstellen: frisches Profil, Onboarding durchklicken, sofort „Post“ im Rechtsklickmenü wählen.
 - [x] (7.2.0) **Zweite Review-Runde der Story-Welle** wurde abgebrochen, bevor ihre Funde gegengeprüft waren. Die 29 Funde der ersten Runde sind in `68ae5a0` behoben. Eine Runde über `git diff 05872b4..68ae5a0` (Engine, Story-UI, Hooks, Wirtschaft, Inhalte) prüft, ob diese Fixes neue Fehler eingebaut haben.
 
-- [ ] Im deutschen React-Formular „JSON object required“ verständlich übersetzen. Nach Stopp statt „Failed to fetch“ erklären, wie das Werkzeug erneut gestartet wird. Beide Fälle in Edge auf Deutsch und Englisch prüfen.
+- [x] React-Formular mit tests/react-form.cjs in Edge 159 auf Deutsch und Englisch geprüft. Die vorhandenen Meldungen für ungültige Eingaben und gestoppte Werkzeuge funktionieren.
 - [ ] Frisches Windows ohne Python, Node und npm testen. Installation ablehnen, erneut anfordern, erlauben und nach Neustart offline arbeiten.
 - [x] React 18.3.1 mit npm im leeren Profil installiert und mit der Rust-Laufzeit in Edge auf Deutsch und Englisch getestet. Nach Stopp erreichte der alte Tab den Server nicht mehr. Details in [Laufzeittest](docs/qa-710-runtime.md).
 - [ ] Update aus der laufenden Version testen. Vorher und danach Haustiere, Homes, Guthaben, Post und Projekte vergleichen.
-- [ ] Windows-Setup-Update mit unterbrochenem Download, falscher Prüfsumme und gesperrtem Setup prüfen. Die alte Installation und der Spielstand müssen erhalten bleiben.
+- [x] 8.5.1 prüft Verbindungsabbruch, unerwartete Größe, falsche SHA-256, gesperrte Zieldatei und erfolgreichen zweiten Versuch im isolierten Updater-Test. Das vorhandene Setup bleibt bei Fehlern erhalten. Eine laufende Installation und echte Spielstände werden bei diesem Test nicht angefasst.
 - [ ] GitHub-Runner nach längerer Pause auf Erreichbarkeit prüfen. Bei Fehlern Registrierungsstatus, Timer und Workflow-Labels vergleichen.
 - [ ] Zeitbedarf der Windows-Tests messen. Die langsamsten Oberflächentests beschleunigen und die Abdeckung beibehalten.
 
@@ -80,7 +82,7 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 
 - [ ] Projekte benennen, durchsuchen und favorisieren. Ordnernamen und gespeicherte Dateien unverändert lassen.
 - [ ] Eine neue Codefassung mit der alten vergleichen. Zurücksetzen nur nach bewusster Auswahl.
-- [ ] JSON-Eingaben im React-Formular vor dem Absenden prüfen und die fehlerhafte Stelle markieren.
+- [x] JSON-Eingaben und Markierung vor dem Absenden in Edge in beiden Sprachen geprüft.
 - [ ] Bei Modellwechsel Ladezeit, Speicherbedarf und Antworttempo im gleichen Test vergleichen.
 - [ ] Jede gelernte Erinnerung mit ihrer freigegebenen Quelle anzeigen. Beim Widerruf Behalten oder Löschen anbieten.
 - [ ] Modell-Downloads nach Verbindungsabbruch fortsetzen und vor der Aktivierung die Integrität prüfen.

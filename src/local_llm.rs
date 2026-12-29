@@ -404,10 +404,33 @@ fn plan_benchmark(hw: &Hardware, free: Option<f32>, installed: &[Model], offline
     hw.candidates().into_iter().filter(fits).collect()
 }
 
-pub fn benchmark_candidates(cfg: &Config) -> Vec<Model> {
+/// Snapshot the download choices before leaving the settings thread.
+pub struct BenchmarkPlan {
+    pub candidates: Vec<Model>,
+    pub downloads: Vec<Model>,
+    pub needs_runtime: bool,
+}
+
+impl BenchmarkPlan {
+    fn new(candidates: Vec<Model>, installed: &[Model], offline: bool, current: bool) -> Self {
+        let downloads = candidates.iter().copied()
+            .filter(|m| !offline && !installed.contains(m)).collect();
+        Self { candidates, downloads, needs_runtime: !offline && !current }
+    }
+
+    fn permits(&self, m: Model, installed: bool, current: bool, offline: bool) -> bool {
+        if !self.candidates.contains(&m) { return false; }
+        if offline { return installed; }
+        (installed || self.downloads.contains(&m)) && (current || self.needs_runtime)
+    }
+}
+
+pub fn benchmark_plan(cfg: &Config) -> BenchmarkPlan {
     let hw = Hardware::for_config(cfg);
     let installed: Vec<_> = Model::ALL.into_iter().filter(|&m| find_model(cfg, m).is_some()).collect();
-    plan_benchmark(&hw, hw.available_ram_gib(), &installed, cfg.get_bool("ai.bench_installed_only", false))
+    let offline = cfg.get_bool("ai.bench_installed_only", false);
+    let candidates = plan_benchmark(&hw, hw.available_ram_gib(), &installed, offline);
+    BenchmarkPlan::new(candidates, &installed, offline, runtime_current())
 }
 
 /// Config key for a benchmark result; ids contain dots, which would nest in the dotted path.
@@ -1114,14 +1137,14 @@ pub fn run_full_benchmark(
     cancel: Arc<AtomicBool>,
     on_progress: impl FnMut(DownloadProgress),
 ) -> Result<Model, String> {
-    run_planned_benchmark(cfg, cancel, on_progress, &benchmark_candidates(cfg))
+    run_planned_benchmark(cfg, cancel, on_progress, &benchmark_plan(cfg))
 }
 
 pub fn run_planned_benchmark(
     cfg: &Config,
     cancel: Arc<AtomicBool>,
     mut on_progress: impl FnMut(DownloadProgress),
-    allowed: &[Model],
+    allowed: &BenchmarkPlan,
 ) -> Result<Model, String> {
     if BENCH_BUSY.swap(true, Ordering::SeqCst) {
         return Err("Leistungstest läuft bereits".into());
@@ -1130,6 +1153,7 @@ pub fn run_planned_benchmark(
     impl Drop for Done {
         fn drop(&mut self) {
             global_qwen_manager().stop();
+            *BENCH_PROGRESS.lock().unwrap() = None;
             BENCH_BUSY.store(false, Ordering::SeqCst);
         }
     }
@@ -1150,8 +1174,9 @@ pub fn run_planned_benchmark(
         }
     };
     let offline = cfg.get_bool("ai.bench_installed_only", false);
-    let mut candidates = benchmark_candidates(cfg);
-    candidates.retain(|m| allowed.contains(m));
+    let hw = Hardware::for_config(cfg);
+    let free = hw.available_ram_gib();
+    let candidates: Vec<_> = allowed.candidates.iter().copied().filter(|&m| hw.fits_now(m, free)).collect();
     if candidates.is_empty() {
         return Err(crate::dialogs::bi("Kein passendes Modell oder zu wenig RAM frei.", "No suitable model or too little free RAM.").into());
     }
@@ -1165,6 +1190,10 @@ pub fn run_planned_benchmark(
             break;
         }
         let step = format!("[{}/{}] {}", i + 1, candidates.len(), m.label());
+        if !allowed.permits(m, find_model(cfg, m).is_some(), runtime_current(), offline) {
+            return Err(crate::dialogs::bi("Dateien haben sich geändert. Prüfe den Download vor einem neuen Test.",
+                "Files have changed. Review the download before testing again.").into());
+        }
         if find_model(cfg, m).is_none() && free_disk_gb(&models_dir()) < m.download_gb() + 2.0 {
             crate::app::log_line(&format!("benchmark: {} skipped, not enough disk space", m.label()));
             continue;
@@ -1180,9 +1209,9 @@ pub fn run_planned_benchmark(
                 std::thread::sleep(Duration::from_millis(200));
             }
         });
-        let res = if offline {
+        let res = if offline || (!allowed.downloads.contains(&m) && runtime_current()) {
             find_model(cfg, m).ok_or_else(|| "GGUF missing".to_string())
-        } else { download_model(cfg, m, Arc::clone(&dl_cancel), |mut p| {
+        } else { download_with_plan(cfg, m, Some(allowed), Arc::clone(&dl_cancel), |mut p| {
             p.stage = format!("{step} · {}", p.stage);
             on_progress(p);
         }) };
@@ -1827,6 +1856,16 @@ pub fn download_model(
     cfg: &Config,
     want: Model,
     cancel: Arc<AtomicBool>,
+    on_progress: impl FnMut(DownloadProgress),
+) -> Result<PathBuf, String> {
+    download_with_plan(cfg, want, None, cancel, on_progress)
+}
+
+fn download_with_plan(
+    cfg: &Config,
+    want: Model,
+    plan: Option<&BenchmarkPlan>,
+    cancel: Arc<AtomicBool>,
     mut on_progress: impl FnMut(DownloadProgress),
 ) -> Result<PathBuf, String> {
     let agent = ureq::AgentBuilder::new()
@@ -1838,6 +1877,9 @@ pub fn download_model(
 
     // 1. Download llama-server Vulkan zip if missing or too old
     if !runtime_current() {
+        if plan.is_some_and(|p| !p.needs_runtime) {
+            return Err("KI-Laufzeit fehlt. Bitte Download erneut prüfen.".into());
+        }
         global_qwen_manager().stop();
         on_progress(DownloadProgress {
             stage: "Suche llama-server Vulkan-Engine...".to_string(),
@@ -1916,6 +1958,11 @@ pub fn download_model(
     if let Some(existing) = find_model(cfg, want) {
         return Ok(existing);
     }
+    // A runtime update can take minutes. The original model may have been
+    // removed in the meantime, without permission to download it again.
+    if plan.is_some_and(|p| !p.downloads.contains(&want)) {
+        return Err("Modelldatei fehlt. Bitte Download erneut prüfen.".into());
+    }
     let quant = DEFAULT_QUANT;
     let repos: Vec<String> = want.repos().iter().map(|r| r.to_string()).collect();
 
@@ -1962,6 +2009,21 @@ pub fn download_model(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn benchmark_never_expands_a_confirmed_download() {
+        use Model::*;
+        let plan = BenchmarkPlan::new(vec![Gemma1, Qwen06], &[Gemma1], false, true);
+        assert_eq!(plan.downloads, [Qwen06]);
+        assert!(plan.permits(Qwen06, false, true, false));
+        assert!(!plan.permits(Qwen06, false, false, false));
+        assert!(!plan.permits(Qwen06, false, true, true));
+        assert!(!plan.permits(Gemma1, false, true, false));
+        assert!(!plan.permits(Qwen17, true, true, false));
+        let local = BenchmarkPlan::new(vec![Gemma1], &[Gemma1], true, false);
+        assert!(!local.needs_runtime && local.downloads.is_empty());
+        assert!(local.permits(Gemma1, true, false, true));
+    }
 
     #[test]
     fn low_memory_benchmark_respects_available_ram_and_consent() {

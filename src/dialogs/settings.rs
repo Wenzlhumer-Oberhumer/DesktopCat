@@ -774,7 +774,7 @@ fn spawn_download(st: &SettingsState, cfg: &Config, mode: DownloadMode, model: M
 }
 
 enum DownloadMode {
-    Benchmark(Vec<Model>),
+    Benchmark(local_llm::BenchmarkPlan),
     Reconcile,
     Single,
     Mmproj,
@@ -979,8 +979,9 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
             cfg.set_bool("ai.bench_installed_only", installed_only);
             cfg.save();
         }
-        let candidates = local_llm::benchmark_candidates(cfg);
-        let total: f32 = candidates.iter().filter(|&&m| !local_llm::is_downloaded(cfg, m)).map(|m| m.download_gb()).sum();
+        let plan = local_llm::benchmark_plan(cfg);
+        let candidates = &plan.candidates;
+        let total: f32 = plan.downloads.iter().map(|m| m.download_gb()).sum();
         if installed_only && !runtime {
             ui.label(bi("Für den Offline-Test zuerst die KI-Laufzeit installieren.", "Install the AI runtime first for offline testing."));
         }
@@ -991,21 +992,21 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
             ui.label(candidates.iter().map(|m| m.label()).collect::<Vec<_>>().join(" · "));
             if total > 0.0 {
                 ui.label(format!("{} ≈ {total:.2} GiB", bi("Modelldownload", "Model download")));
-            } else if installed_only {
+            } else if !plan.needs_runtime && runtime {
                 ui.label(bi("Keine Downloads.", "No downloads."));
             }
-            if !installed_only {
-                ui.small(bi("Die Laufzeit wird bei Bedarf geladen. Bereits installierte Modelle bleiben erhalten.",
-                            "The runtime is downloaded as needed. Models you already have are kept."));
+            if plan.needs_runtime {
+                ui.small(bi("Der Test lädt auch die aktuelle KI-Laufzeit. Vorhandene Modelle bleiben erhalten.",
+                            "The test also downloads the current AI runtime. Installed models are kept."));
             }
             if cfg.get_str("ai.model", "auto") != "auto" {
                 ui.small(bi("Die manuelle Auswahl bleibt aktiv. Automatisch nutzt das Testergebnis.", "Your manual choice stays active. Automatic uses the result."));
             }
-            let run = if total > 0.0 || (!runtime && !installed_only) {
+            let run = if total > 0.0 || plan.needs_runtime {
                 bi("Laden und testen", "Download and test")
             } else { bi("Test starten", "Run test") };
             if ui.add_enabled(!busy && enabled && (!installed_only || runtime), egui::Button::new(run)).clicked() {
-                spawn_download(st, cfg, DownloadMode::Benchmark(candidates), active);
+                spawn_download(st, cfg, DownloadMode::Benchmark(plan), active);
             }
         }
         ui.collapsing(bi("Modelle verwalten", "Manage models"), |ui| {

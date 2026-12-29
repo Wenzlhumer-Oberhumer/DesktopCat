@@ -348,8 +348,8 @@ pub fn download_and_verify(
     setup_url: &str,
     sha_url: &str,
     version: &str,
-    mut on_progress: impl FnMut(i32),
-    mut on_verifying: impl FnMut(),
+    on_progress: impl FnMut(i32),
+    on_verifying: impl FnMut(),
 ) -> Result<PathBuf, String> {
     if !is_trusted_url(setup_url) {
         return Err("Setup-URL ist nicht vertrauenswuerdig.".to_string());
@@ -393,7 +393,6 @@ pub fn download_and_verify(
         .map(str::to_string)
         .unwrap_or_else(|| current_platform_asset_name(version));
     let dest_file = dest_dir.join(&asset_name);
-    let temp_dest = dest_dir.join(format!("{asset_name}.part"));
 
     let resp = agent
         .get(setup_url)
@@ -404,11 +403,31 @@ pub fn download_and_verify(
         .header("Content-Length")
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(0);
-    on_progress(if total_size > 0 { 0 } else { -1 });
+    receive_setup(resp.into_reader(), total_size, &expected_hash, dest_file, on_progress, on_verifying)
+}
 
-    let mut out = std::fs::File::create(&temp_dest)
+fn receive_setup(
+    mut reader: impl Read,
+    total_size: u64,
+    expected_hash: &str,
+    dest_file: PathBuf,
+    mut on_progress: impl FnMut(i32),
+    mut on_verifying: impl FnMut(),
+) -> Result<PathBuf, String> {
+    if expected_hash.len() != 64 || !expected_hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Ungültige SHA256-Prüfsumme.".into());
+    }
+    // Concurrent downloads must never share a partial file. Close it before cleanup on Windows.
+    struct Partial(PathBuf);
+    impl Drop for Partial {
+        fn drop(&mut self) { let _ = std::fs::remove_file(&self.0); }
+    }
+    let temp_dest = dest_file.with_extension(format!("{:016x}.part", rand::random::<u64>()));
+    let file = std::fs::File::create_new(&temp_dest)
         .map_err(|e| format!("Temp-Datei anlegen fehlgeschlagen: {e}"))?;
-    let mut reader = resp.into_reader();
+    let partial = Partial(temp_dest);
+    let mut out = file;
+    on_progress(if total_size > 0 { 0 } else { -1 });
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 65536];
     let mut downloaded = 0u64;
@@ -416,15 +435,13 @@ pub fn download_and_verify(
         let n = match reader.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => n,
-            Err(e) => {
-                let _ = std::fs::remove_file(&temp_dest);
-                return Err(format!("Download fehlgeschlagen: {e}"));
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(format!("Download fehlgeschlagen: {e}")),
         };
-        if let Err(e) = out.write_all(&buf[..n]) {
-            let _ = std::fs::remove_file(&temp_dest);
-            return Err(format!("Schreibfehler: {e}"));
+        if total_size > 0 && downloaded + n as u64 > total_size {
+            return Err("Download größer als angekündigt.".into());
         }
+        out.write_all(&buf[..n]).map_err(|e| format!("Schreibfehler: {e}"))?;
         hasher.update(&buf[..n]);
         downloaded += n as u64;
         if total_size > 0 {
@@ -432,22 +449,21 @@ pub fn download_and_verify(
             on_progress(pct);
         }
     }
-    let _ = out.flush();
+    if downloaded == 0 || (total_size > 0 && downloaded != total_size) {
+        return Err("Download unvollständig. Bitte erneut versuchen.".into());
+    }
+    out.sync_all().map_err(|e| format!("Schreibfehler: {e}"))?;
     drop(out);
 
     on_verifying();
     let actual_hash = format!("{:x}", hasher.finalize()).to_lowercase();
-    if expected_hash.is_empty() || actual_hash != expected_hash {
-        let _ = std::fs::remove_file(&temp_dest);
+    if !actual_hash.eq_ignore_ascii_case(expected_hash) {
         return Err(format!(
             "SHA256-Abweichung! Erwartet: {expected_hash}, Erhalten: {actual_hash}"
         ));
     }
 
-    if dest_file.exists() {
-        let _ = std::fs::remove_file(&dest_file);
-    }
-    std::fs::rename(&temp_dest, &dest_file)
+    std::fs::rename(&partial.0, &dest_file)
         .map_err(|e| format!("Umbenennen fehlgeschlagen: {e}"))?;
     Ok(dest_file)
 }
@@ -515,6 +531,47 @@ pub fn launch_installer(_path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_failures_preserve_previous_download_and_allow_retry() {
+        let dir = std::env::temp_dir().join(format!("dc-update-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir(&dir).unwrap();
+        let dest = dir.join("setup.exe");
+        std::fs::write(&dest, b"old").unwrap();
+        let sum = sha256_hex(b"new");
+        let check_old = || {
+            assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        };
+        for (body, len, hash) in [("ne", 3, sum.as_str()), ("bad", 3, &sum), ("new", 2, &sum),
+                                  ("new", 3, "bad hash"), ("", 0, &sum)] {
+            assert!(receive_setup(body.as_bytes(), len, hash, dest.clone(), |_| {}, || {}).is_err());
+            check_old();
+        }
+        struct Disconnect;
+        impl Read for Disconnect {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::ConnectionReset.into())
+            }
+        }
+        let interrupted = b"n".as_slice().chain(Disconnect);
+        assert!(receive_setup(interrupted, 0, &sum, dest.clone(), |_| {}, || {}).is_err());
+        check_old();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let lock = std::fs::OpenOptions::new().read(true).share_mode(1).open(&dest).unwrap();
+            assert!(receive_setup(b"new".as_slice(), 3, &sum, dest.clone(), |_| {}, || {}).is_err());
+            drop(lock);
+            check_old();
+        }
+        let mut verified = false;
+        receive_setup(b"new".as_slice(), 3, &sum, dest.clone(), |_| {}, || verified = true).unwrap();
+        assert!(verified);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        std::fs::remove_file(dest).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     /// Swaps a *running* exe like a real delta update does (ping.exe copy stands in for the app).
     #[cfg(windows)]
