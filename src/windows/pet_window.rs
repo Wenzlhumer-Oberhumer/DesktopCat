@@ -76,7 +76,7 @@ impl PetState {
     }
 
     pub fn is_active_anim(self) -> bool {
-        !matches!(self, Self::Idle)
+        !matches!(self, Self::Idle | Self::Sleep)
     }
 }
 
@@ -136,6 +136,15 @@ pub struct PetPhysics {
 }
 
 impl PetPhysics {
+    fn needs_fast_frames(&self, now: Instant) -> bool {
+        self.state.is_active_anim()
+            || self.stage_k != self.stage_target
+            || (self.egg.is_some() && !self.reduced_motion && self.anim_t % 7.0 < 0.9)
+            || self.pet_hearts_until.is_some_and(|until| now < until)
+            || self.pet_wave_until.is_some_and(|until| now < until)
+            || self.landing_squash_t > 0.001
+    }
+
     pub fn new(x: f32, y: f32, scale: f32) -> Self {
         let mut rng = rand::thread_rng();
         Self {
@@ -546,15 +555,21 @@ impl PetPhysics {
                 self.pet_meter = 0.0;
                 self.last_pet_at = Some(now);
                 self.pet_hearts_until = Some(now + Duration::from_secs_f32(2.6));
-                let mut rng = rand::thread_rng();
-                self.pet_tilt_sign = if rng.gen_bool(0.5) { 1.0 } else { -1.0 };
-                if rng.gen_bool(0.65) {
+                if !self.reduced_motion && rand::thread_rng().gen_bool(0.65) {
                     self.pet_wave_until = Some(now + Duration::from_secs_f32(1.45));
                 }
                 return true;
             }
         }
         false
+    }
+
+    fn lean_into_hand(&mut self, hand_x: i32) {
+        // The entire sprite is mirrored when facing left. Keep the lean in
+        // local coordinates so the top of her head always meets the hand.
+        let half = self.window_size() as f32 * 0.5;
+        let side = ((hand_x as f32 - self.x - half) / (half * 0.36)).clamp(-1.0, 1.0);
+        self.pet_tilt_sign = if self.reduced_motion { 0.0 } else if self.facing < 0 { -side } else { side };
     }
 }
 
@@ -759,6 +774,7 @@ impl PetWindow {
                         let dy = (gy - ly) as f32;
                         let d = (dx * dx + dy * dy).sqrt();
                         if d >= 2.0 && self.physics.register_pet_motion(d) {
+                            self.physics.lean_into_hand(gx);
                             actions.push(WindowAction::Petted);
                         }
                     }
@@ -863,6 +879,11 @@ impl PetWindow {
         (0.0, 0.0)
     }
 
+    pub(crate) fn animating(&self, now: Instant) -> bool {
+        self.visible_enabled && !self.fullscreen_hidden
+            && (self.dragging || self.speaking || self.physics.needs_fast_frames(now))
+    }
+
     pub fn tick(&mut self, allow_wander: bool, actions: &mut Vec<WindowAction>) {
         let now = Instant::now();
         let dt = now.duration_since(self.last_tick).as_secs_f32().clamp(0.001, 0.08);
@@ -879,7 +900,8 @@ impl PetWindow {
             return;
         }
 
-        let monitors = all_monitors();
+        // Single-screen movement only needs the work area under this pet.
+        let monitors = if self.multi_monitor { all_monitors() } else { Vec::new() };
         let half = self.physics.window_size() / 2;
         let cur_mon = monitor_for_point(
             self.physics.x.round() as i32 + half,
@@ -947,32 +969,15 @@ impl PetWindow {
                 .step_autonomous(dt, x_min, x_max, gy, allow_wander, hour);
         }
 
-        let has_hearts = self
-            .physics
-            .pet_hearts_until
-            .map(|u| now < u)
-            .unwrap_or(false);
-        let has_wave = self
-            .physics
-            .pet_wave_until
-            .map(|u| now < u)
-            .unwrap_or(false);
-        let has_squash = self.physics.landing_squash_t > 0.001;
         let growing = self.physics.step_stage(dt);
-        let min_frame = if self.physics.state.is_active_anim()
+        let min_frame = if self.animating(now)
             || growing
-            // Fast frames only for the egg's shiver (first 0.9 s of every 7 s); the slow rock is fine at idle rate.
-            || (self.physics.egg.is_some() && !self.physics.reduced_motion && self.physics.anim_t % 7.0 < 0.9)
-            || has_hearts
-            || has_wave
-            || has_squash
-            || self.speaking
             // Riding on a dragged window or moved by a game: follow without lag.
             || self.drawn_at != (self.physics.x.round() as i32, self.physics.y.round() as i32)
         {
             Duration::from_millis(if self.physics.floor.is_some() { 16 } else { 28 })
         } else {
-            Duration::from_millis(90)
+            crate::power::resting_pet_gap(self.physics.state == PetState::Sleep)
         };
         if now.duration_since(self.last_render) < min_frame {
             return;
@@ -1124,6 +1129,58 @@ fn shaken((turns, dir, pivot, since): &mut (u32, i32, i32, Instant), x: i32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eco_petting_leans_toward_the_hand_in_either_direction() {
+        let mut p = PetPhysics::new(0.0, 0.0, 1.0);
+        let center = p.window_size() / 2;
+        for facing in [-1, 1] {
+            p.facing = facing;
+            p.lean_into_hand(center + 50);
+            assert_eq!(p.pet_tilt_sign, facing as f32);
+            p.lean_into_hand(center - 50);
+            assert_eq!(p.pet_tilt_sign, -facing as f32);
+        }
+        p.reduced_motion = true;
+        assert!(!p.register_pet_motion(60.0));
+        assert!(p.register_pet_motion(60.0));
+        p.lean_into_hand(center + 50);
+        assert_eq!(p.pet_tilt_sign, 0.0);
+        assert!(p.pet_hearts_until.is_some() && p.pet_wave_until.is_none());
+    }
+
+    #[test]
+    fn eco_preserves_interactions_and_walk_speed() {
+        let now = Instant::now();
+        let mut p = PetPhysics::new(0.0, 100.0, 1.0);
+        assert!(!p.needs_fast_frames(now));
+        p.state = PetState::Sleep;
+        assert!(!p.needs_fast_frames(now));
+        p.pet_hearts_until = Some(now + Duration::from_secs(1));
+        assert!(p.needs_fast_frames(now));
+        assert!(!p.needs_fast_frames(now + Duration::from_secs(2)));
+        p.pet_hearts_until = None;
+        p.state = PetState::Idle;
+        p.egg = Some(0.5);
+        assert!(p.needs_fast_frames(now));
+        p.reduced_motion = true;
+        assert!(!p.needs_fast_frames(now));
+        p.egg = None;
+        p.reduced_motion = false;
+        p.stage_k = 0.6;
+        assert!(p.needs_fast_frames(now));
+        p.stage_k = 1.0;
+        p.state = PetState::WalkRight;
+        p.wander_target = Some((900.0, 100.0, false));
+        assert!(p.needs_fast_frames(now));
+        for hz in [20, 30, 60] {
+            let mut walker = p.clone();
+            for _ in 0..hz * 2 {
+                walker.step_autonomous(1.0 / hz as f32, 0.0, 1000.0, 100.0, false, 12);
+            }
+            assert!((walker.x - 230.0).abs() < 0.01);
+        }
+    }
 
     #[test]
     fn shaking_needs_quick_turns_not_a_long_drag() {

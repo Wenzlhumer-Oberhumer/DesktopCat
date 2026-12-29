@@ -4,6 +4,25 @@ use super::Story;
 
 pub fn guarded_reply(st: &Story, input: &str, en: bool) -> Option<&'static str> {
     let text = input.to_lowercase();
+    if matches!(text.trim().trim_end_matches(['?', '!', '.']).trim_end(),
+        "rätseltipp" | "rätselhilfe" | "tipp zum rätsel" | "gib mir einen rätseltipp"
+        | "kannst du mir beim rätsel helfen" | "puzzle hint" | "give me a puzzle hint" | "help with my puzzle")
+    {
+        if let Some((p, scene)) = st.last_puzzle() {
+            if st.started(&scene.id) && !st.done(&scene.id) && !st.solved(&p.id) {
+                let key = format!("hint:{}", p.id);
+                let shown = st.num(&key).max(0) as usize;
+                if let Some(hint) = p.hints.get(shown) {
+                    st.set(&key, &(shown + 1).to_string());
+                    return Some(hint.get(en));
+                }
+                return Some(if en { "Shall we solve it together? Choose “Solve together” in the puzzle." }
+                    else { "Sollen wir es zusammen versuchen? Tippe im Rätsel auf „Gemeinsam lösen“." });
+            }
+        }
+        return Some(if en { "Open a puzzle in the story first. Then I can give you a hint." }
+            else { "Öffne erst ein Rätsel in der Geschichte. Dann kann ich dir einen Tipp geben." });
+    }
     let any = |words: &[&str]| words.iter().any(|w| text.contains(w));
     let bell = any(&["in der glocke", "in die glocke", "in dieser glocke", "in der großen glocke",
         "in the bell", "inside the bell", "inside that bell", "in that bell", "stille glocke", "silent bell"])
@@ -19,6 +38,25 @@ pub fn guarded_reply(st: &Story, input: &str, en: bool) -> Option<&'static str> 
             else { "Lassen wir die Siegel heil. Wenn wir bei der Post sind, schauen wir uns die Umschläge zusammen an." });
     }
     None
+}
+
+#[test]
+fn chat_hints_follow_the_open_puzzle_without_solving_it() {
+    let store = crate::game::test_store("chat_clue");
+    let st = Story::new(&store, "main");
+    let ask = || guarded_reply(&st, "Rätseltipp?", false).unwrap();
+    let empty = ask();
+    st.set("last_puzzle", "P01");
+    assert_eq!(ask(), empty);
+    st.set("scene:H04", "1");
+    let p = super::book().puzzle("P01").unwrap();
+    assert_eq!(ask(), p.hints[0].get(false));
+    assert_eq!(guarded_reply(&st, "Puzzle hint", true), Some(p.hints[1].get(true)));
+    assert!(ask().contains("Gemeinsam lösen"));
+    assert!(!st.solved("P01"));
+    assert_eq!(st.num("hint:P01"), 2);
+    st.set("scene:H04", "done");
+    assert_eq!(ask(), empty);
 }
 
 /// Optional rewordings are untrusted. Keep the written original when a variant

@@ -18,13 +18,14 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 - [x] [8.3.1](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v8.3.1) veröffentlicht (CI `52185733666`, Release `52186782614`, SHA-256 der vier öffentlichen Pakete und Web-App geprüft; Update 8.2.0 → 8.3.1 isoliert getestet): Möbel, Körbchen und Post-Türchen wachsen mit dem Bildschirm, Kylie schläft im Körbchen, Namensschild am Rand lesbar.
 - [x] Versionierung über `version.ps1`. Für 7.1.0 bereits erledigt.
 
-## Nächstes KI-Update für Budget-PCs
+## 8.5.0 · Budget-PCs · lokale Abnahme
 
-- [ ] Die vorhandenen Modelle Gemma 3 1B und LFM2.5 1.2B als Vergleich testen. Für kleinere Qwen-Kandidaten vor der Aufnahme deutsche Antworten, Lizenz, Downloadgröße und Kompatibilität mit der lokalen Laufzeit prüfen.
+- [x] Gemma 3 1B und LFM2.5 1.2B mit Qwen3 0.6B und Qwen3 1.7B verglichen. [Messwerte und Grenzen](docs/qa-8.5.0.md) · [Versionshinweise](docs/release-notes-8.5.0.md).
 - [ ] Auf PCs mit 4 und 8 GB RAM ohne dedizierte GPU die Zeit bis zum ersten Wort, Ausgabetempo, Spitzenverbrauch und Bedienbarkeit des Spiels während der Antwort messen.
-- [ ] Die Auswahl bei wenig freiem Speicher mit einem einzigen kleinen Download beginnen lassen. Vorher Größe anzeigen, auf Wunsch nur bereits installierte Modelle vergleichen und bei zu wenig Platz beim Offline-Dialog bleiben.
-- [ ] Beim Wechsel des Modells Chat, Spielstand und Freigaben erhalten. Bei Modellen ohne Bildanalyse die Einschränkung direkt anzeigen. Keine automatischen Cloud-Anfragen.
-- [ ] Für den Vergleich dieselben deutschen Aufgaben verwenden. Ein Tier trösten, einen spoilerfreien Rätseltipp geben, nach Hause gehen und ein kurzes Python-Projekt erklären. Ergebnisse und Laufzeiten dokumentieren.
+- [x] Erster Leistungstest auf kleinen PCs mit höchstens einem Modelldownload, Größenanzeige, optional nur vorhandene Modelle. Die Speicherplanung wurde mit simulierten 4 und 8 GiB geprüft.
+- [x] Modellwechsel mit Chatverlauf, Guthaben und Freigaben getestet. Modelle ohne Bildanalyse sind gekennzeichnet.
+- [x] Vier deutsche Vergleichsaufgaben im CPU-Modus getestet. Storyhinweise über „Rätseltipp“ und eindeutige Einladungen nach Hause laufen direkt über Spiellogik.
+- [ ] Auf einem schwachen Laptop fünf Minuten ruhiges Eco gegen aktives Eco vergleichen. Verbrauch, Temperatur und Reaktion bei Mausbewegungen während eines laufenden Chats protokollieren.
 
 ## Abnahme 7.1.0
 
@@ -90,6 +91,6 @@ Die Vorschläge sind noch nicht zugesagt. Wähle pro Arbeitsgang eine zusammenh�
 ## Version und Deployment
 
 1. Pro neuer Änderung in PowerShell 7 einmal `./version.ps1 minor -Title "Titel" -Notes "Änderung für Spieler"` ausführen. Für Fehlerkorrekturen `patch`, für inkompatible Änderungen `major` wählen. Dann `./version.ps1 check` und `git diff --check`.
-2. Geprüfte Dateien inklusive neuer Module und Versionsnotizen committen. Bei Release-Auftrag `git push origin dev`, dann `$tag = 'v' + (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version`, `git tag $tag` und `git push origin "refs/tags/$tag"`. Nur bei Erfolg fortfahren. Bestehende Tags nie verschieben.
+2. Jedes fertig getestete Update gemäß dauerhaftem Auftrag vom 29.12.2026 direkt über den Pi auf GitHub veröffentlichen, sofern der Nutzer nichts anderes vorgibt. Geprüfte Dateien inklusive neuer Module und Versionsnotizen committen. `git push origin dev`, dann `$tag = 'v' + (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version`, `git tag $tag` und `git push origin "refs/tags/$tag"`. Nur bei Erfolg fortfahren. Bestehende Tags nie verschieben.
 3. `gh run list -w release.yml`, danach `gh run watch RUN_ID --exit-status`. Windows baut und testet. Der Pi startet bei Bedarf, prüft die Pakete und veröffentlicht sie. Offline im Leerlauf ist normal.
 4. Bei Fehlern `gh run view RUN_ID --log-failed` und vorhandene Entwürfe prüfen. Zum Abschluss Setup öffentlich herunterladen, SHA-256 vergleichen und Downloadlink melden. Diese Liste aktualisieren.

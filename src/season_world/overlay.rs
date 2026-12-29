@@ -915,7 +915,7 @@ impl OverlayRenderer {
             })
         });
 
-        // Render overlays every frame (~60 FPS, ~20 in eco mode) (ONLY non-fullscreen monitors, reusing persistent Pixmaps!)
+        // At quiet eco cadence only every other tick needs a new fullscreen buffer.
         if !self.force_render && now.duration_since(self.last_render) < crate::power::snow_gap() {
             return;
         }

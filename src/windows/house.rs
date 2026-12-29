@@ -644,6 +644,9 @@ pub fn parse_chat_intent(msg: &str) -> Option<bool> {
         return None;
     }
     let lower = msg.to_lowercase();
+    let lower = lower.trim();
+    let lower = ["mir ist kalt.", "mir ist kalt,", "ich friere.", "ich friere,", "i'm cold."]
+        .iter().find_map(|prefix| lower.strip_prefix(prefix)).unwrap_or(lower);
     let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     if words.is_empty() || words.len() > 5 {
         return None;
@@ -1528,6 +1531,9 @@ mod tests {
             assert_eq!(parse_chat_intent(&format!("{prefix} Hause gehen?")), None);
         }
         assert_eq!(parse_chat_intent("Lass nicht nach Hause gehen"), None);
+        assert_eq!(parse_chat_intent("Mir ist kalt. Lass uns nach Hause gehen."), Some(true));
+        assert_eq!(parse_chat_intent("Ich friere, geh nicht raus!"), None);
+        assert_eq!(parse_chat_intent("Mir ist kalt. Lass uns nach Hause gehen?"), None);
         assert_eq!(parse_chat_intent("Lass nicht nach draußen gehen"), None);
     }
 

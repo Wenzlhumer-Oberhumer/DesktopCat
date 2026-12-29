@@ -188,7 +188,8 @@ pub fn ui(
     }
 
     let stacked = ui.available_width() < 235.0 || ui.available_width() < 400.0 && ui.available_height() >= 190.0;
-    egui::ScrollArea::both()
+    let scroll = if st.tab == SettingsTab::AiBrain { egui::ScrollArea::vertical() } else { egui::ScrollArea::both() };
+    scroll
         .id_salt(("settings_body_scroll", st.tab as u8))
         .min_scrolled_height(32.0)
         .max_height((ui.available_height() - if stacked { 98.0 } else { 58.0 }).max(32.0))
@@ -740,8 +741,8 @@ fn spawn_download(st: &SettingsState, cfg: &Config, mode: DownloadMode, model: M
     std::thread::spawn(move || {
         let progress = |prog| shared.lock().unwrap().progress = Some(prog);
         let msg = match mode {
-            DownloadMode::Benchmark => match local_llm::run_full_benchmark(&cfg_bg, cancel, progress) {
-                Ok(m) => format!("✅ {} · {}", bi("Gewählt", "Picked"), m.label()),
+            DownloadMode::Benchmark(allowed) => match local_llm::run_planned_benchmark(&cfg_bg, cancel, progress, &allowed) {
+                Ok(m) => format!("✅ {} · {}", bi("Testsieger", "Best result"), m.label()),
                 Err(e) => format!("❌ {e}"),
             },
             DownloadMode::Reconcile => match local_llm::reconcile_installed_model(&cfg_bg, cancel, progress) {
@@ -772,17 +773,114 @@ fn spawn_download(st: &SettingsState, cfg: &Config, mode: DownloadMode, model: M
     });
 }
 
-#[derive(Clone, Copy)]
 enum DownloadMode {
-    Benchmark,
+    Benchmark(Vec<Model>),
     Reconcile,
     Single,
     Mmproj,
 }
 
+fn ai_presets(hw: &Hardware, cfg: &Config) -> [Option<Model>; 3] {
+    let fits = Model::ALL.into_iter().filter(|&m| hw.can_load(m));
+    let small = fits.clone().min_by(|a, b| a.download_gb().total_cmp(&b.download_gb()));
+    let speed = |m| cfg.get_f64(&local_llm::bench_key_for(cfg, m), 0.0);
+    let fast = fits.clone().map(|m| (m, speed(m)))
+        .filter(|(_, tps)| tps.is_finite() && *tps > 0.0)
+        .max_by(|a, b| a.1.total_cmp(&b.1)).map(|(m, _)| m);
+    let detailed = fits.rev().find(|&m| !hw.is_too_heavy(m, Some(speed(m))));
+    [fast.or(small), detailed.or(small), small]
+}
+
+fn ai_preferences(ui: &mut egui::Ui, cfg: &Config, st: &mut SettingsState) -> bool {
+    let mut enabled = cfg.get_bool("ai.enabled", true);
+    let mut cpu = cfg.get_bool("ai.cpu_only", false) || st.gpu_layers == 0;
+    let mut changed = ui.checkbox(&mut enabled, bi("Lokale KI aktivieren", "Enable local AI")).changed();
+    if ui.checkbox(&mut cpu, bi("Nur CPU verwenden", "Use CPU only")).changed() {
+        cfg.set_bool("ai.cpu_only", cpu);
+        if !cpu && st.gpu_layers == 0 {
+            st.gpu_layers = 99;
+            st.apply_ai_to_cfg(cfg);
+        }
+        changed = true;
+    }
+    let hw = Hardware::for_config(cfg);
+    let pc = Hardware::detect();
+    let ram = match pc.available_ram_gib() {
+        Some(free) => format!("{free:.1} GiB RAM {}", bi("frei", "free")),
+        None => bi("Freier RAM unbekannt", "Available RAM unknown").to_string(),
+    };
+    ui.label(RichText::new(ram).strong());
+    ui.small(pc.summary());
+    if cpu {
+        ui.small(bi("Die KI nutzt nur den Arbeitsspeicher. Antworten können länger dauern.",
+                    "AI uses system memory only. Replies may take longer."));
+    }
+    if !enabled {
+        ui.label(bi("Spiel und lokale Befehle bleiben verfügbar.", "You can still play and use local commands."));
+    } else if hw.budget_pc() {
+        ui.label(bi(
+            "Wenig Speicher? Das kleinste Modell lässt mehr Platz für andere Programme. Vision benötigt zusätzlichen Speicher.",
+            "Low on memory? The smallest model leaves more room for other apps. Vision needs extra memory.",
+        ));
+    }
+    let choice = cfg.get_str("ai.model", "auto");
+    let mut next = choice.clone();
+    ui.separator();
+    ui.strong(bi("Wie möchtest du chatten?", "How would you like to chat?"));
+    let labels = [
+        bi("Schnelle Antworten", "Fast replies"),
+        bi("Ausführliche Gespräche", "Detailed chats"),
+        bi("Wenig Speicher", "Low memory"),
+    ];
+    let presets = ai_presets(&hw, cfg);
+    ui.horizontal_wrapped(|ui| {
+        for (title, model) in labels.into_iter().zip(presets) {
+            if let Some(m) = model {
+                if ui.button(title).on_hover_text(format!("{} · {:.2} GiB", m.label(), m.download_gb())).clicked() {
+                    next = m.id().into();
+                }
+            }
+        }
+        if ui.selectable_label(next == "auto", bi("Automatisch", "Automatic")).clicked() {
+            next = "auto".into();
+        }
+    });
+    if presets[0] == presets[2] && presets[0].is_some() {
+        ui.small(bi("Für schnelle Antworten empfehlen wir hier das kleinste Modell.",
+                    "We recommend the smallest model for fast replies here."));
+    }
+    ui.collapsing(bi("Alle Modelle und GPU", "All models and GPU"), |ui| {
+        ui.small(bi("Modellwahl startet keinen Download. Größen für Q4_K_M.", "Choosing a model does not download it. Sizes are for Q4_K_M."));
+        if !cpu {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(bi("GPU-Schichten (99 = alle)", "GPU layers (99 = all)"));
+                if ui.add(egui::DragValue::new(&mut st.gpu_layers).range(1..=99)).changed() {
+                    st.apply_ai_to_cfg(cfg);
+                    changed = true;
+                }
+            });
+        }
+        for m in Model::ALL {
+            let tps = cfg.get_f64(&local_llm::bench_key_for(cfg, m), 0.0);
+            let mut line = format!("{} · {:.2} GiB", m.label(), m.download_gb());
+            if local_llm::is_downloaded(cfg, m) { line += bi(" · installiert", " · installed"); }
+            if m.supports_vision() { line += " · Vision"; }
+            if tps > 0.0 { line += &format!(" · {tps:.1} tok/s"); }
+            if !hw.can_load(m) { line += bi(" · zu groß", " · too large"); }
+            ui.selectable_value(&mut next, m.id().to_owned(), line);
+        }
+    });
+    let restart = changed || next != choice;
+    if restart {
+        cfg.set_bool("ai.enabled", enabled);
+        cfg.set_str("ai.model", &next);
+        cfg.save();
+        st.ai_test_shared.lock().unwrap().result = None;
+    }
+    restart
+}
+
 fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut SettingsState) {
-    let hw = Hardware::detect();
-    let active = local_llm::selected_model(cfg);
     let mut dl = st.dl_shared.lock().unwrap().clone();
     let bench_busy = local_llm::BENCH_BUSY.load(Ordering::Relaxed);
     if bench_busy {
@@ -790,163 +888,154 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
         dl.active = true;
         dl.progress = local_llm::BENCH_PROGRESS.lock().unwrap().clone();
     }
-
+    let testing = st.ai_test_shared.lock().unwrap().active;
+    let busy = dl.active || testing;
+    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
     section_card(ui, |ui| {
-        ui.label(RichText::new(bi("🧠 KI-Modell (100 % lokal)", "🧠 AI model (100% local)")).strong().color(COL_TEXT()));
-        ui.label(RichText::new(hw.summary()).color(COL_MUTED()).size(12.0));
-        ui.add_space(4.0);
-        let choice = cfg.get_str("ai.model", "auto");
-        let auto_label = if choice == "auto" {
-            format!("✨ {} → {}", bi("Automatisch", "Automatic"), active.label())
-        } else {
-            bi("Automatisch", "Automatic").to_string()
-        };
-        let mut new_choice = choice.clone();
-        let fits = Model::ALL.into_iter().filter(|&m| hw.can_load(m));
-        let small = fits.clone().min_by(|a,b| a.download_gb().total_cmp(&b.download_gb()));
-        let measured = fits.clone()
-            .map(|m| (m, cfg.get_f64(&local_llm::bench_key(m), 0.0)))
-            .filter(|(_, tps)| tps.is_finite() && *tps > 0.0)
-            .max_by(|a,b| a.1.total_cmp(&b.1));
-        let detailed = fits.filter(|&m| !hw.is_too_heavy(m, Some(cfg.get_f64(&local_llm::bench_key(m), 0.0)))).next_back();
-        ui.add_enabled_ui(!dl.active, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (title, model) in [
-                    (bi("Schnelle Antworten", "Fast replies"), measured.map(|v| v.0).or(small)),
-                    (bi("Ausführliche Gespräche", "Detailed chats"), detailed.or(small)),
-                    (bi("Wenig Speicher", "Low memory"), small),
-                ] {
-                    if let Some(m) = model {
-                        if ui.button(title).on_hover_text(format!("{} · {:.1} GB", m.label(), m.download_gb())).clicked() {
-                            new_choice = m.id().to_owned();
-                        }
-                    }
-                }
-            });
-        });
-        if measured.is_none() {
-            ui.small(bi("Ohne Tempotest wählen schnelle Antworten das kleinste passende Modell.", "Until you run a speed test, fast replies use the smallest model that fits."));
+        if ui.add_enabled_ui(!busy, |ui| ai_preferences(ui, cfg, st)).inner {
+            global_qwen_manager().stop();
         }
-        ui.collapsing(format!("{} · {}", bi("Modell wählen", "Choose model"), active.label()), |ui| {
-        ui.add_enabled_ui(!dl.active, |ui| {
-        egui::ComboBox::from_id_salt("ai_model_pick")
-            .width(ui.available_width().min(320.0))
-            .selected_text(Model::from_id(&choice).map_or(auto_label.clone(), |m| m.label().to_string()))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut new_choice, "auto".to_string(), &auto_label);
-                for m in Model::ALL {
-                    let tps = cfg.get_f64(&local_llm::bench_key(m), 0.0);
-                    let mut line = format!("{} ({}) · {:.1} GB", m.label(), m.family(), m.download_gb());
-                    if m.supports_vision() {
-                        line += " · 👁";
-                    }
-                    if tps > 0.0 {
-                        line += &format!(" · {tps:.0} tok/s");
-                    }
-                    if m.is_light() {
-                        line += bi(" · leicht, für schwache Laptops", " · light, for weak laptops");
-                    }
-                    if local_llm::is_downloaded(cfg, m) {
-                        line += " ✓";
-                    }
-                    if !hw.can_load(m) {
-                        line += bi(" · zu groß", " · too big");
-                    }
-                    ui.selectable_value(&mut new_choice, m.id().to_string(), line);
-                }
-            });
-        });
-        });
-        if new_choice != choice {
-            cfg.set_str("ai.model", &new_choice);
-            cfg.save();
-            if !bench_busy {
-                global_qwen_manager().stop();
+    });
+
+    let hw = Hardware::for_config(cfg);
+    let active = local_llm::selected_model(cfg);
+    let installed = local_llm::is_downloaded(cfg, active);
+    let runtime = local_llm::find_llama_server_exe().is_some();
+    let enabled = cfg.get_bool("ai.enabled", true);
+    let ready = enabled && installed && runtime;
+    let status = global_qwen_manager().status(cfg);
+    section_card(ui, |ui| {
+        ui.label(RichText::new(format!("{} · {:.2} GiB", active.label(), active.download_gb())).strong().color(COL_TEXT()));
+        let badge = match status {
+            _ if !enabled => bi("KI ausgeschaltet", "AI switched off"),
+            _ if !installed => bi("Modell fehlt", "Model not installed"),
+            _ if !runtime => bi("KI-Laufzeit fehlt", "AI runtime missing"),
+            LocalStatus::RunningGpu => bi("Läuft auf der Grafikkarte", "Running on the GPU"),
+            LocalStatus::RunningCpu => bi("Läuft auf der CPU", "Running on the CPU"),
+            LocalStatus::ReadyStopped => bi("Bereit für den nächsten Chat", "Ready for your next chat"),
+            LocalStatus::MissingRuntimeOrModel => bi("Installation unvollständig", "Incomplete installation"),
+        };
+        ui.label(badge);
+        if matches!(active, Model::Qwen06 | Model::Qwen17) {
+            ui.small(bi("Für kurze Gespräche. Deutsch und knifflige Fragen gelingen nicht immer. Bei Spielrätseln hilft „Rätseltipp“.",
+                        "For short chats. It can struggle with German or complex questions. Try “Puzzle hint” for story puzzles."));
+        }
+        if !hw.can_load(active) {
+            ui.colored_label(COL_ERR(), bi("Zu wenig Speicher für dieses Modell. Wähle ein kleineres.", "Not enough memory for this model. Choose a smaller one."));
+        }
+        if !dl.active && (!installed || !runtime) {
+            let button = if installed {
+                bi("Laufzeit laden", "Download runtime").to_owned()
+            } else {
+                format!("{} · {:.2} GiB", bi("Modell laden", "Download model"), active.download_gb())
+            };
+            ui.small(bi("Die KI-Laufzeit wird bei Bedarf mitgeladen.", "The AI runtime is downloaded as needed."));
+            if ui.add_enabled(enabled && !testing && hw.can_load(active), egui::Button::new(button)).clicked() {
+                spawn_download(st, cfg, DownloadMode::Single, active);
             }
         }
-
-        ui.add_space(6.0);
-        let candidates = hw.candidates();
-        let total: f32 = candidates.iter().filter(|m| !local_llm::is_downloaded(cfg, **m)).map(|m| m.download_gb()).sum();
-        ui.label(RichText::new(if is_en() {
-            format!("Performance test: downloads and measures all {} models that fit this PC (≈{total:.0} GB), keeps the best fluent one (≥ {} tok/s) and deletes the rest.", candidates.len(), local_llm::FLUENT_TPS)
+        let vision = active.supports_vision();
+        let projector = vision && local_llm::find_mmproj(active).is_some();
+        let hint = if !vision {
+            bi("Nur Text. Dieses Modell unterstützt keine Bildanalyse.", "Text only. This model does not support Vision.")
+        } else if !ready {
+            bi("Vision benötigt eine aktive KI mit Modell und Laufzeit.", "Vision requires an enabled AI, a model and the runtime.")
+        } else if !projector {
+            bi("Vision ist optional. Das Bildmodul (mmproj) fehlt.", "Vision is optional. The image module (mmproj) is missing.")
         } else {
-            format!("Leistungstest: lädt und misst alle {} Modelle, die auf diesen PC passen (≈{total:.0} GB), behält das beste flüssige (≥ {} Tok/s) und löscht den Rest.", candidates.len(), local_llm::FLUENT_TPS)
-        }).color(COL_MUTED()).size(12.0));
-
+            bi("Vision bereit. Strg+Alt+V öffnet eine Vorschau vor der Analyse.", "Vision ready. Ctrl+Alt+V opens a preview before analysis.")
+        };
+        ui.label(hint);
+        if !busy && vision && ready && hw.can_load(active) && !projector && ui.button(bi("Bildmodul laden", "Download Vision module")).clicked() {
+            spawn_download(st, cfg, DownloadMode::Mmproj, active);
+        }
         if dl.active {
             ctx.request_repaint_after(Duration::from_millis(120));
-            match dl.progress {
-                Some(p) => {
-                    let frac = if p.total > 0 { (p.downloaded as f32 / p.total as f32).clamp(0.0, 1.0) } else { 0.0 };
-                    ui.label(format!("{} ({:.0} / {:.0} MB)", p.stage, p.downloaded as f64 / 1_048_576.0, p.total as f64 / 1_048_576.0));
-                    ui.add(ProgressBar::new(frac).fill(COL_ACCENT()).show_percentage().animate(p.total == 0));
+            if let Some(p) = dl.progress {
+                ui.label(p.stage);
+                if p.total > 0 {
+                    let frac = (p.downloaded as f32 / p.total as f32).clamp(0.0, 1.0);
+                    ui.label(format!("{:.0} / {:.0} MiB   ·   {:.0} %", p.downloaded as f64 / 1_048_576.0, p.total as f64 / 1_048_576.0, frac * 100.0));
+                    ui.add(ProgressBar::new(frac).fill(COL_ACCENT()));
                 }
-                None => {
-                    ui.label(bi("Bereite vor…", "Preparing…"));
-                }
+            } else {
+                ui.label(bi("Bereite vor…", "Preparing…"));
             }
             if ui.button(bi("Abbrechen", "Cancel")).clicked() {
-                if let Some(ref c) = dl.cancel {
-                    c.store(true, Ordering::Relaxed);
-                }
-                local_llm::BENCH_CANCEL.store(bench_busy, Ordering::Relaxed);
+                if let Some(ref c) = dl.cancel { c.store(true, Ordering::Relaxed); }
+                if bench_busy { local_llm::BENCH_CANCEL.store(true, Ordering::Relaxed); }
             }
-        } else {
-            ui.horizontal_wrapped(|ui| {
-                if accent_button(ui, bi("🏁 Leistungstest starten", "🏁 Run performance test")).clicked() {
-                    spawn_download(st, cfg, DownloadMode::Benchmark, active);
-                }
-                if ui.button(bi("🔄 Für diesen PC optimieren", "🔄 Optimize for this PC")).clicked() {
-                    cfg.set_str("ai.reconciled_catalog", "");
-                    cfg.save();
-                    spawn_download(st, cfg, DownloadMode::Reconcile, active);
-                }
-                if !local_llm::is_downloaded(cfg, active)
-                    && ui.button(format!("⬇ {} {}", active.label(), bi("laden", "download"))).clicked()
-                {
-                    spawn_download(st, cfg, DownloadMode::Single, active);
-                }
-                if active.supports_vision()
-                    && local_llm::is_downloaded(cfg, active)
-                    && local_llm::find_mmproj(active).is_none()
-                    && ui.button(bi("👁 Vision (mmproj) laden", "👁 Download Vision (mmproj)")).clicked()
-                {
-                    spawn_download(st, cfg, DownloadMode::Mmproj, active);
-                }
-                let spare: Vec<Model> = Model::ALL.into_iter().filter(|&m| m != active && local_llm::managed_download(cfg, m).is_some()).collect();
-                if !spare.is_empty() && ui.button(bi("🧹 Andere Modelle löschen", "🧹 Delete other models")).clicked() {
-                    for m in spare {
-                        local_llm::delete_model(cfg, m);
-                    }
-                }
-            });
-            if active.supports_vision() {
-                let v_txt = if local_llm::find_mmproj(active).is_some() {
-                    bi("👁 Vision bereit — nutze „Schau mal!“ im Chat oder Strg+Alt+V.", "👁 Vision ready — use “Take a look!” in chat or Ctrl+Alt+V.")
-                } else {
-                    bi("👁 Vision optional verfügbar (mmproj kann oben geladen werden).", "👁 Vision optionally available (download mmproj above).")
-                };
-                ui.label(RichText::new(v_txt).color(COL_MUTED()).size(11.5));
-            }
-            if !dl.last_message.is_empty() {
-                ui.label(RichText::new(&dl.last_message).color(COL_MUTED()));
-            }
+        } else if !dl.last_message.is_empty() {
+            ui.label(&dl.last_message);
         }
     });
 
     section_card(ui, |ui| {
-        let status = global_qwen_manager().status(cfg);
-        let badge = match status {
-            LocalStatus::RunningGpu => bi("🟢 Läuft auf der Grafikkarte", "🟢 Running on the GPU"),
-            LocalStatus::RunningCpu => bi("🟡 Läuft auf der CPU", "🟡 Running on the CPU"),
-            LocalStatus::ReadyStopped => bi("🔵 Bereit (schläft bis zum nächsten Chat)", "🔵 Ready (sleeping until the next chat)"),
-            LocalStatus::MissingRuntimeOrModel => bi("🔴 Noch nicht heruntergeladen", "🔴 Not downloaded yet"),
-        };
-        ui.label(RichText::new(format!("{} · {badge}", active.label())).strong().color(COL_TEXT()));
+        ui.strong(bi("Leistungstest", "Performance test"));
+        let mut installed_only = cfg.get_bool("ai.bench_installed_only", false);
+        if ui.add_enabled(!busy, egui::Checkbox::new(&mut installed_only, bi(
+            "Nur installierte Modelle testen", "Test installed models only",
+        ))).changed() {
+            cfg.set_bool("ai.bench_installed_only", installed_only);
+            cfg.save();
+        }
+        let candidates = local_llm::benchmark_candidates(cfg);
+        let total: f32 = candidates.iter().filter(|&&m| !local_llm::is_downloaded(cfg, m)).map(|m| m.download_gb()).sum();
+        if installed_only && !runtime {
+            ui.label(bi("Für den Offline-Test zuerst die KI-Laufzeit installieren.", "Install the AI runtime first for offline testing."));
+        }
+        if candidates.is_empty() {
+            ui.label(bi("Kein Modell zum Testen verfügbar. Prüfe den freien Speicher und die installierten Modelle.",
+                        "No models available to test. Check free memory and installed models."));
+        } else {
+            ui.label(candidates.iter().map(|m| m.label()).collect::<Vec<_>>().join(" · "));
+            if total > 0.0 {
+                ui.label(format!("{} ≈ {total:.2} GiB", bi("Modelldownload", "Model download")));
+            } else if installed_only {
+                ui.label(bi("Keine Downloads.", "No downloads."));
+            }
+            if !installed_only {
+                ui.small(bi("Die Laufzeit wird bei Bedarf geladen. Bereits installierte Modelle bleiben erhalten.",
+                            "The runtime is downloaded as needed. Models you already have are kept."));
+            }
+            if cfg.get_str("ai.model", "auto") != "auto" {
+                ui.small(bi("Die manuelle Auswahl bleibt aktiv. Automatisch nutzt das Testergebnis.", "Your manual choice stays active. Automatic uses the result."));
+            }
+            let run = if total > 0.0 || (!runtime && !installed_only) {
+                bi("Laden und testen", "Download and test")
+            } else { bi("Test starten", "Run test") };
+            if ui.add_enabled(!busy && enabled && (!installed_only || runtime), egui::Button::new(run)).clicked() {
+                spawn_download(st, cfg, DownloadMode::Benchmark(candidates), active);
+            }
+        }
+        ui.collapsing(bi("Modelle verwalten", "Manage models"), |ui| {
+            if !hw.budget_pc() && !installed_only && st.gpu_layers > 0
+                && !cfg.get_bool("ai.cpu_only", false) && cfg.get_str("ai.model", "auto") == "auto" {
+                ui.label(bi("Optimieren kann weitere Modelle laden und frühere Downloads entfernen.", "Optimising can download more models and remove earlier downloads."));
+                if ui.add_enabled(!busy && enabled, egui::Button::new(bi("Für diesen PC optimieren", "Optimise for this PC"))).clicked() {
+                    cfg.set_str("ai.reconciled_catalog", "");
+                    cfg.save();
+                    spawn_download(st, cfg, DownloadMode::Reconcile, active);
+                }
+            }
+            let spare: Vec<Model> = Model::ALL.into_iter().filter(|&m| m != active && local_llm::managed_download(cfg, m).is_some()).collect();
+            if spare.is_empty() {
+                ui.label(bi("Keine weiteren Downloads.", "No other downloads."));
+            } else {
+                ui.label(spare.iter().map(|m| m.label()).collect::<Vec<_>>().join(" · "));
+                if ui.add_enabled(!busy, egui::Button::new(bi("Diese Modelle löschen", "Delete these models"))).clicked() {
+                    for m in spare {
+                        local_llm::delete_model(cfg, m);
+                    }
+                }
+            }
+        });
+    });
+
+    section_card(ui, |ui| {
         let test = st.ai_test_shared.lock().unwrap().clone();
         ui.horizontal_wrapped(|ui| {
-            if ui.add_enabled(!test.active, egui::Button::new(bi("🧪 KI jetzt testen", "🧪 Test AI now"))).clicked() {
+            if ui.add_enabled(!busy && ready && hw.can_load(active), egui::Button::new(bi("🧪 KI jetzt testen", "🧪 Test AI now"))).clicked() {
                 st.apply_ai_to_cfg(cfg);
                 cfg.save();
                 {
@@ -981,7 +1070,7 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
                 let secs = test.started_at.map_or(0.0, |t| t.elapsed().as_secs_f64());
                 ui.label(RichText::new(format!("⏳ {} ({secs:.1}s)", bi("Denke nach…", "Thinking…"))).color(COL_ACCENT_TEXT()));
             }
-            if !local_llm::BENCH_BUSY.load(Ordering::Relaxed)
+            if !busy
                 && matches!(status, LocalStatus::RunningGpu | LocalStatus::RunningCpu)
                 && ui.button(bi("⏹ Speicher freigeben", "⏹ Free memory")).clicked()
             {
@@ -995,13 +1084,9 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
             };
         }
         ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(bi("GPU-Layers (99 = alles auf GPU, 0 = nur CPU):", "GPU layers (99 = all on GPU, 0 = CPU only):"));
-            ui.add(egui::DragValue::new(&mut st.gpu_layers).range(0..=99));
-        });
         ui.label(RichText::new(bi(
-            "💤 Die KI läuft nur beim Chatten und wird 1 Minute nach der letzten Antwort beendet. Es gibt keine Cloud-Verbindung.",
-            "💤 The AI only runs while chatting and stops 1 minute after the last reply. There is no cloud connection.",
+            "Die KI antwortet auf deinem PC und gibt den Speicher bei Inaktivität automatisch frei.",
+            "AI replies are generated on your PC. Memory is released automatically when idle.",
         )).color(COL_MUTED()).size(12.0));
         ui.add_space(6.0);
         for (key, de, en) in [
@@ -1016,6 +1101,122 @@ fn ai_tab(ui: &mut egui::Ui, ctx: &egui::Context, cfg: &Config, st: &mut Setting
             }
         }
     });
+}
+
+#[cfg(test)]
+mod ai_settings_tests {
+    use super::*;
+
+    #[test]
+    fn budget_presets_ignore_oversized_results() {
+        let store = crate::game::test_store("ai_settings_budget");
+        let path = store.path.with_file_name("config.json");
+        std::fs::write(&path, "{}").unwrap();
+        let cfg = Config::load(path);
+        let hw = Hardware { ram: 4 << 30, vram: 0, threads: 2 };
+        let [fast, detailed, small] = ai_presets(&hw, &cfg);
+        assert_eq!(fast, small);
+        assert_eq!(small, Some(Model::Qwen06));
+        assert_eq!(detailed, Some(Model::Gemma1));
+        cfg.set_bool("ai.cpu_only", true);
+        cfg.set_f64(&local_llm::bench_key_for(&cfg, Model::Gemma1), 14.0);
+        cfg.set_f64(&local_llm::bench_key_for(&cfg, Model::Gemma31), 80.0);
+        assert_eq!(ai_presets(&hw, &cfg), [Some(Model::Gemma1), detailed, small]);
+        cfg.set_bool("ai.cpu_only", false);
+        assert_eq!(ai_presets(&hw, &cfg)[0], small);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn model_buttons_preserve_chat_progress_and_permissions() {
+        let store = crate::game::test_store("ai_settings_switch");
+        let path = store.path.with_file_name("config.json");
+        let cfg = Config::load(path.clone());
+        cfg.set_str("ai.model", Model::Gemma1.id());
+        cfg.set_bool("learning.chat", true);
+        cfg.set_bool("learning.screen", false);
+        store.add_message("user", "Hallo Kylie!", "cat_mochi");
+        store.add_message("assistant", "Hallo!", "cat_mochi");
+        store.set_stat("treats", "27");
+        let before = store.recent_messages(5);
+        assert!(!before.is_empty());
+        let mut st = SettingsState::from_cfg(&cfg);
+        let ctx = egui::Context::default();
+        let mut render = |events| {
+            ctx.run(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(740.0, 600.0))),
+                events, ..Default::default()
+            }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| { ai_preferences(ui, &cfg, &mut st); });
+            })
+        };
+        for (label, id) in [(bi("Wenig Speicher", "Low memory"), Model::Qwen06.id()),
+                            (bi("Automatisch", "Automatic"), "auto")] {
+            let output = render(vec![]);
+            let pos = output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label => Some(t.galley.rect.center() + t.pos.to_vec2()),
+                _ => None,
+            }).unwrap();
+            for pressed in [true, false] {
+                render(vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                    pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+                }]);
+            }
+            let loaded = Config::load(path.clone());
+            assert_eq!(loaded.get_str("ai.model", ""), id);
+            assert!(loaded.get_bool("learning.chat", false));
+            assert!(!loaded.get_bool("learning.screen", true));
+            assert_eq!(store.get_stat("treats").as_deref(), Some("27"));
+            assert_eq!(store.recent_messages(5), before);
+        }
+        assert!(!st.dl_shared.lock().unwrap().active);
+    }
+
+    #[test]
+    fn narrow_preferences_toggle_cpu_without_download() {
+        let store = crate::game::test_store("ai_settings_cpu");
+        let path = store.path.with_file_name("config.json");
+        std::fs::write(&path, "{}").unwrap();
+        let cfg = Config::load(path.clone());
+        cfg.set_i64("ai.local_gpu_layers", 7);
+        cfg.set_bool("ai.cpu_only", false);
+        let mut st = SettingsState::from_cfg(&cfg);
+        let ctx = egui::Context::default();
+        let mut frame = |events| {
+            let mut restart = false;
+            let output = ctx.run(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(235.0, 330.0))),
+                events, ..Default::default()
+            }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                    section_card(ui, |ui| restart |= ai_preferences(ui, &cfg, &mut st));
+                });
+            });
+            (output, restart)
+        };
+        for expected in [true, false] {
+            let (output, restart) = frame(vec![]);
+            assert!(!restart);
+            let pos = output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == bi("Nur CPU verwenden", "Use CPU only") => {
+                    let rect = t.galley.rect.translate(t.pos.to_vec2());
+                    assert!(s.clip_rect.contains_rect(rect));
+                    Some(rect.center())
+                }
+                _ => None,
+            }).unwrap();
+            for pressed in [true, false] {
+                let (_, restart) = frame(vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                    pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+                }]);
+                assert_eq!(restart, !pressed);
+            }
+            assert_eq!(Config::load(path.clone()).get_bool("ai.cpu_only", !expected), expected);
+            assert_eq!(cfg.get_i64("ai.local_gpu_layers", 0), 7);
+        }
+        assert!(!st.dl_shared.lock().unwrap().active);
+    }
 }
 
 #[cfg(target_os = "windows")]

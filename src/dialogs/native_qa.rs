@@ -31,6 +31,8 @@ const CASES: &[(&str, DialogPage, [f32;2])] = &[
     ("quarrel", Life, [940., 1500.]),
     ("settings_look", Settings, [720., 1300.]),
     ("settings_general", Settings, [720., 2300.]),
+    ("settings_ai", Settings, [840., 1040.]),
+    ("compact_ai", Settings, [384., 500.]),
     ("big_look", Settings, [940., 900.]),
     ("big_home", Life, [940., 900.]),
     ("big_small", Settings, [384., 440.]),
@@ -138,7 +140,13 @@ impl Capture {
             self.host.cfg.set_f64("ui.scale", big);
             self.host.cfg.set_bool("ui.colorblind", name.starts_with("blind"));
             if page == Settings {
-                self.host.settings_state.tab = if name.ends_with("general") { settings::SettingsTab::General } else { settings::SettingsTab::Appearance };
+                self.host.settings_state.tab = if name.ends_with("_ai") {
+                    settings::SettingsTab::AiBrain
+                } else if name.ends_with("general") {
+                    settings::SettingsTab::General
+                } else {
+                    settings::SettingsTab::Appearance
+                };
             }
             if name == "station" {
                 assert!(crate::story::Story::new(&self.host.store, "main").skip_intro());

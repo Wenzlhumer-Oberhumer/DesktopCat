@@ -16,7 +16,9 @@ const DEFAULT_QUANT: &str = "Q4_K_M";
 /// Ordered by answer quality, weakest first: the benchmark keeps the best one that runs fluently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Model {
+    Qwen06,
     Lfm1,
+    Qwen17,
     Gemma1,
     Gemma3_4B,
     Gemma3nE2,
@@ -33,6 +35,8 @@ pub enum Model {
 }
 
 /// Catalog revision stamped in `ai.reconciled_catalog` once post-update auto-optimization ran.
+// Only change when automatic migration is required. Adding optional models
+// must not start a fresh download for existing players.
 pub const MODEL_CATALOG_VERSION: &str = "8.1.0";
 
 /// Replies below this speed feel sluggish in a chat bubble.
@@ -44,11 +48,11 @@ const RAM_RESERVE: f32 = 6.0;
 const LIGHT_MIN_RAM: f32 = 3.0;
 
 impl Model {
-    /// For laptops that cannot hold anything bigger. Tested CPU-only with German chats;
-    /// Qwen 3.5 0.8B/2B were tried too and answered worse.
-    pub const LIGHT: [Self; 2] = [Self::Lfm1, Self::Gemma1];
-    pub const ALL: [Self; 14] = [
+    pub const LIGHT: [Self; 4] = [Self::Qwen06, Self::Lfm1, Self::Qwen17, Self::Gemma1];
+    pub const ALL: [Self; 16] = [
+        Self::Qwen06,
         Self::Lfm1,
+        Self::Qwen17,
         Self::Gemma1,
         Self::Gemma3_4B,
         Self::Gemma3nE2,
@@ -66,6 +70,8 @@ impl Model {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Qwen06 => "Qwen3 0.6B",
+            Self::Qwen17 => "Qwen3 1.7B",
             Self::Lfm1 => "LFM2.5 1.2B",
             Self::Gemma1 => "Gemma 3 1B",
             Self::Gemma3_4B => "Gemma 3 4B",
@@ -86,7 +92,7 @@ impl Model {
     pub fn family(self) -> &'static str {
         match self {
             Self::Lfm1 => "LiquidAI",
-            Self::Qwen4 | Self::Qwen9 => "Qwen",
+            Self::Qwen06 | Self::Qwen17 | Self::Qwen4 | Self::Qwen9 => "Qwen",
             _ => "Google Gemma",
         }
     }
@@ -105,6 +111,8 @@ impl Model {
 
     pub fn id(self) -> &'static str {
         match self {
+            Self::Qwen06 => "qwen3-0.6b",
+            Self::Qwen17 => "qwen3-1.7b",
             Self::Lfm1 => "lfm2.5-1.2b",
             Self::Gemma1 => "gemma-3-1b",
             Self::Gemma3_4B => "gemma-3-4b",
@@ -125,6 +133,8 @@ impl Model {
     /// Q4_K_M file size in GiB (huggingface tree, 2026-12).
     pub fn download_gb(self) -> f32 {
         match self {
+            Self::Qwen06 => 0.37,
+            Self::Qwen17 => 1.04,
             Self::Lfm1 => 0.68,
             Self::Gemma1 => 0.75,
             Self::Gemma3_4B => 2.32,
@@ -144,6 +154,8 @@ impl Model {
 
     fn repos(self) -> &'static [&'static str] {
         match self {
+            Self::Qwen06 => &["unsloth/Qwen3-0.6B-GGUF"],
+            Self::Qwen17 => &["unsloth/Qwen3-1.7B-GGUF"],
             Self::Lfm1 => &["LiquidAI/LFM2.5-1.2B-Instruct-GGUF"],
             Self::Gemma1 => &["unsloth/gemma-3-1b-it-GGUF", "ggml-org/gemma-3-1b-it-GGUF"],
             Self::Gemma3_4B => &["unsloth/gemma-3-4b-it-GGUF", "ggml-org/gemma-3-4b-it-GGUF"],
@@ -184,6 +196,7 @@ pub enum ReconcilePlan {
     InstallBest(Model),
 }
 
+#[derive(Clone, Copy)]
 pub struct Hardware {
     pub vram: u64,
     pub ram: u64,
@@ -191,11 +204,38 @@ pub struct Hardware {
 }
 
 impl Hardware {
+    pub fn for_config(cfg: &Config) -> Self {
+        let mut hw = *Self::detect();
+        if cpu_only(cfg) {
+            hw.vram = 0;
+        }
+        hw
+    }
+
+    pub fn available_ram_gib(&self) -> Option<f32> {
+        physical_memory().map(|(_, free)| Self::gib(free))
+    }
+
+    pub fn budget_pc(&self) -> bool {
+        self.ram <= 8 * GIB || !self.can_load(Model::Qwen4)
+    }
+
+    // Reserve room for the KV cache, runtime buffers and the rest of the desktop.
+    fn fits_now(&self, m: Model, free: Option<f32>) -> bool {
+        let weights = if m.is_light() && !self.fits_gpu(m) {
+            m.download_gb()
+        } else {
+            (m.download_gb() - (Self::gib(self.vram) - VRAM_OVERHEAD).max(0.0)).max(0.0)
+        };
+        let overhead = if m == Model::Qwen17 { 1.45 } else { 0.95 };
+        self.can_load(m) && free.is_none_or(|gib| gib >= weights + overhead)
+    }
+
     pub fn detect() -> &'static Self {
         static PC: OnceLock<Hardware> = OnceLock::new();
         PC.get_or_init(|| Self {
             vram: max_gpu_vram_bytes(),
-            ram: total_ram_bytes(),
+            ram: physical_memory().map_or(0, |(total, _)| total),
             threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
         })
     }
@@ -237,7 +277,7 @@ impl Hardware {
             && self.recommended() < m
     }
 
-    /// Smart, capped candidate set (≤ 5 models) so benchmarks never download the whole 14-model catalog.
+    /// Smart, capped candidate set (≤ 5 models).
     pub fn candidates(&self) -> Vec<Model> {
         let strong = self.fits_gpu(Model::Qwen4);
         let rec = self.recommended();
@@ -246,7 +286,7 @@ impl Hardware {
             .filter(|&m| self.can_load(m) && !(strong && m.is_light()))
             .collect();
         if fit.is_empty() {
-            return Model::LIGHT.to_vec();
+            return vec![];
         }
         if fit.len() <= 5 {
             return fit;
@@ -291,31 +331,83 @@ impl Hardware {
     }
 }
 
+fn cpu_only(cfg: &Config) -> bool {
+    cfg.get_bool("ai.cpu_only", false) || cfg.get_i64("ai.local_gpu_layers", 99) == 0
+}
+
+fn pick_key(cfg: &Config) -> &'static str {
+    if cpu_only(cfg) { "ai.cpu_bench_pick" } else { "ai.bench_pick" }
+}
+
+pub fn bench_key_for(cfg: &Config, m: Model) -> String {
+    if cpu_only(cfg) { format!("ai.cpu_bench.{}", m.id().replace('.', "_")) } else { bench_key(m) }
+}
+
 fn stored_tps(cfg: &Config, m: Model) -> Option<f64> {
-    let v = cfg.get_f64(&bench_key(m), 0.0);
+    let v = cfg.get_f64(&bench_key_for(cfg, m), 0.0);
     (v > 0.0).then_some(v)
 }
 
 /// Manual choice (`ai.model` = id) wins; "auto" uses the best non-oversized installed model, else hardware recommendation.
 pub fn selected_model(cfg: &Config) -> Model {
     let choice = cfg.get_str("ai.model", "auto");
-    let hw = Hardware::detect();
-    Model::from_id(&choice)
-        .or_else(|| {
-            Model::from_id(&cfg.get_str("ai.bench_pick", "")).filter(|&m| {
-                find_model(cfg, m).is_some() && !hw.is_too_heavy(m, stored_tps(cfg, m))
-            })
+    if let Some(model) = Model::from_id(&choice) {
+        return model;
+    }
+    let hw = Hardware::for_config(cfg);
+    // Loaded weights already count against free RAM. Never evict a running
+    // model just because its own allocation made another model look cheaper.
+    if !BENCH_BUSY.load(Ordering::Relaxed) {
+        if let Ok(mut guard) = global_qwen_manager().state.try_lock() {
+            if let Some(srv) = guard.as_mut() {
+                if matches!(srv.child.try_wait(), Ok(None)) && !(cpu_only(cfg) && srv.using_gpu) {
+                    if let Some(m) = Model::ALL.into_iter().find(|m| m.matches(&srv.model_path)) {
+                        if find_model(cfg, m).as_ref() == Some(&srv.model_path) {
+                            return m;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let free = hw.available_ram_gib();
+    let usable = |m| hw.fits_now(m, free) && find_model(cfg, m).is_some();
+    Model::from_id(&cfg.get_str(pick_key(cfg), "")).filter(|&m| {
+            usable(m) && !hw.is_too_heavy(m, stored_tps(cfg, m))
         })
         // Prefer the strongest installed model that fits this PC comfortably.
         .or_else(|| {
             Model::ALL.into_iter().rev().find(|&m| {
-                find_model(cfg, m).is_some() && !hw.is_too_heavy(m, stored_tps(cfg, m))
+                usable(m) && !hw.is_too_heavy(m, stored_tps(cfg, m))
             })
         })
         // Keep chatting with whatever is already on disk until background reconcile finishes.
-        .or_else(|| Model::ALL.into_iter().rev().find(|&m| hw.can_load(m) && find_model(cfg, m).is_some()))
-        .or_else(|| find_model(cfg, Model::Qwen4).map(|_| Model::Qwen4))
+        .or_else(|| Model::ALL.into_iter().rev().find(|&m| usable(m)))
+        .or_else(|| {
+            let rec = hw.recommended();
+            if hw.fits_now(rec, free) { Some(rec) }
+            else { Model::LIGHT.into_iter().rev().find(|&m| hw.fits_now(m, free)) }
+        })
         .unwrap_or_else(|| hw.recommended())
+}
+
+fn plan_benchmark(hw: &Hardware, free: Option<f32>, installed: &[Model], offline: bool) -> Vec<Model> {
+    let fits = |m: &Model| hw.fits_now(*m, free);
+    if offline || hw.budget_pc() {
+        let local: Vec<_> = installed.iter().copied().filter(fits).collect();
+        if offline || !local.is_empty() || !installed.is_empty() {
+            return local;
+        }
+        // A first benchmark on a small computer needs one download at most.
+        return [Model::Gemma1, Model::Lfm1, Model::Qwen06].into_iter().filter(fits).take(1).collect();
+    }
+    hw.candidates().into_iter().filter(fits).collect()
+}
+
+pub fn benchmark_candidates(cfg: &Config) -> Vec<Model> {
+    let hw = Hardware::for_config(cfg);
+    let installed: Vec<_> = Model::ALL.into_iter().filter(|&m| find_model(cfg, m).is_some()).collect();
+    plan_benchmark(&hw, hw.available_ram_gib(), &installed, cfg.get_bool("ai.bench_installed_only", false))
 }
 
 /// Config key for a benchmark result; ids contain dots, which would nest in the dotted path.
@@ -390,7 +482,7 @@ fn max_gpu_vram_bytes() -> u64 {
 }
 
 #[cfg(target_os = "windows")]
-fn total_ram_bytes() -> u64 {
+fn physical_memory() -> Option<(u64, u64)> {
     use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut m = MEMORYSTATUSEX {
         dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
@@ -398,15 +490,15 @@ fn total_ram_bytes() -> u64 {
     };
     unsafe {
         if GlobalMemoryStatusEx(&mut m).is_ok() {
-            return m.ullTotalPhys;
+            return Some((m.ullTotalPhys, m.ullAvailPhys));
         }
     }
-    0
+    None
 }
 
 #[cfg(not(target_os = "windows"))]
-fn total_ram_bytes() -> u64 {
-    0
+fn physical_memory() -> Option<(u64, u64)> {
+    None
 }
 
 // llama.cpp publishes builds as pre-releases, so /releases/latest points at an old tag without
@@ -442,7 +534,22 @@ pub fn strip_thinking_tags(raw: &str) -> String {
             break;
         }
     }
-    s.trim().to_string()
+    // Some Qwen templates consume the opening marker before streaming.
+    s.rsplit("</think>").next().unwrap_or("").trim().to_string()
+}
+
+fn checked_reply(raw: &str, compact_qwen: bool) -> Result<String, String> {
+    let reply = strip_thinking_tags(raw);
+    if compact_qwen {
+        // A truncated template can produce a preamble without either tag.
+        let start = reply.to_ascii_lowercase();
+        if reply.is_empty() || ["okay, let's", "okay, the user", "the user ", "i need to respond",
+            "let me think", "we need to ", "der benutzer ", "der nutzer "]
+            .iter().any(|marker| start.starts_with(marker)) {
+            return Err("Incomplete local response".into());
+        }
+    }
+    Ok(reply)
 }
 
 pub fn find_llama_server_exe() -> Option<PathBuf> {
@@ -585,6 +692,7 @@ impl LocalQwenManager {
             }
             *guard = None;
         }
+        drop(guard);
         if is_local_ready(cfg) {
             LocalStatus::ReadyStopped
         } else {
@@ -650,6 +758,9 @@ impl LocalQwenManager {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if Model::Qwen06.matches(model) || Model::Qwen17.matches(model) {
+            cmd.args(["--reasoning", "off"]);
+        }
         if let Some(mp) = mmproj {
             cmd.arg("--mmproj").arg(mp);
         }
@@ -736,7 +847,7 @@ impl LocalQwenManager {
         let port = cfg.get_i64("ai.local_port", 18432).clamp(1024, 65535) as u16;
         // ponytail: models that don't fit the GPU let llama.cpp's own auto-fit split the layers (-1 = no -ngl).
         let user_ngl = cfg.get_i64("ai.local_gpu_layers", 99);
-        let hw = Hardware::detect();
+        let hw = Hardware::for_config(cfg);
         // Light models run fluently on the CPU, which is safer than a small integrated GPU.
         let ngl = if user_ngl == 0 || hw.vram == 0 || (want.is_light() && !hw.fits_gpu(want)) { 0 } else if hw.fits_gpu(want) { user_ngl } else { -1 };
         let ctx_size = cfg.get_i64("ai.local_ctx_size", 2048);
@@ -748,6 +859,7 @@ impl LocalQwenManager {
             if let Some(ref mut srv) = *guard {
                 if srv.child.try_wait().ok().flatten().is_none()
                     && srv.model_path == model
+                    && !(ngl == 0 && srv.using_gpu)
                     && srv.mmproj_path == mmproj
                 {
                     srv.last_used = Instant::now();
@@ -761,9 +873,13 @@ impl LocalQwenManager {
             let _ = old.child.wait();
         }
 
+        if hw.ram > 0 && !hw.fits_now(want, hw.available_ram_gib()) {
+            return Err(crate::dialogs::bi("Zu wenig Speicher frei. Schließe andere Apps oder wähle ein kleineres Modell.",
+                "Not enough memory available. Close other apps or choose a smaller model.").into());
+        }
         let srv = match Self::spawn_and_wait(&exe, &model, mmproj.as_deref(), port, ngl, ctx_size, load_secs) {
             Ok(s) => s,
-            Err(first_err) if ngl != 0 => {
+            Err(first_err) if ngl != 0 && (Hardware { vram: 0, ..hw }).fits_now(want, hw.available_ram_gib()) => {
                 // Retry on pure CPU (-ngl 0) if GPU/Vulkan failed
                 Self::spawn_and_wait(&exe, &model, mmproj.as_deref(), port, 0, ctx_size, load_secs)
                     .map_err(|e| format!("{first_err}; CPU-Fallback: {e}"))?
@@ -818,17 +934,26 @@ impl LocalQwenManager {
         let port = self.ensure_started(cfg)?;
         let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
         let agent = local_client(timeout_s);
-        let payload = json!({
-            "model": selected_model(cfg).id(),
+        let model = selected_model(cfg);
+        let compact_qwen = matches!(model, Model::Qwen06 | Model::Qwen17);
+        let mut payload = json!({
+            "model": model.id(),
             "messages": messages,
             "temperature": 0.7,
             "top_p": 0.9,
             // Small models otherwise get stuck repeating one word.
-            "repeat_penalty": if selected_model(cfg).is_light() { 1.1 } else { 1.0 },
+            "repeat_penalty": if model.is_light() { 1.1 } else { 1.0 },
             "max_tokens": max_tokens,
             "stream": on_partial.is_some(),
             "chat_template_kwargs": { "enable_thinking": false }
         });
+        if compact_qwen {
+            if let Some(last) = payload["messages"].as_array_mut().and_then(|v| v.last_mut()) {
+                if let Some(text) = last["content"].as_str() {
+                    last["content"] = json!(format!("{text}\n/no_think"));
+                }
+            }
+        }
         // Loading a local model can take seconds. Recheck before any image leaves the UI process.
         if !still_allowed() {
             return Err("Cancelled".into());
@@ -850,7 +975,9 @@ impl LocalQwenManager {
                 let Ok(v) = serde_json::from_str::<Value>(data) else { continue };
                 if let Some(t) = v["choices"][0]["delta"]["content"].as_str() {
                     full.push_str(t);
-                    cb(&strip_thinking_tags(&full));
+                    if !compact_qwen {
+                        cb(&strip_thinking_tags(&full));
+                    }
                 }
             }
             if let Ok(mut guard) = self.state.lock() {
@@ -858,7 +985,11 @@ impl LocalQwenManager {
                     srv.last_used = Instant::now();
                 }
             }
-            return Ok(strip_thinking_tags(&full));
+            let reply = checked_reply(&full, compact_qwen)?;
+            if compact_qwen {
+                cb(&reply);
+            }
+            return Ok(reply);
         }
         let resp: Value = agent
             .post(&url)
@@ -881,7 +1012,7 @@ impl LocalQwenManager {
             .and_then(|m| m.get("content"))
             .and_then(|t| t.as_str())
             .unwrap_or("");
-        Ok(strip_thinking_tags(content))
+        checked_reply(content, compact_qwen)
     }
 
     /// Multimodal local vision request ("Schau mal!") using OpenAI `image_url` data URI.
@@ -981,7 +1112,16 @@ pub fn benchmark_model(cfg: &Config, model: Model) -> Result<f64, String> {
 pub fn run_full_benchmark(
     cfg: &Config,
     cancel: Arc<AtomicBool>,
+    on_progress: impl FnMut(DownloadProgress),
+) -> Result<Model, String> {
+    run_planned_benchmark(cfg, cancel, on_progress, &benchmark_candidates(cfg))
+}
+
+pub fn run_planned_benchmark(
+    cfg: &Config,
+    cancel: Arc<AtomicBool>,
     mut on_progress: impl FnMut(DownloadProgress),
+    allowed: &[Model],
 ) -> Result<Model, String> {
     if BENCH_BUSY.swap(true, Ordering::SeqCst) {
         return Err("Leistungstest läuft bereits".into());
@@ -1009,7 +1149,15 @@ pub fn run_full_benchmark(
             delete_model(cfg, m);
         }
     };
-    let candidates = Hardware::detect().candidates();
+    let offline = cfg.get_bool("ai.bench_installed_only", false);
+    let mut candidates = benchmark_candidates(cfg);
+    candidates.retain(|m| allowed.contains(m));
+    if candidates.is_empty() {
+        return Err(crate::dialogs::bi("Kein passendes Modell oder zu wenig RAM frei.", "No suitable model or too little free RAM.").into());
+    }
+    if offline && find_llama_server_exe().is_none() {
+        return Err(crate::dialogs::bi("Lokale KI-Laufzeit fehlt.", "Local AI runtime missing.").into());
+    }
     let mut best: Option<(Model, f64)> = None;
     let mut measured = Vec::new();
     for (i, &m) in candidates.iter().enumerate() {
@@ -1032,10 +1180,12 @@ pub fn run_full_benchmark(
                 std::thread::sleep(Duration::from_millis(200));
             }
         });
-        let res = download_model(cfg, m, Arc::clone(&dl_cancel), |mut p| {
+        let res = if offline {
+            find_model(cfg, m).ok_or_else(|| "GGUF missing".to_string())
+        } else { download_model(cfg, m, Arc::clone(&dl_cancel), |mut p| {
             p.stage = format!("{step} · {}", p.stage);
             on_progress(p);
-        });
+        }) };
         let stopped = dl_cancel.swap(true, Ordering::Relaxed);
         let _ = watcher.join();
         if stopped && cancelled() {
@@ -1079,9 +1229,9 @@ pub fn run_full_benchmark(
     }
     let (winner, _) = best.ok_or("Kein Modell lief auf diesem PC")?;
     for (m, tps) in measured {
-        cfg.set_value(&bench_key(m), json!((tps * 10.0).round() / 10.0));
+        cfg.set_value(&bench_key_for(cfg, m), json!((tps * 10.0).round() / 10.0));
     }
-    cfg.set_str("ai.bench_pick", winner.id());
+    cfg.set_str(pick_key(cfg), winner.id());
     cfg.save();
     Ok(winner)
 }
@@ -1210,6 +1360,9 @@ pub fn plan_model_reconcile_for(
 
 /// Checks whether a post-update model reconciliation (auto-downgrade or auto-upgrade) should run.
 pub fn plan_model_reconcile(cfg: &Config, hw: &Hardware) -> Option<ReconcilePlan> {
+    if hw.budget_pc() || cfg.get_bool("ai.bench_installed_only", false) || cpu_only(cfg) {
+        return None;
+    }
     let installed: Vec<Model> = Model::ALL
         .into_iter()
         .filter(|&m| managed_download(cfg, m).is_some())
@@ -1221,7 +1374,7 @@ pub fn needs_post_update_reconcile(cfg: &Config, smoke_test: bool, seasons_only:
     !smoke_test
         && !seasons_only
         && cfg.get_bool("first_run_done", false)
-        && plan_model_reconcile(cfg, Hardware::detect()).is_some()
+        && plan_model_reconcile(cfg, &Hardware::for_config(cfg)).is_some()
 }
 
 /// Automatically downloads/benchmarks the optimal model for this PC after an update
@@ -1231,8 +1384,8 @@ pub fn reconcile_installed_model(
     cancel: Arc<AtomicBool>,
     mut on_progress: impl FnMut(DownloadProgress),
 ) -> Result<Option<(ReconcilePlan, Model)>, String> {
-    let hw = Hardware::detect();
-    let Some(plan) = plan_model_reconcile(cfg, hw) else {
+    let hw = Hardware::for_config(cfg);
+    let Some(plan) = plan_model_reconcile(cfg, &hw) else {
         cfg.set_str("ai.reconciled_catalog", MODEL_CATALOG_VERSION);
         cfg.save();
         return Ok(None);
@@ -1811,6 +1964,68 @@ mod tests {
     use super::*;
 
     #[test]
+    fn low_memory_benchmark_respects_available_ram_and_consent() {
+        use Model::*;
+        for ram in [4, 8] {
+            let hw = Hardware { ram: ram * GIB, vram: 0, threads: 2 };
+            assert!(hw.budget_pc());
+            assert_eq!(plan_benchmark(&hw, Some(2.5), &[], false), [Gemma1]);
+            assert_eq!(plan_benchmark(&hw, Some(1.35), &[], false), [Qwen06]);
+            assert!(plan_benchmark(&hw, Some(1.0), &[], false).is_empty());
+            assert!(plan_benchmark(&hw, Some(3.0), &[], true).is_empty());
+            assert_eq!(plan_benchmark(&hw, Some(1.4), &[Qwen06, Qwen17], true), [Qwen06]);
+            assert_eq!(plan_benchmark(&hw, Some(3.0), &[Qwen17], false), [Qwen17]);
+            assert!(plan_benchmark(&hw, Some(1.0), &[Gemma1], false).is_empty());
+        }
+        assert!(Qwen06.matches(Path::new("Qwen3-0.6B-Q4_K_M.gguf")));
+        assert!(Qwen17.matches(Path::new("Qwen3-1.7B-Q4_K_M.gguf")));
+        assert!(!Qwen17.supports_vision() && !Qwen06.supports_vision());
+    }
+
+    #[test]
+    #[ignore = "requires DESKTOPCAT_QA_MODELS with four existing GGUFs and DESKTOPCAT_QA_SERVER"]
+    fn budget_german_cpu_dialogues() {
+        let dir = PathBuf::from(std::env::var_os("DESKTOPCAT_QA_MODELS").unwrap());
+        let store = crate::game::test_store("budget_german_cpu");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        cfg.set_bool("ai.enabled", true);
+        cfg.set_bool("ai.cpu_only", true);
+        cfg.set_bool("ai.bench_installed_only", true);
+        cfg.set_value("ai.local_port", json!(std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port()));
+        struct Stop;
+        impl Drop for Stop {
+            fn drop(&mut self) { global_qwen_manager().stop(); }
+        }
+        let _stop = Stop;
+        for model in Model::LIGHT {
+            let path = std::fs::read_dir(&dir).unwrap().flatten().map(|f| f.path()).find(|p| model.matches(p)).unwrap();
+            cfg.set_str("ai.model", model.id());
+            cfg.set_str("ai.local_model_path", &path.to_string_lossy());
+            let start = Instant::now();
+            let speed = benchmark_model(&cfg, model).unwrap();
+            let status = global_qwen_manager().status(&cfg);
+            eprintln!("{} {status:?} {speed:.1} tok/s, cold benchmark {:.2}s", model.label(), start.elapsed().as_secs_f32());
+            assert_eq!(status, LocalStatus::RunningCpu);
+            for prompt in [
+                "Luna hat ihren Schal verloren und weint. Tröste sie.",
+                "Gib einen Tipp zum Rätsel: Was hat Zähne und beißt nicht? Verrate die Lösung nicht.",
+                "Mir ist kalt. Lass uns nach Hause gehen.",
+                "Was macht ein Python-Programm, das print(2+3) ausführt?",
+            ] {
+                let begin = Instant::now();
+                let mut first = None;
+                let reply = crate::llm::ask_chat(&cfg, "Du bist Kylie, eine freundliche Katze. Antworte in einem kurzen deutschen Satz.",
+                    &[], "Gast", prompt, 90.0, Some(&mut |s| {
+                        if !s.trim().is_empty() { first.get_or_insert(begin.elapsed()); }
+                    })).unwrap();
+                assert!(!reply.is_empty() && !reply.contains("<think>") && !reply.contains("</think>"));
+                eprintln!("{} ms: {reply}", first.unwrap().as_millis());
+            }
+            global_qwen_manager().stop();
+        }
+    }
+
+    #[test]
     fn spare_cleanup_preserves_external_model() {
         let store = crate::game::test_store("qa_external_model");
         let cfg = Config::load(store.path.with_file_name("config.json"));
@@ -1902,7 +2117,7 @@ mod tests {
         assert_eq!(hw(4, 16).recommended(), Model::Qwen4);
         assert_eq!(hw(24, 32).recommended(), Model::Gemma31);
         assert_eq!(hw(8, 8).recommended(), Model::Qwen4);
-        // Candidates stay capped (<= 5) so benchmarks never pull all 14 models at once.
+        // Candidates stay capped (<= 5).
         assert!(hw(8, 32).candidates().len() <= 5);
         assert!(hw(8, 32).candidates().contains(&Model::Gemma12));
         assert!(!hw(4, 8).candidates().contains(&Model::Gemma12));
@@ -1917,7 +2132,8 @@ mod tests {
         // A pick whose file is gone is not trusted (falls back to hardware/on-disk choice).
         assert_ne!(selected_model(&cfg), Model::Gemma26);
         // Weak laptops: no model that does not fit, neither with 4 nor 8 GB RAM.
-        for weak in [hw(0, 2), hw(1, 4), hw(0, 8)] {
+        assert!(hw(0, 2).candidates().is_empty());
+        for weak in [hw(1, 4), hw(0, 8)] {
             assert_eq!(weak.candidates(), Model::LIGHT.to_vec());
             assert_eq!(weak.recommended(), Model::Gemma1);
         }
@@ -1925,14 +2141,14 @@ mod tests {
         assert!(hw(0, 16).candidates().contains(&Model::Gemma1));
         assert!(!hw(8, 16).candidates().iter().any(|m| m.is_light()));
 
-        // All 14 IDs are unique and match their GGUF filenames without cross-matching.
+        // All IDs are unique and match their GGUF filenames without cross-matching.
         let mut ids = std::collections::HashSet::new();
         for m in Model::ALL {
             assert!(ids.insert(m.id()), "duplicate model id: {}", m.id());
             assert!(m.matches(Path::new(&format!("{}-it-Q4_K_M.gguf", m.id()))));
             assert!(!m.matches(Path::new(&format!("mmproj-{}-it-Q4_K_M.gguf", m.id()))));
         }
-        assert_eq!(Model::ALL.len(), 14);
+        assert_eq!(Model::ALL.len(), 16);
         assert!(Model::Gemma3_4B.matches(Path::new("gemma-3-4b-it-Q4_K_M.gguf")));
         assert!(Model::Gemma3nE2.matches(Path::new("gemma-3n-E2B-it-Q4_K_M.gguf")));
         assert!(Model::Gemma3nE4.matches(Path::new("gemma-3n-E4B-it-Q4_K_M.gguf")));
@@ -2022,11 +2238,14 @@ mod tests {
 
     #[test]
     fn strip_thinking_tags_handles_closed_and_unclosed() {
+        assert!(checked_reply("Okay, let's think", true).is_err());
+        assert_eq!(checked_reply("prefill</think>Hallo!", true).unwrap(), "Hallo!");
         assert_eq!(
             strip_thinking_tags("<think>internal reasoning</think>Miau! Ich mag Tee."),
             "Miau! Ich mag Tee."
         );
         assert_eq!(strip_thinking_tags("Hallo!<think>cut off"), "Hallo!");
+        assert_eq!(strip_thinking_tags("prefill</think>\nHallo!"), "Hallo!");
         assert_eq!(strip_thinking_tags("  Schnurr~  "), "Schnurr~");
     }
 

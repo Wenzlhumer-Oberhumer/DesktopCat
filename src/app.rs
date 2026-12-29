@@ -661,6 +661,7 @@ pub fn run_app(seasons_only: bool) {
     }
     app.start_post_update_reconcile();
     let mut pet_rev = app.cfg.get_i64("game.pet_rev", 0);
+    let mut last_motion = Instant::now();
     while app.running && !EXIT_REQUESTED.load(Ordering::SeqCst) {
         app.handle_input();
         app.handle_tray_menu();
@@ -709,10 +710,27 @@ pub fn run_app(seasons_only: bool) {
 
         // Steady pacing (60 FPS, less in eco mode and at rest): sleep only the remainder of this frame.
         app.hand.tick();
+        if crate::power::eco() {
+            let now = Instant::now();
+            if !app.raw_events.is_empty()
+                || app.pet.animating(now) || app.companions.iter().any(|c| c.animating(now))
+                || app.laser.active || app.snowball.active || app.bubbles.is_active()
+                || app.play.busy() || app.mischief.busy() || app.review.is_on() || app.village.is_on()
+                || (app.yarn.visible_enabled && (app.yarn.is_held() || app.yarn.vx.abs() + app.yarn.vy.abs() > 0.1))
+            {
+                last_motion = now;
+            }
+            crate::power::set_inactive_for(now.duration_since(last_motion));
+        }
         app.next_frame += crate::power::frame();
         let now = Instant::now();
         if app.next_frame > now {
-            std::thread::sleep(app.next_frame - now);
+            if crate::power::wait(app.next_frame - now) {
+                // Input arrived early. Start the new frame now, not at the old deadline.
+                app.next_frame = Instant::now();
+                last_motion = app.next_frame;
+                crate::power::set_inactive_for(Duration::ZERO);
+            }
         } else {
             app.next_frame = now; // fell behind; don't try to catch up with a burst
         }

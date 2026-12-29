@@ -1,4 +1,4 @@
-const CACHE_VERSION = "8.4.0";
+const CACHE_VERSION = "8.5.0";
 const CACHE_NAME = `desktopcat-pwa-${CACHE_VERSION}`;
 const APP_SHELL = [
   "./",

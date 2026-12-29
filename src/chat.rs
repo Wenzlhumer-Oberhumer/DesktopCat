@@ -266,14 +266,22 @@ pub fn ask_chat_reply(
     } else {
         Some(worn.as_slice())
     };
-    let mut sys = build_system_prompt(meta, user, facts, care, season_label, worn_opt);
-    sys.push_str(desktop_ctx);
     // Light models use these tags at random; `with_requested_tools` covers clear requests without them.
     let light = crate::local_llm::selected_model(cfg).is_light();
+    let facts = if light { &facts[..facts.len().min(3)] } else { facts };
+    let mut sys = build_system_prompt(meta, user, facts, care, season_label, worn_opt);
+    sys.push_str(desktop_ctx);
+    if light {
+        sys.push_str(if i18n::lang() == "en" {
+            " Reply directly in one short, kind English sentence. When someone is sad, comfort them first."
+        } else {
+            " Antworte direkt in einem kurzen, freundlichen Satz auf Deutsch. Wenn jemand traurig ist, tröste zuerst."
+        });
+    }
     if !light {
         sys.push_str(crate::context::tool_instructions(i18n::lang() == "en"));
     }
-    let tail_start = history.len().saturating_sub(MAX_TURNS);
+    let tail_start = history.len().saturating_sub(if light { 2 } else { MAX_TURNS });
     // Light models usually run on a slow CPU.
     let timeout = cfg.get_f64("ai.timeout_s", 30.0).max(if light { 90.0 } else { 0.0 });
     match llm::ask_chat(cfg, &sys, &history[tail_start..], user, text, timeout, on_partial) {
