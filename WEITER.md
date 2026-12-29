@@ -4,6 +4,9 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 
 ## Stand
 
+- [x] [8.5.1](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v8.5.1) ist über `rasppi-5-desktopcat` veröffentlicht. [CI](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/52556363117), [Release](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/52556367967), Installationsskript und Pages bestanden. Alle vier öffentlichen Downloads stimmen mit den GitHub-Digests und den SHA-256-Dateien überein. Web-App meldet 8.5.1. Windows-Setup SHA-256 `f57597020a53806edb807c784638bdecf43e8485075ad78d6f1db3b8f1db59db`.
+- [x] 406 lokale Standardtests bestanden, 13 optionale Tests ausgenommen. React-Formular separat in Edge auf Deutsch und Englisch getestet. Upgrade 8.5.0 → 8.5.1 mit lokalen Windows-Binärdateien in einem isolierten Ordner, 23 Dateiprüfungen, Starts beider Programme, Sperren und Deinstallation erfolgreich.
+
 - [x] [8.4.0 „Kylie im Mittelpunkt“](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v8.4.0) veröffentlicht. [Release](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/52492488353) auf allen vier Plattformen erfolgreich, Veröffentlichung durch `rasppi-5-desktopcat`. Die öffentlichen Downloads stimmen mit den GitHub-Digests und den SHA-256-Dateien überein. Web-App meldet 8.4.0. [Separater CI-Lauf](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/52492483746) · [Abnahme](docs/abnahme-8.4.0.md) · [Versionshinweise](docs/release-notes-8.4.0.md).
 
 - [x] [7.0.0](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v7.0.0) veröffentlicht. CI, Pi, öffentlicher Setup-Download und SHA-256 geprüft.
