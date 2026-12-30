@@ -1332,6 +1332,10 @@ pub fn render_icon(size: u32, char_id: &str) -> Pixmap {
 }
 
 pub fn render_preview(size: u32, char_id: &str, worn: &str, t: f32) -> Pixmap {
+    render_portrait(size, char_id, worn, t, "")
+}
+
+pub fn render_portrait(size: u32, char_id: &str, worn: &str, t: f32, key: &str) -> Pixmap {
     let mut pm = new_pixmap(size, size);
     let mut canvas = Canvas::new(&mut pm);
     let s = size as f32 / 160.0;
@@ -1351,7 +1355,12 @@ pub fn render_preview(size: u32, char_id: &str, worn: &str, t: f32) -> Pixmap {
         t,
         accessories: accs,
         sparkles: if worn == "gold_sparkle" { Some(t.max(0.5)) } else { None },
-        ..Default::default()
+        ..if key.is_empty() { Pose::default() } else {
+            compute_pose(&PoseContext {
+                key, t, age: 2., look: (0., 0.), hop: 0., squash: 0.,
+                hearts_age: None, happy: false, speaking: false, wave_angle: None, petting_glow: 0.,
+            })
+        }
     };
     draw_character(&mut canvas, &mut pose, char_id);
     pm

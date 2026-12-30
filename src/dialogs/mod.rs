@@ -2,6 +2,8 @@ pub mod animal_editor;
 pub mod character_tree;
 pub mod chat;
 mod day;
+#[cfg(target_os="windows")]
+mod pad;
 pub mod friendship;
 pub mod life;
 pub mod onboarding;
@@ -932,6 +934,8 @@ struct DialogHostApp {
     fit_on_open: bool,
     /// Focus ring only after keyboard use (like CSS :focus-visible).
     keyboard_nav: bool,
+    #[cfg(target_os="windows")]
+    pad: pad::Pad,
     /// When the current page appeared (egui time); None = set on the next frame.
     page_since: Option<f64>,
     /// Last frame a text field or popup had the keyboard: Esc belongs to them, not the window.
@@ -974,6 +978,8 @@ impl DialogHostApp {
             zoom: 0.0,
             fit_on_open: true,
             keyboard_nav: false,
+            #[cfg(target_os="windows")]
+            pad: Default::default(),
             page_since: None,
             keys_busy: false,
         }
@@ -1046,6 +1052,11 @@ impl DialogHostApp {
 }
 
 impl eframe::App for DialogHostApp {
+    #[cfg(target_os="windows")]
+    fn raw_input_hook(&mut self,ctx:&egui::Context,raw:&mut egui::RawInput){
+        self.pad.poll(ctx,raw,self.visible && self.cfg.get_bool("controller.enabled",false));
+    }
+
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0; 4] // panels paint the background; transparent clear lets Mica through
     }

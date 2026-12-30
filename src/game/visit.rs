@@ -9,6 +9,7 @@ use crate::config::Config;
 use crate::dialogs::bi;
 use crate::memory_store::MemoryStore;
 use crate::sprites::custom;
+use crate::windows::pet_window::feelings::Feeling;
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -326,6 +327,7 @@ pub fn come_home(store: &MemoryStore, cfg: &Config, now: f64) -> Option<String> 
     }
     welcome(store, cfg, now);
     let line = format!("🧳 {} {}", pet(store, 1)?.name, bi("ist wieder zu Hause und erzählt mit vollen Backen.", "is home again and tells you all about it with her mouth full."));
+    super::bonds::remember(store, &[1], Feeling::Excited, now, &line);
     log_event(store, Some(1), "trip", &line);
     Some(line)
 }
@@ -384,6 +386,11 @@ pub fn have_fun(store: &MemoryStore, cfg: &Config, id: &str, now: f64) -> Option
         })
         .ok()??;
     let line = goals::activity_line(fun, &pet(store, 1)?.name, &g.name);
+    let mood = match id {
+        "tea" => Feeling::Grateful, "globe" => Feeling::Amazed,
+        "ball" => Feeling::Playful, _ => Feeling::Sleepy,
+    };
+    super::bonds::remember(store, &[1], mood, now, &line);
     log_event(store, Some(1), "visit", &line);
     crate::pet_care::pet_pet(cfg);
     changed(cfg);
@@ -454,6 +461,7 @@ fn arrive(store: &MemoryStore, cfg: &Config, l: Letter, now: f64) -> Result<Stri
     done.map_err(|_| failed())??;
     let (de, en) = GREETINGS[g.greet];
     let line = format!("💌 {} {} „{}“{}", g.name, bi("ist zu Besuch!", "is here to visit!"), bi(de, en), gift_words(&g.gift));
+    super::bonds::remember(store, &[1], if g.gift.is_empty() { Feeling::Curious } else { Feeling::Grateful }, now, &line);
     log_event(store, Some(1), "visit", &line);
     changed(cfg);
     Ok(line)
@@ -484,6 +492,7 @@ fn homecoming(store: &MemoryStore, cfg: &Config, l: Letter, now: f64) -> Result<
         welcome(store, cfg, now);
     }
     let line = format!("💌 {}: {}{}", bi("Eine Postkarte von", "A postcard from"), card.host, gift_words(&card.gift));
+    super::bonds::remember(store, &[1], Feeling::Excited, now, &line);
     log_event(store, Some(1), "trip", &line);
     Ok(line)
 }
@@ -501,6 +510,7 @@ pub fn tick(store: &MemoryStore, cfg: &Config, now: f64) -> Vec<String> {
             lines.push(format!("🧳 {} {}", g.name, bi("ist heimgereist. Den Code für die Postkarte findest du unter Kylies Welt ▸ Reisen.", "went home. The code for the postcard is in Kylie’s world ▸ Travel.")));
         }
     }
+    lines.extend(super::bonds::social_tick(store, cfg, now));
     lines
 }
 

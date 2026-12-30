@@ -19,8 +19,10 @@ mod life_goals;
 mod life_album;
 #[path = "life_visit.rs"]
 mod life_visit;
+#[path = "ferry.rs"]
+mod ferry;
 
-const TABS: [(&str, &str); 11] = [
+const TABS: [(&str, &str); 12] = [
     ("🐾 Meine Tiere", "🐾 My pets"),
     ("🛒 Laden", "🛒 Shop"),
     ("🏦 Bank", "🏦 Bank"),
@@ -32,6 +34,7 @@ const TABS: [(&str, &str); 11] = [
     ("Spielregeln", "Game rules"),
     ("✉ Post", "✉ Post"),
     ("🧳 Reisen", "🧳 Travel"),
+    ("⚓ Die letzte Fähre", "⚓ The last ferry"),
 ];
 const MAX_PETS: usize = 6;
 const SHOP_TAB: usize = 1;
@@ -139,6 +142,7 @@ pub struct LifeUi {
     chart_day: String,
     goals: life_goals::GoalsUi,
     album: life_album::AlbumUi,
+    ferry: ferry::Ferry,
     story: super::story_ui::StoryUi,
     news: (bool, Option<Instant>),
 }
@@ -181,6 +185,7 @@ impl LifeUi {
             chart_day: String::new(),
             goals: Default::default(),
             album: Default::default(),
+            ferry: Default::default(),
             story: Default::default(),
             news: (false, None),
         }
@@ -201,6 +206,9 @@ impl LifeUi {
     pub(super) fn in_scene(&self) -> bool {
         self.tab == POST_TAB && self.story.in_scene()
     }
+
+    #[cfg(test)]
+    pub(super) fn qa_tab(&mut self, tab: usize) { self.tab = tab; self.dirty = true; }
 
     pub fn go_post(&mut self) {
         self.tab = POST_TAB;
@@ -339,7 +347,7 @@ impl LifeUi {
                     };
                     if tab_pill(ui, self.tab == i, label) { self.tab = i; }
                 }
-                for (title, items) in [(bi("Entdecken", "Explore"), &[5,6,10][..]), (bi("Verwalten", "Manage"), &[1,2,3,4,8][..])] {
+                for (title, items) in [(bi("Entdecken", "Explore"), &[11,5,6,10][..]), (bi("Verwalten", "Manage"), &[1,2,3,4,8][..])] {
                     let selected = items.contains(&self.tab);
                     let (de,en) = TABS[self.tab];
                     let mut list = |ui: &mut egui::Ui| {
@@ -349,7 +357,7 @@ impl LifeUi {
                                 if !wide { ui.close_menu(); }
                             }
                         }
-                        if items[0] == 5 {
+                        if items[0] == 11 {
                             for (caption, action) in [(bi("🏡 Ins Dorf", "🏡 To the village"), DialogAction::GoVillage),
                                                        (bi("📖 Unser Jahr", "📖 Our year"), DialogAction::OpenReview)] {
                                 if ui.button(caption).clicked() {
@@ -394,6 +402,7 @@ impl LifeUi {
                 7 => self.tab_house(ui, cfg, store),
                 8 => self.tab_options(ui, cfg, store, tx),
                 10 => self.tab_visit(ui, cfg, store),
+                11 => self.ferry.show(ui, cfg, store, &self.snap.pets),
                 _ => {
                     self.story.show_post(ui, cfg, store);
                     if std::mem::take(&mut self.story.to_village) {
@@ -576,7 +585,7 @@ impl LifeUi {
             self.adoption(ui, store, speed);
             return;
         }
-        self.quarrel_card(ui, store);
+        self.quarrel_card(ui, cfg, store);
         let pets = self.snap.pets.clone();
         for p in &pets {
             ui.push_id(p.id, |ui| self.pet_card(ui, cfg, store, tx, p, speed));
@@ -585,6 +594,7 @@ impl LifeUi {
             if ui.button(bi("Aussehen", "Appearance")).clicked() { self.open_page = Some(DialogPage::CharacterTree); }
             if ui.button(bi("Beziehungen", "Relationships")).clicked() { self.open_page = Some(DialogPage::Friendship); }
             if ui.button(bi("Neue Tiere", "New pets")).clicked() { self.shelter = true; }
+            if ui.button(bi("⚓ Die letzte Fähre", "⚓ The last ferry")).clicked() { self.tab=11; }
         });
     }
 

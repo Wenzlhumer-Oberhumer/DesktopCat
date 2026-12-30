@@ -11,6 +11,7 @@ const MAX_PICTURES: usize = 24;
 
 #[derive(Default)]
 pub(super) struct AlbumUi {
+    pose: &'static str,
     /// Not saved yet: the picture, its texture and the folder of the save it was taken in.
     preview: Option<(Pixmap, egui::TextureHandle, PathBuf)>,
     delete: Option<PathBuf>,
@@ -88,10 +89,14 @@ fn date_label(path: &Path) -> String {
 
 /// The room with its pet, as it looks right now.
 pub(super) fn room_picture(cfg: &Config, p: &Pet, view: &RoomView) -> Option<Pixmap> {
+    portrait(cfg, p, view, "")
+}
+
+fn portrait(cfg: &Config, p: &Pet, view: &RoomView, pose: &str) -> Option<Pixmap> {
     let worn = if p.id == 1 { cfg.get_str("fun.worn", "") } else { String::new() };
     let (stage, pct) = p.stage(Speed::from_cfg(cfg));
     let theme = crate::season_world::SeasonTheme::from_str(&cfg.get_str("season_world.theme", "auto")).resolve_now();
-    house::picture(view, &p.species, &worn, stage.scale(), (stage == Stage::Egg).then_some(pct as f32), theme)
+    house::picture(view, &p.species, &worn, stage.scale(), (stage == Stage::Egg).then_some(pct as f32), theme, pose)
 }
 
 impl LifeUi {
@@ -106,12 +111,19 @@ impl LifeUi {
                 "Bilder aus dem Spiel, nur auf diesem PC gespeichert. Dein Desktop ist nie darauf.",
                 "Pictures from the game, stored on this PC only. Your desktop is never in them.",
             )).color(COL_MUTED()).size(12.5));
+            if self.album.preview.is_none() && pictures.len() < MAX_PICTURES && p.stage(Speed::from_cfg(cfg)).0 != Stage::Egg {
+                ui.horizontal_wrapped(|ui| {
+                    for (pose, label) in [("", bi("Porträt", "Portrait")), ("dance", bi("Tanz", "Dance")), ("groom", bi("Fellpflege", "Grooming")), ("sleep", bi("Träumen", "Dreaming"))] {
+                        ui.selectable_value(&mut self.album.pose, pose, label);
+                    }
+                });
+            }
             if self.album.preview.is_some() {
                 self.album_preview(ui);
             } else if pictures.len() >= MAX_PICTURES {
                 ui.label(RichText::new(bi("Das Album ist voll. Lösche ein Bild, dann ist wieder Platz.", "The album is full. Delete a picture to make room.")).color(COL_WARN()));
             } else if accent_button(ui, bi("📷 Zimmer fotografieren", "📷 Take a room picture")).clicked() {
-                if let Some(pm) = room_picture(cfg, p, view) {
+                if let Some(pm) = portrait(cfg, p, view, self.album.pose) {
                     let tex = ui.ctx().load_texture("album_preview", pixmap_to_color_image(&pm), egui::TextureOptions::LINEAR);
                     self.album.preview = Some((pm, tex, dir.clone()));
                 }
@@ -168,7 +180,7 @@ impl LifeUi {
     #[cfg(test)]
     pub(super) fn album_probe(&mut self, cfg: &Config, store: &MemoryStore, saved: bool) {
         let view = house::view(cfg, store, 1).unwrap();
-        let pm = house::picture(&view, "cat_mochi", "", 1.0, None, crate::season_world::ActiveTheme::Spring).unwrap();
+        let pm = house::picture(&view, "cat_mochi", "", 1.0, None, crate::season_world::ActiveTheme::Spring, "").unwrap();
         if saved {
             self.album.preview = None;
             self.album.delete = save(&folder(store), &pm).unwrap();
@@ -219,8 +231,8 @@ mod tests {
             assert!(house::set_placed(&cfg, &store, 1, piece, true));
         }
         let view = house::view(&cfg, &store, 1).unwrap();
-        let pm = house::picture(&view, "cat_mochi", "", 1.0, None, crate::season_world::ActiveTheme::Spring).unwrap();
-        assert_ne!(pm.data(), house::picture(&view, "cat_mochi", "", 1.0, Some(0.5), crate::season_world::ActiveTheme::Spring).unwrap().data(), "an egg is drawn as an egg");
+        let pm = house::picture(&view, "cat_mochi", "", 1.0, None, crate::season_world::ActiveTheme::Spring, "").unwrap();
+        assert_ne!(pm.data(), house::picture(&view, "cat_mochi", "", 1.0, Some(0.5), crate::season_world::ActiveTheme::Spring, "").unwrap().data(), "an egg is drawn as an egg");
         let first = save(&main, &pm).unwrap().unwrap();
         assert!(thumbnail(&first).is_some());
         // Same second: a new name, never an overwritten picture. No temp file stays behind.

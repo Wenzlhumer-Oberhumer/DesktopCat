@@ -5,6 +5,8 @@ use super::*;
 use crate::windows::house::{self, House, FLOORS, WALLPAPERS};
 use crate::windows::furniture;
 
+include!("life_house/editor.rs");
+
 /// Share the desktop artwork with the keyboard-accessible room preview.
 pub(super) fn preview_piece(ui: &egui::Ui, kind: &str, on: bool, letter: bool) -> egui::TextureHandle {
     let id = egui::Id::new(("piece", kind, on, letter));
@@ -55,6 +57,7 @@ impl LifeUi {
         }
 
         let mut enter = None;
+        let mut editing = false;
         section_card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for (i, (_, de, en)) in house::ROOMS.iter().enumerate() {
@@ -64,8 +67,14 @@ impl LifeUi {
                 }
             });
             ui.add_space(4.0);
-            self.house_preview(ui, cfg, &p, &view);
+            editing = self.room_editor(ui, cfg, store, &p, &view);
         });
+        if editing {
+            if enter.is_some() {
+                ui.label(bi("Bitte beende die Vorschau, bevor du das Zimmer wechselst.", "Finish the preview before switching rooms."));
+            }
+            return;
+        }
         if let Some(room) = enter {
             if !house::enter(cfg, store, p.id, room) {
                 self.say(bi("Zimmer nicht gespeichert. Bitte erneut versuchen.", "Room not saved. Please try again."), false);
@@ -140,6 +149,9 @@ impl LifeUi {
                     for (kind, _) in owned {
                         if h.placed(kind) == 0 { continue; }
                         let text = match kind.as_str() {
+                            "lamp" | "home:lamp" => bi("Stehlampe umschalten", "Toggle floor lamp"),
+                            "plant" | "home:plant" => bi("Blüte öffnen oder schließen", "Open or close blossom"),
+                            "toy_box" => bi("Ball holen oder verstauen", "Fetch or put away ball"),
                             "fruehstueckstisch" => bi("☕ Tisch decken oder abräumen", "☕ Set or clear the table"),
                             "lieferkorb" => bi("💌 Korb öffnen oder schließen", "💌 Open or close basket"),
                             "leuchtende_fensterbank" => bi("🌟 Fensterlicht umschalten", "🌟 Toggle window light"),
@@ -219,20 +231,21 @@ impl LifeUi {
     }
 
     /// The room as it looks on the desktop, with the sky of this very hour.
-    fn house_preview(&self, ui: &mut egui::Ui, cfg: &Config, p: &Pet, view: &house::RoomView) {
-        let key = format!("{:?}{:?}{}{:?}{}{}{:.0}", view.room, view.switches, view.letter, p.stage(Speed::from_cfg(cfg)).0, p.species,
+    fn house_preview(&self, ui: &mut egui::Ui, cfg: &Config, p: &Pet, view: &house::RoomView, edit: bool) -> Option<egui::Response> {
+        let key = format!("{:?}{:?}{:?}{}{:?}{}{}{:.0}", view.room, view.guest, view.switches, view.letter, p.stage(Speed::from_cfg(cfg)).0, p.species,
             cfg.get_str("fun.worn", ""), chrono::Local::now().timestamp() / 600);
         let id = egui::Id::new(("room_preview", p.id));
         let old = ui.data(|d| d.get_temp::<(String, egui::TextureHandle)>(id));
         let tex = match old {
             Some((k, tex)) if k == key => tex,
             _ => {
-                let Some(pm) = life_album::room_picture(cfg, p, view) else { return };
+                let pm = life_album::room_picture(cfg, p, view)?;
                 let tex = ui.ctx().load_texture("room_preview", pixmap_to_color_image(&pm), egui::TextureOptions::LINEAR);
                 ui.data_mut(|d| d.insert_temp(id, (key, tex.clone())));
                 tex
             }
         };
-        ui.add(egui::Image::new(&tex).max_width(ui.available_width()).corner_radius(CornerRadius::same(12)));
+        let sense = if edit { egui::Sense::click_and_drag() } else { egui::Sense::hover() };
+        Some(ui.add(egui::Image::new(&tex).max_width(ui.available_width()).corner_radius(CornerRadius::same(12)).sense(sense)))
     }
 }

@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::game::visit::{self, Guest, Postcard, FUN, GREETINGS};
+use crate::game::bonds;
+use crate::windows::pet_window::feelings::{self, Character, Feeling};
 
 #[derive(Default)]
 pub(super) struct VisitUi {
@@ -14,6 +16,12 @@ pub(super) struct VisitUi {
     copied: Option<(String, Instant)>,
     guest_tex: Option<PreviewTexture>,
     cards: HashMap<String, egui::TextureHandle>,
+    diary_pet: i64,
+    diary: Vec<bonds::Moment>,
+    feelings_at: Option<(u64, u64, i64)>,
+    mood: Feeling,
+    face: Option<(String, Feeling, egui::TextureHandle)>,
+    left_out: Option<(f64, i64)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -369,9 +377,86 @@ impl LifeUi {
         }
     }
 
+    fn feelings_card(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
+        let speed = Speed::from_cfg(cfg);
+        let pets: Vec<_> = self.snap.pets.iter().filter(|p| p.active && p.stage(speed).0 != Stage::Egg).collect();
+        let Some(first) = pets.first() else { return };
+        let v = &mut self.visit;
+        if !pets.iter().any(|p| p.id == v.diary_pet) { v.diary_pet = first.id; }
+        let version = (store.mode_revision(), bonds::revision(), v.diary_pet);
+        if v.feelings_at != Some(version) {
+            v.feelings_at = Some(version);
+            v.left_out = store.get_stat("bond:left_out").and_then(|s| {
+                let (until, id) = s.split_once('|')?;
+                Some((until.parse().ok()?, id.parse().ok()?))
+            });
+            v.diary = bonds::memories(store, v.diary_pet);
+            v.mood = v.diary.first().map_or(Feeling::Calm, |m| m.feeling);
+        }
+        let now = chrono::Local::now().timestamp() as f64;
+        let left_out = v.left_out.filter(|(until, _)| now < *until && game::enabled(cfg, "quarrels")).map(|(_, id)| id);
+        if let Some(friend) = pets.iter().find(|p| Some(p.id) == left_out && !game::goals::is_away(p, now)) {
+            if !first.visiting {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("{} {}", friend.name, bi("würde gern mitspielen.", "would like to join in.")));
+                    if ui.button(bi("Alle mitspielen lassen", "Let everyone play")).clicked() {
+                        if let Some(line) = bonds::include_friend(store, friend, now) {
+                            self.toast = Some((line, true, Instant::now()));
+                            self.dirty = true;
+                        }
+                    }
+                });
+            }
+        }
+        egui::CollapsingHeader::new(bi("Gefühle und Erinnerungen", "Feelings and memories"))
+            .id_salt("pet_feelings").show(ui, |ui| {
+            if pets.len() > 1 {
+                ui.horizontal_wrapped(|ui| {
+                    for p in &pets { ui.selectable_value(&mut v.diary_pet, p.id, &p.name); }
+                });
+            }
+            if v.diary_pet != version.2 {
+                ui.ctx().request_repaint();
+                return;
+            }
+            let Some(p) = pets.iter().find(|p| p.id == v.diary_pet) else { return };
+            ui.label(format!("{} · {}", bi("Lieblingsplatz zum Schlafen", "Favourite sleeping spot"),
+                Character { id: p.id, ..Default::default() }.bed()));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(bi("Ausdruck ansehen", "Preview expression"));
+                egui::ComboBox::from_id_salt("preview_feeling").selected_text(v.mood.label())
+                    .width(ui.available_width().clamp(100.0, 164.0)).show_ui(ui, |ui| {
+                    for f in Feeling::ALL { ui.selectable_value(&mut v.mood, f, f.label()); }
+                });
+            });
+            if v.face.as_ref().is_none_or(|(id, f, _)| id != &p.species || *f != v.mood) {
+                let img = pixmap_to_color_image(&feelings::portrait(&p.species, v.mood));
+                v.face = Some((p.species.clone(), v.mood, ui.ctx().load_texture("face", img, egui::TextureOptions::LINEAR)));
+            }
+            if let Some((_, _, tex)) = &v.face {
+                ui.image((tex.id(), Vec2::splat(ui.available_width().min(136.0))));
+            }
+            if v.diary.is_empty() {
+                ui.label(bi("Nach einem Besuch oder einer Versöhnung findest du hier eure Erinnerungen.",
+                    "After a visit or making up, your shared memories will appear here."));
+            }
+            for m in &v.diary {
+                ui.strong(format!("{} · {}", game::goals::local_day(m.at), m.feeling.label()));
+                ui.label(&m.line);
+            }
+            let mut visits = game::enabled(cfg, "social_visits");
+            if ui.checkbox(&mut visits, bi("Freunde dürfen spontan vorbeikommen", "Allow friends to drop by")).changed() {
+                cfg.set_bool("game.social_visits", visits);
+                cfg.save();
+            }
+            ui.small(bi("Ab einem Herz kann ein eigenes Tier tagsüber mit einem Geschenk vorbeischauen. Einmal pro Tag, nur auf diesem PC.",
+                "With one heart, one of your pets can visit during the day with a gift. Once a day on this PC only."));
+        });
+    }
+
     /// Quarrel card on the pets tab: what happened and three ways to help.
-    pub(super) fn quarrel_card(&mut self, ui: &mut egui::Ui, store: &MemoryStore) {
-        use crate::game::bonds;
+    pub(super) fn quarrel_card(&mut self, ui: &mut egui::Ui, cfg: &Config, store: &MemoryStore) {
+        self.feelings_card(ui, cfg, store);
         let Some(q) = bonds::quarrel(store) else { return };
         card(ui, |ui| {
             ui.label(RichText::new(bi("💢 Dicke Luft", "💢 Trouble in the air")).strong().size(16.0).color(COL_ACCENT_TEXT()));

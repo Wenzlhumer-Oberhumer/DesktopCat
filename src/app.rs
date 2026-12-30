@@ -471,6 +471,7 @@ pub fn run_app(seasons_only: bool) {
         return;
     }
     begin_session(&cfg, None);
+    if !smoke_test && !seasons_only { crate::transfer::auto_backup(&cfg,&store); }
     // 7.0 life sim: Kylie is pet 1; catch up the absence (≤ 24 h) and greet with a summary.
     let mut game_notice = None;
     if !seasons_only {

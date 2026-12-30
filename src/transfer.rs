@@ -26,7 +26,8 @@ const MAX_JSON: u64 = 8 << 20;
 
 /// Settings that belong to this PC (hardware, screens, paths), hold a private link, or are a
 /// consent that has to be given on each PC. They are neither written out nor taken in.
-const LOCAL: [&str; 17] = [
+const LOCAL: [&str; 19] = [
+    "/save_slots", "/controller",
     "/ai", "/learning", "/lively", "/gfx", "/animations", "/autostart", "/privacy", "/context", "/calendar",
     "/pet/x", "/pet/y", "/furniture/bed_x", "/furniture/bed_y", "/update/last_check",
     "/season_world/custom_wallpapers", "/season_world/monitors", "/season_world/app_blacklist",
@@ -73,6 +74,54 @@ pub fn export(cfg: &Config, store: &MemoryStore, folder: &Path) -> Result<PathBu
 
 pub fn export_world(cfg: &Config, store: &MemoryStore, folder: &Path) -> Result<PathBuf, String> {
     write_archive(cfg, store, folder, true)
+}
+
+pub fn slot_dir(store: &MemoryStore) -> PathBuf {
+    store.path.with_file_name("save-slots")
+}
+
+pub fn save_slot(cfg: &Config, store: &MemoryStore, index: usize) -> Result<PathBuf, String> {
+    if !(1..=3).contains(&index) {return Err("Invalid save slot".into());}
+    let dir = slot_dir(store);
+    let dest = dir.join(format!("slot-{index}.{EXT}"));
+    let archive = export(cfg,store,&dir)?;
+    fs::rename(&archive,&dest).map_err(|err| {
+        let _ = fs::remove_file(archive);
+        text(err)
+    })?;
+    Ok(dest)
+}
+
+pub fn daily_files(store: &MemoryStore) -> Vec<PathBuf> {
+    let mut list: Vec<_> = fs::read_dir(slot_dir(store)).into_iter().flatten().flatten()
+        .map(|e|e.path()).filter(|p|p.file_name().and_then(|n|n.to_str()).is_some_and(|s|{
+            s.strip_prefix("daily-").and_then(|n|n.strip_suffix(".dcsave"))
+                .is_some_and(|d| d.len()==8 && d.bytes().all(|b|b.is_ascii_digit()))
+        })).collect();
+    list.sort_unstable_by(|a,b| b.cmp(a));
+    list
+}
+
+fn daily_save(cfg:&Config,store:&MemoryStore,date:chrono::NaiveDate)->Result<(),String>{
+    let dir=slot_dir(store);
+    let dest=dir.join(format!("daily-{}.{EXT}",date.format("%Y%m%d")));
+    if dest.exists(){return Ok(());}
+    let archive=export(cfg,store,&dir)?;
+    fs::rename(archive,&dest).map_err(text)?;
+    for old in daily_files(store).into_iter().skip(3) {
+        if old!=dest {fs::remove_file(old).map_err(text)?;}
+    }
+    Ok(())
+}
+
+pub fn auto_backup(cfg:&Config,store:&std::sync::Arc<MemoryStore>){
+    if !cfg.get_bool("save_slots.daily",false) || crate::paths::is_test_mode() {return;}
+    let (cfg,store)=(cfg.clone(),store.clone());
+    std::thread::spawn(move||{
+        if let Err(e)=daily_save(&cfg,&store,chrono::Local::now().date_naive()){
+            crate::app::log_line(&format!("Daily backup failed: {e}"));
+        }
+    });
 }
 
 fn write_archive(cfg: &Config, store: &MemoryStore, folder: &Path, world: bool) -> Result<PathBuf, String> {
@@ -409,6 +458,27 @@ mod tests {
         }
         z.finish().unwrap();
         p
+    }
+
+    #[test]
+    fn slots_and_daily_rotation_do_not_replace_live_save() {
+        let root=dir("slots");
+        let (cfg,store)=save(&root);
+        store.set_stat("treats","9");
+        let first=save_slot(&cfg,&store,1).unwrap();
+        store.set_stat("treats","17");
+        let second=save_slot(&cfg,&store,2).unwrap();
+        assert_ne!(first,second);
+        for day in [1,2,3,4,4] {
+            daily_save(&cfg,&store,chrono::NaiveDate::from_ymd_opt(2026,1,day).unwrap()).unwrap();
+        }
+        assert_eq!(daily_files(&store).len(),3);
+        assert!(daily_files(&store)[0].ends_with("daily-20260104.dcsave"));
+        assert!(second.is_file());
+        stage(&cfg,&first,&root).unwrap();
+        assert_eq!(store.get_stat("treats").as_deref(),Some("17"));
+        let imported=MemoryStore::open(root.join("import").join(DB)).unwrap();
+        assert_eq!(imported.get_stat("treats").as_deref(),Some("9"));
     }
 
     #[test]

@@ -112,7 +112,8 @@ impl App {
                     }
                 }
 
-                let refresh = pet.game_refresh.map_or(true, |t| t.elapsed() > Duration::from_secs(60));
+                let refresh = pet.game_refresh.map_or(true, |t| t.elapsed() > Duration::from_secs(60))
+                    || pet.bond_revision != crate::game::bonds::revision();
                 if refresh {
                     refresh_game_pets(&cfg, &store, &mut *pet);
                 }
@@ -189,6 +190,7 @@ impl App {
                     for (i, c) in companions.iter_mut().enumerate() {
                         let (k, egg) = pet.adopted.get(i).map_or((1.0, None), |a| (a.stage_k, a.egg));
                         c.physics.set_stage(k, egg, snap || c.game_refresh.is_none());
+                        c.physics.set_character(pet.adopted.get(i).map(|p| p.character).unwrap_or_default(), now);
                         c.game_refresh = Some(Instant::now());
                         c.physics.reduced_motion = snap;
                     }
@@ -252,6 +254,7 @@ impl App {
                     for (i, p) in crate::windows::house::desktop_room(&cfg, &store).into_iter().enumerate() {
                         let (x, y) = p.pos.filter(|&(x, y)| crate::gfx::layered_window::on_a_screen(x + 48, y + 60)).unwrap_or_else(|| crate::windows::furniture::Furniture::default_pos(i));
                         let mut f = crate::windows::furniture::Furniture::new(&p.kind, x, y, top, crate::story::profile(&cfg));
+                        f.set_transform(p.transform);
                         f.room = p.room;
                         f.on = crate::windows::house::piece_on(&cfg, &store, &p.kind);
                         f.letter = p.kind == "porto" && crate::windows::house::porto_keeps_letter(&cfg, &store);
@@ -329,6 +332,19 @@ fn visit_hint(store: &MemoryStore, now: f64) -> Option<String> {
 
 /// Pet 1's life stage and energy plus the adopted companions, read from the save (every ~60 s).
 fn refresh_game_pets(cfg: &Config, store: &MemoryStore, pet: &mut PetWindow) {
+    use crate::windows::pet_window::feelings::Character;
+    use crate::game::bonds;
+    pet.bond_revision = bonds::revision();
+    let now = chrono::Local::now().timestamp() as f64;
+    let quarrel = bonds::quarrel(store);
+    let character = |p: &crate::game::Pet| Character {
+        id: p.id,
+        lively: (p.trait_value("playful") - p.trait_value("lazy")) as f32 / 100.0,
+        tired: p.energy < 30.0,
+        hungry: p.hunger < 35.0,
+        cross: quarrel.as_ref().is_some_and(|q| q.a == p.id || q.b == p.id),
+        feeling: bonds::recent_feeling(store, p.id),
+    };
     let speed = crate::game::Speed::from_cfg(cfg);
     let look = |p: &crate::game::Pet| {
         let (st, pct) = p.stage(speed);
@@ -339,8 +355,7 @@ fn refresh_game_pets(cfg: &Config, store: &MemoryStore, pet: &mut PetWindow) {
         let (k, egg) = look(p1);
         let snap = pet.game_refresh.is_none() || cfg.get_bool("ui.reduced_motion", false);
         pet.physics.set_stage(k, egg, snap);
-        pet.physics.tired = p1.energy < 30.0;
-        pet.physics.lively = (p1.trait_value("playful") - p1.trait_value("lazy")) as f32 / 100.0;
+        pet.physics.set_character(character(p1), now);
         if pet.physics.away != p1.visiting {
             pet.physics.away = p1.visiting;
             pet.physics.wander_target = None;
@@ -348,7 +363,6 @@ fn refresh_game_pets(cfg: &Config, store: &MemoryStore, pet: &mut PetWindow) {
         }
         pet.physics.reduced_motion = cfg.get_bool("ui.reduced_motion", false);
     }
-    let now = chrono::Local::now().timestamp() as f64;
     let visitor = crate::game::goals::visitor(store, now).map(|v| v.0);
     let mut home: Vec<&crate::game::Pet> = pets.iter().filter(|p| p.id != 1 && p.active && !crate::game::goals::is_away(p, now)).collect();
     home.sort_by_key(|p| Some(p.id) != visitor); // a visitor always gets a spot next to Kylie
@@ -356,14 +370,15 @@ fn refresh_game_pets(cfg: &Config, store: &MemoryStore, pet: &mut PetWindow) {
         .into_iter()
         .map(|p| {
             let (stage_k, egg) = look(p);
-            Companion { id: p.id, species: p.species.clone(), stage_k, egg }
+            Companion { id: p.id, species: p.species.clone(), stage_k, egg, character: character(p) }
         })
         .collect();
     if let Some(g) = crate::game::visit::guest(store) {
-        pet.adopted.insert(0, Companion { id: GUEST, species: g.species, stage_k: 1.0, egg: None });
+        pet.adopted.insert(0, Companion { id: GUEST, species: g.species, stage_k: 1.0, egg: None,
+            character: Character { id: GUEST, lively: 0.3, feeling: bonds::recent_feeling(store, 1), ..Default::default() } });
     }
     pet.adopted.truncate(2);
-    pet.cross_with = crate::game::bonds::quarrel(store).and_then(|q| if q.a == 1 { Some(q.b) } else if q.b == 1 { Some(q.a) } else { None });
+    pet.cross_with = quarrel.and_then(|q| if q.a == 1 { Some(q.b) } else if q.b == 1 { Some(q.a) } else { None });
     pet.game_refresh = Some(Instant::now());
 }
 

@@ -25,9 +25,7 @@ fn kind_label(k: shop::Kind) -> &'static str {
 impl LifeUi {
     /// Accounts that can pay: the shared bank and every active pet's purse.
     fn accounts(&self) -> Vec<String> {
-        std::iter::once("bank".to_string())
-            .chain(self.snap.pets.iter().filter(|p| p.active).map(|p| p.cash_account()))
-            .collect()
+        std::iter::once("bank".to_string()).chain(self.snap.pets.iter().filter(|p| p.active).map(|p| p.cash_account())).collect()
     }
 
     pub(super) fn balance_of(&self, acc: &str) -> i64 {
@@ -68,7 +66,11 @@ impl LifeUi {
             });
             ui.add_space(4.0);
             self.account_combo(ui, "shop_buyer", bi("Bezahlen mit:", "Pay with:"));
-            ui.label(RichText::new(bi("Alles Gekaufte kommt in die gemeinsame Vorratskammer.", "Everything bought goes to the shared pantry.")).color(COL_MUTED()).size(12.5));
+            ui.label(
+                RichText::new(bi("Alles Gekaufte kommt in die gemeinsame Vorratskammer.", "Everything bought goes to the shared pantry."))
+                    .color(COL_MUTED())
+                    .size(12.5),
+            );
             ui.label(
                 RichText::new(bi(
                     "💵 Futter und Spielzeug nur bar aus einer Geldbörse · 🏦 Einrichtung auch von der Bank",
@@ -82,17 +84,15 @@ impl LifeUi {
         let offers = shop::todays_offers();
         let wish = shop::wishlist(cfg);
         let gate = (shop::buyer_stage(&self.snap.pets, Speed::from_cfg(cfg), &self.buyer), game::discoveries(store));
-        egui::Frame::new()
-            .fill(COL_PANEL())
-            .corner_radius(CornerRadius::same(12))
-            .stroke(Stroke::new(1.5, COL_ACCENT()))
-            .inner_margin(Margin::same(14))
-            .show(ui, |ui| {
-                ui.label(RichText::new(bi("🏷 Heutige Angebote – 30 % günstiger", "🏷 Today’s offers – 30 % off")).strong().size(16.0).color(COL_ACCENT_TEXT()));
+        egui::Frame::new().fill(COL_PANEL()).corner_radius(CornerRadius::same(12)).stroke(Stroke::new(1.5, COL_ACCENT())).inner_margin(Margin::same(14)).show(
+            ui,
+            |ui| {
+                ui.label(RichText::new(bi("🏷 Tagesangebote · 20–40 % günstiger", "🏷 Daily offers · 20–40 % off")).strong().size(16.0).color(COL_ACCENT_TEXT()));
                 for it in shop::CATALOG.iter().filter(|i| offers.contains(&i.id) && shop::in_season(i)) {
                     self.item_row(ui, cfg, it, true, &wish, gate);
                 }
-            });
+            },
+        );
         ui.add_space(8.0);
 
         for kind in [shop::Kind::Food, shop::Kind::Toy, shop::Kind::Furniture, shop::Kind::Wear] {
@@ -114,9 +114,10 @@ impl LifeUi {
 
     /// Pets with this favourite food: the one whose purse pays, or everyone active for the bank.
     fn fans<'a>(&'a self, it: &'a shop::Item) -> impl Iterator<Item = &'a Pet> {
-        self.snap.pets.iter().filter(move |p| {
-            p.active && (self.buyer == "bank" || self.buyer == p.cash_account()) && shop::favorite_food(p).is_some_and(|f| f.id == it.id)
-        })
+        self.snap
+            .pets
+            .iter()
+            .filter(move |p| p.active && (self.buyer == "bank" || self.buyer == p.cash_account()) && shop::favorite_food(p).is_some_and(|f| f.id == it.id))
     }
 
     /// One catalog line. `gate` = (buyer's stage, discoveries) for the unlock rule.
@@ -132,11 +133,12 @@ impl LifeUi {
                 let price = shop::price(cfg, it);
                 ui.label(RichText::new(format!("{price}🍪")).strong().color(if offer { COL_OK() } else { COL_TEXT() }));
                 if offer {
-                    ui.label(RichText::new("−30 %").color(COL_OK()).size(12.0));
+                    ui.label(RichText::new(format!("−{} %", shop::discount(it))).color(COL_OK()).size(12.0));
                 }
                 let fans: Vec<&str> = self.fans(it).map(|p| p.name.as_str()).collect();
                 if !fans.is_empty() {
-                    ui.label(RichText::new(format!("❤ {}", fans.join(", "))).color(COL_ACCENT_TEXT()).size(12.5)).on_hover_text(bi("Lieblingsessen", "Favourite food"));
+                    ui.label(RichText::new(format!("❤ {}", fans.join(", "))).color(COL_ACCENT_TEXT()).size(12.5))
+                        .on_hover_text(bi("Lieblingsessen", "Favourite food"));
                 }
                 if !shop::unlocked(it, gate.0, gate.1) {
                     let (stage, finds) = shop::needs(it);
@@ -199,7 +201,11 @@ impl LifeUi {
                 self.buyer = purse;
             }
         } else if self.snap.bank >= need {
-            let text = if is_en() { format!("🏧 Withdraw {need}🍪 → {}", self.acc_label(&purse)) } else { format!("🏧 {need}🍪 abheben → {}", self.acc_label(&purse)) };
+            let text = if is_en() {
+                format!("🏧 Withdraw {need}🍪 → {}", self.acc_label(&purse))
+            } else {
+                format!("🏧 {need}🍪 abheben → {}", self.acc_label(&purse))
+            };
             if ui.button(text).clicked() {
                 self.pending = Some(Pending::Transfer { from: "bank".into(), to: purse.clone(), amount: need });
                 self.buyer = purse;
@@ -249,7 +255,9 @@ impl LifeUi {
                 }
             }
             if !any {
-                ui.label(RichText::new(bi("Noch leer – Frau Schnurr freut sich auf dich.", "Still empty – Mrs Purr is looking forward to you.")).color(COL_MUTED()));
+                ui.label(
+                    RichText::new(bi("Noch leer – Frau Schnurr freut sich auf dich.", "Still empty – Mrs Purr is looking forward to you.")).color(COL_MUTED()),
+                );
             }
         });
     }
@@ -270,6 +278,7 @@ impl LifeUi {
         self.pet_chips(ui);
         let Some(p) = self.selected() else { return };
         let cash = self.snap.cash.get(&p.id).copied().unwrap_or(0);
+        self.savings(ui, cfg, store, &p);
         ui.collapsing(bi("Futter während deiner Abwesenheit", "Meals while you’re away"), |ui| {
             let profile = store.game_profile();
             let limit_key = format!("game.food_limit.{profile}.{}", p.id);
@@ -281,7 +290,9 @@ impl LifeUi {
             let before = (limit, floor, policy.clone());
             ui.label(format!("{} · {}", p.name, bi("Vorräte zuerst, danach", "Use supplies first, then")));
             ui.horizontal_wrapped(|ui| {
-                for (id, name) in [("favorite", bi("Lieblingsessen", "Favourite")), ("save", bi("Günstig", "Budget")), ("stock", bi("Nichts kaufen", "No purchases"))] {
+                for (id, name) in
+                    [("favorite", bi("Lieblingsessen", "Favourite")), ("save", bi("Günstig", "Budget")), ("stock", bi("Nichts kaufen", "No purchases"))]
+                {
                     ui.selectable_value(&mut policy, id.into(), name);
                 }
             });
@@ -293,8 +304,13 @@ impl LifeUi {
                 cfg.set_str(&policy_key, &policy);
                 cfg.save();
             }
-            let total: i64 = self.snap.pets.iter().filter(|a| a.active && cfg.get_str(&format!("game.food_policy.{profile}.{}", a.id), "favorite") != "stock")
-                .map(|a| cfg.get_i64(&format!("game.food_limit.{profile}.{}", a.id), game::sim::BANK_RESERVE).clamp(0,1000)).sum();
+            let total: i64 = self
+                .snap
+                .pets
+                .iter()
+                .filter(|a| a.active && cfg.get_str(&format!("game.food_policy.{profile}.{}", a.id), "favorite") != "stock")
+                .map(|a| cfg.get_i64(&format!("game.food_limit.{profile}.{}", a.id), game::sim::BANK_RESERVE).clamp(0, 1000))
+                .sum();
             let available = (self.snap.bank - floor).max(0).min(total);
             ui.label(if is_en() {
                 format!("Up to {available} 🍪 from the bank for all pets per absence. Cash is used first. Emergency meals are free.")
@@ -327,7 +343,11 @@ impl LifeUi {
                 format!("{} schuldet {debt}🍪. Zinsen: {} % pro Tag, höchstens 500🍪 insgesamt.", p.name, career::LOAN_RATE_DAY * 100.0)
             };
             ui.label(RichText::new(line).color(if debt > 0 { COL_WARN() } else { COL_TEXT() }));
-            ui.label(RichText::new(bi("Auszahlung und Tilgung laufen über die gemeinsame Bank.", "Paid out to and repaid from the shared bank.")).color(COL_MUTED()).size(12.5));
+            ui.label(
+                RichText::new(bi("Auszahlung und Tilgung laufen über die gemeinsame Bank.", "Paid out to and repaid from the shared bank."))
+                    .color(COL_MUTED())
+                    .size(12.5),
+            );
             let room = 500 - debt;
             ui.horizontal(|ui| {
                 ui.add_enabled(room >= 10, egui::DragValue::new(&mut self.loan_amt).range(10..=room.max(10)).suffix("🍪"));
@@ -350,7 +370,8 @@ impl LifeUi {
             let label = self.goal_label.get_or_insert_with(|| cfg.get_str("game.savings_goal_label", ""));
             let mut goal = cfg.get_i64("game.savings_goal", 0);
             ui.horizontal(|ui| {
-                let r = ui.add(egui::TextEdit::singleline(label).hint_text(bi("Wofür sparst du? z. B. Kratzbaum", "Saving for? e.g. cat tree")).desired_width(220.0));
+                let r = ui
+                    .add(egui::TextEdit::singleline(label).hint_text(bi("Wofür sparst du? z. B. Kratzbaum", "Saving for? e.g. cat tree")).desired_width(220.0));
                 if r.lost_focus() {
                     cfg.set_str("game.savings_goal_label", label.trim());
                     cfg.save();

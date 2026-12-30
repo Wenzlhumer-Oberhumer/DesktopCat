@@ -20,7 +20,34 @@ pub const CATALOG: &[(&str, &str, &str, i64)] = &[
     ("lamp", "💡 Stehlampe", "💡 Floor lamp", 25),
 ];
 
+/// The saved position always refers to the original 96 × 120 box, anchored at its feet.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Transform {
+    pub degrees: i16,
+    pub percent: u16,
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self { degrees: 0, percent: 100 }
+    }
+}
+
+impl Transform {
+    pub fn new(degrees: i64, percent: i64) -> Self {
+        Self { degrees: degrees.clamp(-180, 180) as i16, percent: percent.clamp(50, 180) as u16 }
+    }
+
+    pub fn size(self, dpi: f32) -> (i32, i32) {
+        let k = dpi * self.percent as f32 / 100.0;
+        let (s, c) = (self.degrees as f32).to_radians().sin_cos();
+        let side = |w: i32, h: i32| ((c.abs() * w as f32 + s.abs() * h as f32) * k).round() as i32;
+        (side(W, H), side(H, W))
+    }
+}
+
 pub struct Furniture {
+    pub transform: Transform,
     pub kind: String,
     pub profile: String,
     /// The room it stands in (index into `house::ROOMS`).
@@ -68,7 +95,12 @@ impl Furniture {
         let mut win = LayeredWindow::new("DesktopCatFurniture", topmost, false, true);
         win.set_cursor(CursorShape::Hand);
         win.show();
-        Self { kind: kind.to_string(), profile, room: 0, win, x, y, drag: None, press: None, dirty: true, clicked: false, on: false, letter: false, landed: Some(Instant::now()), drawn: Instant::now(), born: Instant::now(), k: 1.0 }
+        Self { kind: kind.to_string(), transform: Transform::default(), profile, room: 0, win, x, y, drag: None, press: None, dirty: true, clicked: false, on: false, letter: false, landed: Some(Instant::now()), drawn: Instant::now(), born: Instant::now(), k: 1.0 }
+    }
+
+    pub fn set_transform(&mut self, transform: Transform) {
+        self.dirty |= self.transform != transform;
+        self.transform = transform;
     }
 
     pub fn set_on(&mut self, on: bool) {
@@ -88,7 +120,7 @@ impl Furniture {
 
     /// Upper edge as drawn.
     pub fn top(&self) -> i32 {
-        grown((self.x, self.y), (W, H), self.k).1
+        self.y + H - self.transform.size(self.k).1
     }
 
     /// Returns true when a drag ended (caller persists positions).
@@ -154,14 +186,18 @@ impl Furniture {
         self.drawn = Instant::now();
         let t = self.born.elapsed().as_secs_f32();
         let angle = lean * ((t * 0.9).sin() * 0.7 + (t * 2.1 + 1.0).sin() * 0.3);
-        let pm = render_moved(&self.kind, self.on, self.letter, angle, since.map_or((1.0, 1.0), settle), k);
-        let (x, y) = grown((self.x, self.y), (W, H), k);
+        let pm = render_moved(&self.kind, self.on, self.letter, angle, since.map_or((1.0, 1.0), settle), k, self.transform);
+        let (x, y) = (self.x - (pm.width() as i32 - W) / 2, self.top());
         self.win.present(&pm, x, y, 1.0);
     }
 }
 
 pub fn render(kind: &str, on: bool, letter: bool) -> Pixmap {
-    render_moved(kind, on, letter, 0.0, (1.0, 1.0), 1.0)
+    render_transformed(kind, on, letter, Transform::default())
+}
+
+pub fn render_transformed(kind: &str, on: bool, letter: bool, transform: Transform) -> Pixmap {
+    render_moved(kind, on, letter, 0.0, (1.0, 1.0), 1.0, transform)
 }
 
 /// Where a box of `size` at `at` starts when it is `k` times as large: same feet, same middle.
@@ -171,9 +207,16 @@ pub fn grown(at: (i32, i32), size: (i32, i32), k: f32) -> (i32, i32) {
 }
 
 /// Leaning and squashed around the spot where it stands.
-fn render_moved(kind: &str, on: bool, letter: bool, angle: f32, (sx, sy): (f32, f32), k: f32) -> Pixmap {
-    let mut pm = Pixmap::new((W as f32 * k).round() as u32, (H as f32 * k).round() as u32).unwrap();
+fn render_moved(kind: &str, on: bool, letter: bool, angle: f32, (sx, sy): (f32, f32), dpi: f32, transform: Transform) -> Pixmap {
+    let (w, h) = transform.size(dpi);
+    let k = dpi * transform.percent as f32 / 100.0;
+    let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
     let mut c = Canvas::new(&mut pm);
+    if transform.degrees != 0 {
+        c.translate(w as f32 * 0.5, h as f32 * 0.5);
+        c.rotate_deg(transform.degrees as f32);
+        c.translate(-W as f32 * 0.5 * k, -H as f32 * 0.5 * k);
+    }
     c.scale(k, k);
     if angle != 0.0 || (sx, sy) != (1.0, 1.0) {
         c.translate(48.0, 114.0);
@@ -424,6 +467,22 @@ pub fn parse_items(raw: &str) -> Vec<(String, Option<(i32, i32)>)> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn transformed_art_keeps_original_scale_and_has_distinct_interactions() {
+        use super::{render, render_transformed, Transform, H, W};
+        assert_eq!(Transform::new(900, 0), Transform { degrees: 180, percent: 50 });
+        assert_eq!(Transform::new(-900, 500), Transform { degrees: -180, percent: 180 });
+        for id in ["plant", "home:plant", "lamp", "home:lamp", "toy_box"] {
+            let original = render(id, false, false);
+            assert_ne!(original.data(), render(id, true, false).data(), "{id}");
+            let turn = Transform::new(90, 150);
+            let pm = render_transformed(id, false, false, turn);
+            assert_eq!((pm.width(), pm.height()), ((H * 3 / 2) as u32, (W * 3 / 2) as u32));
+            let ink = |p: &tiny_skia::Pixmap| p.pixels().iter().map(|px| px.alpha() as f32).sum::<f32>();
+            assert!((2.1..2.4).contains(&(ink(&pm) / ink(&original))), "{id}");
+        }
+    }
+
+    #[test]
     fn every_piece_has_its_own_picture() {
         use crate::windows::{furniture_art::VILLAGE_PIECES, house::{STORY_DECOR, STORY_PIECES}};
         let mut ids: Vec<&str> = STORY_PIECES.iter().chain(&STORY_DECOR).chain(&VILLAGE_PIECES).map(|p| p.0).collect();
@@ -460,7 +519,7 @@ mod tests {
         for id in ["f_ballons", "home:plant", "t02_blumentopf", "g05_vase", "m_halloween", "m_spring", "m_autumn", "home:rug", "home:tree", "s_tram"] {
             let still = rim(&super::render(id, false, false));
             for (n, angle, size) in [("l", -super::sway(id), (1.0, 1.0)), ("r", super::sway(id), (1.0, 1.0)), ("flat", 0.0, super::settle(0.0)), ("tall", 0.0, super::settle(0.18))] {
-                let pm = super::render_moved(id, false, false, angle, size, 1.0);
+                let pm = super::render_moved(id, false, false, angle, size, 1.0, Default::default());
                 if let Some(dir) = &dir {
                     let _ = std::fs::write(format!("{dir}/move_{}_{n}.png", id.replace(':', "_")), pm.encode_png().unwrap());
                 }

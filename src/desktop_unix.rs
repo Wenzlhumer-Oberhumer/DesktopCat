@@ -532,6 +532,7 @@ pub fn run_unix_app(seasons_only: bool) {
     let store = Arc::new(MemoryStore::open_default().expect("open mochi.db"));
     let _ = store.select_game_profile(&cfg);
     begin_session(&cfg, None);
+    if !seasons_only { crate::transfer::auto_backup(&cfg,&store); }
     if !seasons_only {
         crate::game::ensure_kylie(&cfg, &store);
     }

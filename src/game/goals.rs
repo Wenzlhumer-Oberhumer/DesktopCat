@@ -369,12 +369,24 @@ pub fn play_together(store: &MemoryStore, a: i64, b: i64, day: NaiveDate) -> f64
     if !claim(store, &format!("playslot:{slot}:{lo}:{hi}")) {
         return 0.0;
     }
-    if super::bonds::quarrel(store).is_some_and(|q| super::bonds::between(&q, a, b)) {
+    let making_up = super::bonds::quarrel(store).is_some_and(|q| super::bonds::between(&q, a, b));
+    if making_up {
         super::bonds::make_peace(store, "play", now);
     }
     let first = claim(store, &format!("playpair:{day}:{lo}:{hi}"));
     let gain = if first { 8.0 } else { 2.0 };
     add_affinity(store, a, b, gain);
+    // Keep the reconciliation itself as the memory when play settled a quarrel.
+    if first && !making_up {
+        if let (Some(one), Some(two)) = (pet(store, a), pet(store, b)) {
+            let line = if crate::dialogs::is_en() {
+                format!("{} hid the yarn. {} found it under a cushion!", one.name, two.name)
+            } else {
+                format!("{} hat das Wollknäuel versteckt. {} fand es unter einem Kissen!", one.name, two.name)
+            };
+            super::bonds::remember(store, &[a, b], crate::windows::pet_window::feelings::Feeling::Playful, now, &line);
+        }
+    }
     let _ = crate::quests::record(store, "play");
     gain
 }
@@ -449,6 +461,9 @@ pub fn share_activity(store: &MemoryStore, cfg: &Config, id: &str, now: f64) -> 
         .unwrap_or(false);
     if done {
         // The desktop puts the tea or the snow globe down right away.
+        use crate::windows::pet_window::feelings::Feeling;
+        let feeling = if id == "globe" { Feeling::Amazed } else { Feeling::Joy };
+        super::bonds::remember(store, &[1, guest], feeling, now, &activity_line(act, &k.name, &g.name));
         cfg.set_i64("game.pet_rev", cfg.get_i64("game.pet_rev", 0) + 1);
     }
     done

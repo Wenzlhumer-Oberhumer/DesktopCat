@@ -113,16 +113,16 @@ pub(crate) fn draw(c: &mut Canvas, kind: &str, on: bool, letter: bool) -> bool {
             for x in [12., 76.] { a.rect(x, 108., 8., 6., 2., 0x9b593d); }
         }
         "lamp" | "home:lamp" => {
-            a.glow(48., 36., 46., 0xffdf8c, 120);
+            if on { a.glow(48., 36., 46., 0xffdf8c, 190); }
             a.oval(48., 110., 18., 4.5, 0x9b593d);
             a.edge = None;
             a.line(48., 42., 48., 108., 5.6, INK);
             a.line(48., 42., 48., 108., 3., 0xd8a454);
             a.outline();
             a.oval(48., 84., 3.6, 3.6, 0xd8a454);
-            a.poly(&[(34., 12.), (62., 12.), (74., 44.), (22., 44.)], 0xffd98f);
+            a.poly(&[(34., 12.), (62., 12.), (74., 44.), (22., 44.)], if on { 0xffd98f } else { 0xba96ad });
             a.edge = None;
-            a.poly(&[(38., 15.), (45., 15.), (41., 41.), (29., 41.)], 0xfff0c2);
+            a.poly(&[(38., 15.), (45., 15.), (41., 41.), (29., 41.)], if on { 0xfff0c2 } else { 0xd9bfd1 });
             a.outline();
             a.rect(32., 9., 32., 5., 2.5, 0xf0a860);
             a.rect(20., 41., 56., 6., 3., 0xf0a860);
@@ -145,6 +145,12 @@ pub(crate) fn draw(c: &mut Canvas, kind: &str, on: bool, letter: bool) -> bool {
             a.dot(54., 100., 1.5, INK);
             a.line(46., 103., 48., 104.4, 1.3, INK);
             a.line(48., 104.4, 50., 103., 1.3, INK);
+            if on {
+                for (x, y) in [(52., 38.), (60., 33.), (68., 38.), (65., 47.), (55., 47.)] {
+                    a.dot(x, y, 5.5, 0xffa4aa);
+                }
+                a.dot(60., 41., 5., 0xffdf80);
+            }
         }
         "home:rug" => {
             for i in 0..9 {
@@ -184,8 +190,10 @@ pub(crate) fn draw(c: &mut Canvas, kind: &str, on: bool, letter: bool) -> bool {
             a.line(53.4, 49.6, 58.4, 52.6, 1.1, 0xd88a34);
         }
         "toy_box" => {
-            a.oval(30., 56., 12., 12., 0xef7f97);
-            for d in [-5., 0., 5.] { a.line(22., 56. + d, 38., 52. + d, 1.3, 0xffc4d1); }
+            if !on {
+                a.oval(30., 56., 12., 12., 0xef7f97);
+                for d in [-5., 0., 5.] { a.line(22., 56. + d, 38., 52. + d, 1.3, 0xffc4d1); }
+            }
             a.blob((52., 66.), &[(50., 46., 63., 45.), (77., 46., 76., 66.)], 0xb9b3c4);
             for x in [55., 70.] { a.oval(x, 48., 4.4, 4.4, 0xe8c4d0); }
             a.dot(60., 55., 1.4, INK);
@@ -199,6 +207,11 @@ pub(crate) fn draw(c: &mut Canvas, kind: &str, on: bool, letter: bool) -> bool {
             a.edge = None;
             a.oval(48., 96., 4.6, 3.8, 0xe08a4a);
             for (x, y) in [(41.6, 91.6), (45.8, 88.4), (50.4, 88.4), (54.4, 91.6)] { a.oval(x, y, 1.9, 2.3, 0xe08a4a); }
+            if on {
+                a.outline();
+                a.oval(17., 103., 12., 12., 0xef7f97);
+                for d in [-5., 0., 5.] { a.line(9., 103. + d, 25., 99. + d, 1.3, 0xffc4d1); }
+            }
         }
         "handtuch" => {
             // Folded in thirds, one corner always a little crooked.

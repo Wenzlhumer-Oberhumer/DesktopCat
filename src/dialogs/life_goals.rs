@@ -360,7 +360,6 @@ impl GoalsUi {
         ui.ctx().request_repaint();
     }
 
-    #[cfg(test)]
     pub(super) fn ask_visit(&mut self, pet: i64) {
         self.visit_confirm = (pet > 0).then_some(pet);
     }

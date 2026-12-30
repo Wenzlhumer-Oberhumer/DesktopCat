@@ -66,6 +66,7 @@ pub struct SettingsState {
 /// The card for taking the save to another PC.
 #[derive(Default)]
 struct Transfer {
+    overwrite: Option<usize>,
     file: String,
     /// The file was checked and waits for the restart.
     ready: bool,
@@ -237,6 +238,42 @@ fn transfer_card(ui: &mut egui::Ui, cfg: &Config, t: &mut Transfer, actions: &mu
             "Includes pets, home, stories, game settings and mods. It also holds your chats, notes and what Kylie knows about you – keep it to yourself. Photos, Python projects, AI models, permissions and the calendar link stay here.",
         )).color(COL_MUTED()).size(12.5));
         ui.add_space(4.0);
+        if !t.ready {ui.collapsing(bi("Lokale Spielstände und Sicherungen","Local saves and backups"),|ui|{
+            ui.label(bi("Diese Kopien enthalten auch persönliche Daten. Wähle eine Datei aus und prüfe sie unten zum Wiederherstellen.",
+                "Copies include personal data. Select a file and check it below to restore it."));
+            let mut daily=cfg.get_bool("save_slots.daily",false);
+            if ui.checkbox(&mut daily,bi("Beim ersten Start pro Tag sichern (3 Kopien)","Save at first launch each day (3 copies)")).changed(){
+                cfg.set_bool("save_slots.daily",daily);
+                cfg.save();
+            }
+            for i in 1..=3 {
+                let path=transfer::slot_dir(store).join(format!("slot-{i}.dcsave"));
+                ui.push_id(i,|ui|ui.horizontal_wrapped(|ui|{
+                    ui.strong(format!("{} {i}",bi("Platz","Slot")));
+                    let exists=path.is_file();
+                    if exists && ui.button(bi("Auswählen","Select")).clicked(){
+                        t.file=path.display().to_string();
+                        t.overwrite=None;
+                    }
+                    let confirm=t.overwrite==Some(i);
+                    let label=if confirm{bi("Überschreiben bestätigen","Confirm overwrite")}else{bi("Sichern","Save")};
+                    if ui.button(label).clicked(){
+                        if exists && !confirm {t.overwrite=Some(i);}
+                        else {
+                            t.msg=Some(match transfer::save_slot(cfg,store,i) {
+                                Ok(_) => (true,bi("Spielstand gesichert.","Game saved.").to_owned()),
+                                Err(e) => (false,e)
+                            });
+                            t.overwrite=None;
+                        }
+                    }
+                    if confirm && ui.button(bi("Abbrechen","Cancel")).clicked(){t.overwrite=None;}
+                }));
+            }
+            for path in transfer::daily_files(store) {
+                if ui.button(path.file_name().unwrap().to_string_lossy()).clicked(){t.file=path.display().to_string();}
+            }
+        });}
         if ui.button(bi("📤 Spielstand sichern", "📤 Save to a file")).clicked() {
             t.msg = Some(match transfer::export(cfg, store, &transfer::default_folder()) {
                 Ok(p) => (true, format!("{} {}", bi("Gesichert:", "Saved:"), p.display())),
@@ -551,6 +588,16 @@ fn general_tab(
 /// "Aussehen": theme, accent, motion, UI scale and language. Everything applies live
 /// (written straight to cfg; the dialog shell re-styles on the next frame).
 fn appearance_tab(ui: &mut egui::Ui, cfg: &Config, st: &mut SettingsState) {
+    #[cfg(target_os="windows")]
+    section_card(ui,|ui|{
+        let mut pad=cfg.get_bool("controller.enabled",false);
+        if ui.checkbox(&mut pad,bi("Controller für Menüs (XInput)","Menu controller (XInput)")).changed(){
+            cfg.set_bool("controller.enabled",pad);
+            cfg.save();
+        }
+        if pad {ui.label(bi("Steuerkreuz hoch/runter · Auswahl   ◀ ▶ · Werte   A · OK   B · zurück   LB/RB · Register",
+            "D-pad up/down · focus   ◀ ▶ · adjust   A · accept   B · back   LB/RB · tabs"));}
+    });
     use crate::theme::{self, Palette};
     let set = |key: &str, v: &str| {
         cfg.set_str(key, v);

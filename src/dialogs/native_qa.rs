@@ -6,6 +6,10 @@ use DialogPage::*;
 const CASES: &[(&str, DialogPage, [f32;2])] = &[
     ("welcome", Onboarding, [560., 500.]),
     ("home", Life, [940., 640.]),
+    ("ferry", Life, [850., 740.]),
+    ("ferry_small", Life, [384., 480.]),
+    ("business", Life, [800., 960.]),
+    ("house", Life, [940., 1100.]),
     ("post", Life, [720., 510.]),
     ("compact", Life, [396., 254.]),
     ("station", Life, [384., 440.]),
@@ -133,6 +137,18 @@ impl Capture {
         if self.frames == 0 {
             self.host.switch_page(ctx,page);
             self.host.fit_on_open = false;
+            if matches!(name, "business" | "house") {
+                if let Some(mut pet) = crate::game::pet(&self.host.store, 1) {
+                    pet.days = 400.;
+                    crate::game::save_pet(&self.host.store, &pet);
+                }
+            }
+            match name {
+                "ferry" | "ferry_small" => self.host.life.qa_tab(11),
+                "business" => self.host.life.qa_tab(3),
+                "house" => self.host.life.qa_tab(7),
+                _ => {}
+            }
             if matches!(name, "post" | "compact") {
                 self.host.life.go_post();
             }

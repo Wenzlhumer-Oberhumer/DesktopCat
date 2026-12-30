@@ -66,7 +66,7 @@ fn day_seed() -> u64 {
 /// Price after difficulty, inflation and today's offer.
 pub fn price(cfg: &Config, it: &Item) -> i64 {
     let base = it.price as f64 * Difficulty::from_cfg(cfg).cost() * inflation(cfg);
-    let p = if todays_offers().contains(&it.id) { base * 0.7 } else { base };
+    let p = base * (100 - discount(it)) as f64 / 100.0;
     p.round().max(1.0) as i64
 }
 
@@ -83,18 +83,22 @@ pub fn inflation(cfg: &Config) -> f64 {
     (1.0 + (day_seed() as i64 - start).max(0) as f64 / 1000.0).min(1.5)
 }
 
-/// Three discounted items per day, plus in-season goods.
+/// Three rotating price tiers, always in season. Display and checkout use the same order.
 pub fn todays_offers() -> Vec<&'static str> {
-    let n = CATALOG.len() as u64;
-    let s = day_seed().wrapping_mul(2654435761);
-    let mut out: Vec<&'static str> = Vec::new();
-    for k in 0..6u64 {
-        let id = CATALOG[((s >> (k * 5)) % n) as usize].id;
-        if !out.contains(&id) && out.len() < 3 {
-            out.push(id);
-        }
+    let mut seed = day_seed().wrapping_mul(2654435761);
+    let month = Local::now().month();
+    let mut pool: Vec<_> = CATALOG.iter().filter(|it| it.months.is_empty() || it.months.contains(&month)).map(|it| it.id).collect();
+    for i in 0..3.min(pool.len()) {
+        let pos = i + seed as usize % (pool.len() - i);
+        pool.swap(i, pos);
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
     }
-    out
+    pool.truncate(3);
+    pool
+}
+
+pub fn discount(it: &Item) -> i64 {
+    todays_offers().iter().position(|&id| id == it.id).map_or(0, |i| [40, 30, 20][i])
 }
 
 pub fn in_season(it: &Item) -> bool {
@@ -172,7 +176,9 @@ pub(crate) fn auto_buy(store: &MemoryStore, account: &str, owner: &str, it: &Ite
             let tx = db.transaction()?;
             if protected > 0 {
                 let available: i64 = tx.query_row("SELECT balance FROM accounts WHERE id=?1", [account], |r| r.get(0))?;
-                if available.saturating_sub(cost) < protected { return Ok(false); }
+                if available.saturating_sub(cost) < protected {
+                    return Ok(false);
+                }
             }
             if money::book(&tx, account, -cost, memo, Some(it.id)).and_then(|_| money::add_item(&tx, owner, it.id, 1)).is_err() {
                 return Ok(false);
@@ -207,7 +213,11 @@ pub fn sell(store: &MemoryStore, cfg: &Config, account: &str, owner: &str, id: &
 
 /// How much a pet likes a food, -1.0..=1.0. Nothing beats the favourite.
 pub fn liking(p: &Pet, food: &str) -> f64 {
-    if favorite_food(p).is_some_and(|f| f.id == food) { 1.0 } else { taste(p, food).min(0.9) }
+    if favorite_food(p).is_some_and(|f| f.id == food) {
+        1.0
+    } else {
+        taste(p, food).min(0.9)
+    }
 }
 
 /// Learned from what it ate, on top of an innate taste.
@@ -237,7 +247,10 @@ pub fn favorite_food(p: &Pet) -> Option<&'static Item> {
 pub fn food_memory(food: &str) -> Option<(&'static str, &'static str)> {
     Some(match food {
         "food:kibble" => ("Das erste Klappern im Napf hieß: Hier bleibe ich.", "The first rattle in the bowl meant: I’m staying here."),
-        "food:fish" => ("Es roch nach Fisch, als draußen der erste große Regen fiel und drinnen alles trocken war.", "It smelled of fish when the first big rain fell outside and everything in here stayed dry."),
+        "food:fish" => (
+            "Es roch nach Fisch, als draußen der erste große Regen fiel und drinnen alles trocken war.",
+            "It smelled of fish when the first big rain fell outside and everything in here stayed dry.",
+        ),
         "food:chicken" => ("Einmal fiel ein Stück vom Teller. Niemand hat geschimpft.", "Once a piece fell off the plate. Nobody scolded."),
         "food:milk" => ("Nach einem schlimmen Traum stand eine warme Schale da.", "After a bad dream, a warm bowl was waiting."),
         "food:veggies" => ("Die Karotte war zuerst ein Spielzeug. Dann war sie weg.", "The carrot was a toy at first. Then it was gone."),
@@ -293,7 +306,12 @@ pub fn feed(store: &MemoryStore, p: &mut Pet, food: &str) -> Option<String> {
     let n = p.prefs[food].as_f64().unwrap_or(0.0) + 1.0;
     p.prefs[food] = serde_json::json!(n);
     super::save_pet(store, p);
-    log_event(store, Some(p.id), "eat", &if crate::dialogs::is_en() { format!("{} ate {}", p.name, it.en) } else { format!("{} hat {} gegessen", p.name, it.de) });
+    log_event(
+        store,
+        Some(p.id),
+        "eat",
+        &if crate::dialogs::is_en() { format!("{} ate {}", p.name, it.en) } else { format!("{} hat {} gegessen", p.name, it.de) },
+    );
     Some(if favorite == Some(food) {
         let memory = food_memory(food).map_or("", |(de, en)| crate::dialogs::bi(de, en));
         format!("{} {memory}", crate::dialogs::bi("Mmmh, mein Lieblingsessen! 😻", "Yum, my favourite! 😻"))
@@ -338,7 +356,13 @@ mod tests {
         let store = crate::game::test_store("shop");
         let cfg = Config::load(store.path.with_file_name("config.json"));
         crate::game::ensure_kylie(&cfg, &store);
-        assert_eq!(todays_offers().len(), 3);
+        let offers = todays_offers();
+        assert_eq!(offers.len(), 3);
+        for (i, id) in offers.iter().enumerate() {
+            let it = item(id).unwrap();
+            assert!(in_season(it));
+            assert_eq!(discount(it), [40, 30, 20][i]);
+        }
         let p = price(&cfg, item("food:fish").unwrap());
         assert_eq!(buy(&store, &cfg, "cash:1", "shared", "food:fish", 2, Consent::automatic()), Err(MoneyError::NoConsent));
         // Food is purse-cash only: a full shared bank can't pay for it.
@@ -369,16 +393,20 @@ mod tests {
         crate::game::ensure_kylie(&cfg, &store);
         let mut p = crate::game::pet(&store, 1).unwrap();
         // Fresh pets love something they can get in any month and at any age.
-        let fresh: std::collections::HashSet<_> = (1..=5).map(|id| {
-            let f = favorite_food(&Pet { id, ..p.clone() }).unwrap();
-            assert!(f.months.is_empty() && needs(f) == (Stage::Egg, 0), "{}", f.id);
-            f.id
-        }).collect();
+        let fresh: std::collections::HashSet<_> = (1..=5)
+            .map(|id| {
+                let f = favorite_food(&Pet { id, ..p.clone() }).unwrap();
+                assert!(f.months.is_empty() && needs(f) == (Stage::Egg, 0), "{}", f.id);
+                f.id
+            })
+            .collect();
         assert_eq!(fresh.len(), 5);
         let fav = favorite_food(&p).unwrap().id;
         let other = foods.iter().find(|i| i.id != fav).unwrap().id;
         // Eating up a whole pantry of something else does not change the favourite.
-        store.with_db(|db| db.execute("INSERT INTO inventory VALUES('1', ?1, 9), ('1', ?2, 1) ON CONFLICT DO UPDATE SET qty=excluded.qty", [other, fav])).unwrap();
+        store
+            .with_db(|db| db.execute("INSERT INTO inventory VALUES('1', ?1, 9), ('1', ?2, 1) ON CONFLICT DO UPDATE SET qty=excluded.qty", [other, fav]))
+            .unwrap();
         for _ in 0..9 {
             assert!(feed(&store, &mut p, other).is_some());
         }

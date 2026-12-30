@@ -69,13 +69,16 @@ fn active_days(store: &MemoryStore) -> usize {
 }
 
 pub fn next_unlock(store: &MemoryStore) -> Option<(&'static str, usize)> {
-    if store.game_profile() == "sandbox" { return None; }
+    if store.game_profile() == "sandbox" {
+        return None;
+    }
     TICKERS.get(open(store)).map(|t| (t.name, 5 - active_days(store) % 5))
 }
 
 pub fn realized(store: &MemoryStore, pet: i64, symbol: &str) -> i64 {
-    store.with_db(|db| db.query_row("SELECT CAST(value AS INTEGER) FROM stats WHERE key=?1",
-        [format!("market:closed:{pet}:{symbol}")], |r| r.get(0))).unwrap_or(0)
+    store
+        .with_db(|db| db.query_row("SELECT CAST(value AS INTEGER) FROM stats WHERE key=?1", [format!("market:closed:{pet}:{symbol}")], |r| r.get(0)))
+        .unwrap_or(0)
 }
 
 pub fn ticker(symbol: &str) -> Option<&'static Ticker> {
@@ -101,13 +104,60 @@ fn noise(symbol: &str, day: i64) -> f64 {
 /// Day 0 of the market (2026-01-01); prices are a walk from there, mean-reverting to `base`.
 const EPOCH: i64 = 739_617;
 
+/// One edition per local date. Percentages apply to today's undisturbed price only,
+/// so a run of headlines cannot permanently compound or distort saved portfolios.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Bulletin {
+    pub de: &'static str,
+    pub en: &'static str,
+    pub stock_pct: f64,
+    pub coin_pct: f64,
+}
+
+fn bulletin_on(day: i64) -> Bulletin {
+    let news = [
+        ("Die Fähre bringt Ausflügler. Im Hafen sind alle Läden voll.", "The ferry brings day trippers. Harbour shops are packed.", 1.5, 0.5),
+        ("Nebel stoppt die Lieferungen. Das Dorf bestellt mit Coins im Netz.", "Fog stops deliveries. Villagers use coins to shop online.", -1.5, 2.0),
+        (
+            "Der Nachtmarkt testet Coin-Zahlungen. Die ersten Stände sind ausverkauft.",
+            "The night market tries coin payments. The first stalls sell out.",
+            0.5,
+            3.0,
+        ),
+        (
+            "Die Münzbörse wartet ihre Server. Am Kiosk wird wieder bar bezahlt.",
+            "The coin exchange services its servers. Kiosk customers switch to cash.",
+            0.5,
+            -2.5,
+        ),
+        ("Ein Sturm legt Strom und Handel am Kai lahm.", "A storm knocks out power and trade on the quay.", -2.0, -3.0),
+        ("Die Werft sucht Lehrlinge. Viele Familien sparen jetzt für Werkzeug.", "The shipyard recruits apprentices. Families save for tools.", 1.0, -1.0),
+        ("Der Paketstreik dauert an. Auch die Coin-Auktion fällt aus.", "The parcel strike continues. The coin auction is cancelled too.", -1.0, -1.5),
+        ("Die Händler senken ihre Preise. Die Coin-App gewinnt neue Fans.", "Traders cut prices. The coin app attracts new fans.", -0.5, 1.5),
+    ];
+    let i = ((noise("gazette", day) + 1.0) * 10000.0).round() as usize % news.len();
+    let (de, en, stock_pct, coin_pct) = news[i];
+    Bulletin { de, en, stock_pct, coin_pct }
+}
+
+pub fn bulletin() -> Bulletin {
+    bulletin_on(day_index(Local::now().date_naive()))
+}
+
+fn quote(t: &Ticker, day: i64, log_p: f64) -> f64 {
+    let edition = bulletin_on(day);
+    let impact = if t.coin { edition.coin_pct } else { edition.stock_pct };
+    let adjusted = t.base * log_p.exp() * (1.0 + impact / 100.0);
+    (adjusted * 100.0).round().max(1.0) / 100.0
+}
+
 pub fn price_on(t: &Ticker, day: i64) -> f64 {
     let mut log_p: f64 = 0.0;
     // ponytail: O(days) walk, ~3650 steps after 10 years — cache if the chart gets slow.
     for d in EPOCH..=day.max(EPOCH) {
         log_p = log_p * 0.97 + noise(t.symbol, d) * t.vol * 1.6;
     }
-    ((t.base * log_p.exp()) * 100.0).round() / 100.0
+    quote(t, day.max(EPOCH), log_p)
 }
 
 pub fn price(t: &Ticker) -> f64 {
@@ -122,7 +172,7 @@ pub fn history(t: &Ticker, n: i64) -> Vec<f64> {
     for d in EPOCH..=today {
         log_p = log_p * 0.97 + noise(t.symbol, d) * t.vol * 1.6;
         if d > today - n {
-            out.push(((t.base * log_p.exp()) * 100.0).round() / 100.0);
+            out.push(quote(t, d, log_p));
         }
     }
     out
@@ -208,9 +258,11 @@ pub fn sell_all(cfg: &Config, store: &MemoryStore, p: &Pet, symbol: &str, consen
             if let Err(e) = money::book(&tx, ACCOUNT, proceeds, &format!("Verkauf {} ({})", t.name, p.name), Some(t.symbol)) {
                 return Ok(Err(e));
             }
-            tx.execute("INSERT INTO stats(key,value) VALUES (?1,?2)
+            tx.execute(
+                "INSERT INTO stats(key,value) VALUES (?1,?2)
                 ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+excluded.value",
-                params![format!("market:closed:{}:{}", p.id, t.symbol), proceeds - cost])?;
+                params![format!("market:closed:{}:{}", p.id, t.symbol), proceeds - cost],
+            )?;
             tx.commit()?;
             Ok(Ok(proceeds))
         })
@@ -245,6 +297,31 @@ pub fn watchlist(cfg: &Config) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::game::{adopt, ensure_kylie, pet, Stage};
+
+    #[test]
+    fn gazette_is_reproducible_bounded_and_matches_every_quote() {
+        let mut signs = [false; 4];
+        for day in EPOCH..EPOCH + 100 {
+            let b = bulletin_on(day);
+            assert_eq!(b, bulletin_on(day));
+            assert!(!b.de.is_empty() && !b.en.is_empty());
+            assert!(b.stock_pct.abs() <= 2.0 && b.coin_pct.abs() <= 3.0);
+            signs[usize::from(b.stock_pct > 0.0)] = true;
+            signs[2 + usize::from(b.coin_pct > 0.0)] = true;
+            for t in TICKERS {
+                let pct = if t.coin { b.coin_pct } else { b.stock_pct };
+                let expected = t.base * (1.0 + pct / 100.0);
+                assert!((quote(t, day, 0.0) - expected).abs() <= 0.005001);
+            }
+        }
+        assert!(signs.into_iter().all(|seen| seen));
+        let today = day_index(Local::now().date_naive());
+        for t in TICKERS {
+            for (offset, px) in history(t, 7).into_iter().rev().enumerate() {
+                assert_eq!(px, price_on(t, today - offset as i64));
+            }
+        }
+    }
 
     #[test]
     fn deterministic_prices_and_adult_only_trading() {

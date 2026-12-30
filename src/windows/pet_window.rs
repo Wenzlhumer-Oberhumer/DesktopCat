@@ -15,6 +15,9 @@ use crate::sprites::{
 };
 use crate::windows::WindowAction;
 
+pub(crate) mod feelings;
+use feelings::{Character, Feeling};
+
 pub const GRAVITY: f32 = 2300.0;
 pub const THROW_MAX: f32 = 3200.0;
 pub const AIR_DRAG: f32 = 0.35;
@@ -86,6 +89,7 @@ pub struct Companion {
     pub species: String,
     pub stage_k: f32,
     pub egg: Option<f32>,
+    pub(crate) character: Character,
 }
 pub const GUEST: i64 = -1;
 
@@ -125,6 +129,8 @@ pub struct PetPhysics {
     pub away: bool,
     /// Learned character, -1 (very lazy) to 1 (very playful): less or more walking and napping.
     pub lively: f32,
+    character: Character,
+    expression: Option<(Feeling, f32)>,
     /// Low energy in the life sim: yawns more often.
     pub tired: bool,
     /// cfg ui.reduced_motion: the egg stands still.
@@ -138,6 +144,7 @@ pub struct PetPhysics {
 impl PetPhysics {
     fn needs_fast_frames(&self, now: Instant) -> bool {
         self.state.is_active_anim()
+            || (!self.reduced_motion && self.expression.is_some_and(|(_, since)| self.anim_t - since < 5.0))
             || self.stage_k != self.stage_target
             || (self.egg.is_some() && !self.reduced_motion && self.anim_t % 7.0 < 0.9)
             || self.pet_hearts_until.is_some_and(|until| now < until)
@@ -177,6 +184,8 @@ impl PetPhysics {
             egg: None,
             away: false,
             lively: 0.0,
+            character: Character::default(),
+            expression: None,
             tired: false,
             reduced_motion: false,
             floor: None,
@@ -419,7 +428,7 @@ impl PetPhysics {
                     let dx = tx - self.x;
                     let dy = ty - self.y;
                     let dist = (dx * dx + dy * dy).sqrt();
-                    let speed = 115.0 * self.effective_scale();
+                    let speed = 115.0 * self.effective_scale() * self.pace();
                     if dist <= speed * dt + 4.0 {
                         self.x = tx.clamp(x_min, x_max);
                         self.y = ty;
@@ -495,6 +504,13 @@ impl PetPhysics {
                         };
                         return;
                     }
+                }
+                let nest = self.character.resting_x(x_min, x_max);
+                if self.character.id != 0 && self.floor.is_none()
+                    && (24.0..450.0 * self.effective_scale()).contains(&(nest - self.x).abs()) {
+                    self.wander_target = Some((nest, ground_y, true));
+                    self.state = if nest >= self.x { PetState::WalkRight } else { PetState::WalkLeft };
+                    return;
                 }
                 self.state = PetState::Sleep;
                 self.state_timer = rng.gen_range(120.0..240.0);
@@ -606,6 +622,7 @@ pub struct PetWindow {
     pub adopted: Vec<Companion>,
     /// The pets row Kylie is cross with right now.
     pub cross_with: Option<i64>,
+    pub(crate) bond_revision: u64,
 }
 
 impl PetWindow {
@@ -666,6 +683,7 @@ impl PetWindow {
             game_refresh: None,
             adopted: Vec::new(),
             cross_with: None,
+            bond_revision: 0,
         }
     }
 
@@ -1028,9 +1046,11 @@ impl PetWindow {
             }
             _ => self.physics.anim_t,
         };
+        // Match paw cadence to the distance covered, keeping the simulation clock unchanged.
+        let walking = matches!(self.physics.state, PetState::WalkLeft | PetState::WalkRight);
         let ctx = PoseContext {
             key: state_str,
-            t: self.physics.anim_t,
+            t: self.physics.anim_t * if walking { self.physics.pace() } else { 1.0 },
             age,
             look,
             hop: 0.0,
@@ -1043,6 +1063,7 @@ impl PetWindow {
         };
 
         let mut pose = compute_pose(&ctx);
+        self.physics.express(&mut pose, hearts_age.is_some(), self.speaking);
         pose.accessories = self.effective_worn();
         if let Some(age) = hearts_age {
             let env = ((age / 2.6).clamp(0.0, 1.0) * std::f32::consts::PI).sin();

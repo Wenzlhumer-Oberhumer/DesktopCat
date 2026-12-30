@@ -9,6 +9,10 @@ use chrono::{NaiveDate, Timelike};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+mod moments;
+pub(crate) use moments::{include_friend, memories, recent_feeling, revision, social_tick, Moment};
+pub(super) use moments::remember;
+
 pub const MAX_DRIFT: i64 = 30;
 const PER_DAY: i64 = 2;
 const DAY: f64 = 86_400.0;
@@ -72,6 +76,8 @@ pub fn chat_line(store: &MemoryStore) -> String {
     }
     if let Some(q) = quarrel(store).filter(|q| q.a == 1 || q.b == 1) {
         out += &format!(" {} {}", bi("Du schmollst ein bisschen:", "You are sulking a little:"), reason_line(store, &q));
+    } else if let Some(m) = memories(store, 1).first() {
+        out += &format!(" {} «{}»", bi("Deine letzte gemeinsame Erinnerung", "Your latest shared memory"), m.line);
     }
     out
 }
@@ -120,19 +126,37 @@ pub fn reason_line(store: &MemoryStore, q: &Quarrel) -> String {
 }
 
 /// Ends exactly this quarrel once; whoever deletes the row gives the friendship points.
-fn end(store: &MemoryStore, q: &Quarrel, gain: f64, line: &str, now: f64) -> Option<String> {
+fn end(store: &MemoryStore, q: &Quarrel, gain: f64, line: &str, now: f64, share: bool) -> Option<String> {
     let raw = store.get_stat("quarrel")?;
     if serde_json::from_str::<Quarrel>(&raw).ok().as_ref() != Some(q) {
         return None;
     }
-    let ended = store.with_db(|db| db.execute("DELETE FROM stats WHERE key='quarrel' AND value=?1", [&raw])).ok()? == 1;
-    if !ended {
-        return None;
-    }
-    store.set_stat("quarrel:next", &(now + (4 + (now / DAY) as i64 % 4) as f64 * DAY).to_string());
-    goals::add_affinity(store, q.a, q.b, gain);
     let line = format!("💛 {}", names(store, q, line)?);
-    log_event(store, Some(q.a), "peace", &line);
+    let next = now + (4 + (now / DAY) as i64 % 4) as f64 * DAY;
+    let ended = store.with_db(|db| {
+        let tx = db.transaction()?;
+        if tx.execute("DELETE FROM stats WHERE key='quarrel' AND value=?1", [&raw])? != 1 {
+            return Ok(false);
+        }
+        if share {
+            let mut shared = false;
+            for food in shop::CATALOG.iter().filter(|i| i.kind == shop::Kind::Food) {
+                if tx.execute("UPDATE inventory SET qty=qty-1 WHERE owner='shared' AND item=?1 AND qty>0", [food.id])? == 1 {
+                    shared = true;
+                    break;
+                }
+            }
+            if !shared { return Ok(false); }
+        }
+        tx.execute("INSERT OR REPLACE INTO stats(key,value) VALUES ('quarrel:next',?1)", [next.to_string()])?;
+        moments::closer(&tx, q.a, q.b, gain)?;
+        moments::save(&tx, &[q.a, q.b], moments::Feeling::Relieved, now, &line)?;
+        tx.execute("INSERT INTO events(ts,pet_id,kind,text) VALUES (?1,?2,'peace',?3)", params![now, q.a, line])?;
+        tx.commit()?;
+        Ok(true)
+    }).ok()?;
+    if !ended { return None; }
+    moments::notify();
     Some(line)
 }
 
@@ -140,13 +164,7 @@ fn end(store: &MemoryStore, q: &Quarrel, gain: f64, line: &str, now: f64) -> Opt
 pub fn make_peace(store: &MemoryStore, how: &str, now: f64) -> Option<String> {
     let q = quarrel(store)?;
     let way = PEACE.iter().find(|p| p.0 == how)?;
-    if how == "treat" {
-        let food = shop::CATALOG.iter().filter(|i| i.kind == shop::Kind::Food).find(|i| money::qty(store, "shared", i.id) > 0)?;
-        if !money::take_item(store, "shared", food.id) {
-            return None;
-        }
-    }
-    end(store, &q, way.5, bi(way.3, way.4), now)
+    end(store, &q, way.5, bi(way.3, way.4), now, how == "treat")
 }
 
 /// Every few days, by day only, the two who know each other least get cross about a trifle.
@@ -155,7 +173,7 @@ pub fn tick(store: &MemoryStore, cfg: &Config, all: &[Pet], now: f64) -> Vec<Str
     if let Some(q) = quarrel(store) {
         // Also when switched off, a clock was set back or one of them left: nobody stays cross.
         let over = !super::enabled(cfg, "quarrels") || !(0.0..DAY).contains(&(now - q.since)) || !at_home(q.a) || !at_home(q.b);
-        return if over { end(store, &q, ALONE.2, bi(ALONE.0, ALONE.1), now).into_iter().collect() } else { Vec::new() };
+        return if over { end(store, &q, ALONE.2, bi(ALONE.0, ALONE.1), now, false).into_iter().collect() } else { Vec::new() };
     }
     if !super::enabled(cfg, "quarrels") {
         return Vec::new();
@@ -182,6 +200,7 @@ pub fn tick(store: &MemoryStore, cfg: &Config, all: &[Pet], now: f64) -> Vec<Str
     store.set_stat("quarrel", &serde_json::to_string(&q).unwrap_or_default());
     goals::add_affinity(store, a.id, b.id, -HURT);
     let line = format!("💢 {}", reason_line(store, &q));
+    remember(store, &[a.id, b.id], moments::Feeling::Sulking, now, &line);
     log_event(store, Some(a.id), "quarrel", &line);
     vec![format!("{line} {}", bi("In Kylies Welt ▸ Tiere kannst du vermitteln.", "You can help in Kylie’s world ▸ Pets."))]
 }

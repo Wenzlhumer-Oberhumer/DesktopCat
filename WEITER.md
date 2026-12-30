@@ -4,6 +4,8 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 
 ## Stand
 
+- [x] 9.0.0 bündelt Gefühle, Zimmereditor, Wirtschaft, die letzte Fähre, Spielstände und Windows-Controller. [Versionshinweise](docs/release-notes-9.0.0.md) und [lokale Abnahme](docs/qa-9.0.0.md). Die Veröffentlichung separat am Tag v9.0.0 prüfen.
+
 - [x] [8.5.1](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/releases/tag/v8.5.1) ist über `rasppi-5-desktopcat` veröffentlicht. [CI](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/52556363117), [Release](https://github.com/Wenzlhumer-Oberhumer/DesktopCat/actions/runs/52556367967), Installationsskript und Pages bestanden. Alle vier öffentlichen Downloads stimmen mit den GitHub-Digests und den SHA-256-Dateien überein. Web-App meldet 8.5.1. Windows-Setup SHA-256 `f57597020a53806edb807c784638bdecf43e8485075ad78d6f1db3b8f1db59db`.
 - [x] 406 lokale Standardtests bestanden, 13 optionale Tests ausgenommen. React-Formular separat in Edge auf Deutsch und Englisch getestet. Upgrade 8.5.0 → 8.5.1 mit lokalen Windows-Binärdateien in einem isolierten Ordner, 23 Dateiprüfungen, Starts beider Programme, Sperren und Deinstallation erfolgreich.
 
@@ -70,7 +72,7 @@ Arbeite auf `dev` weiter. Prüfe zuerst `git status -sb`, `git diff` und `gh rel
 
 ### P2 · Vorschläge für Desktop, Zimmer und Wirtschaft
 
-- [ ] Lieblingsmöbel an Wänden ausrichten und die letzte Verschiebung rückgängig machen.
+- [ ] Wandfang für Lieblingsmöbel ergänzen. Rückgängig und Wiederholen sind ab 9.0.0 im Editor vorhanden.
 - [ ] Bei Monitorwechsel Möbel, Katze und Sprechblasen auf der sichtbaren Arbeitsfläche halten.
 - [ ] Bei 125, 150 und 200 Prozent Skalierung Emoji-Sequenzen, Hauttöne und lange deutsche Menütexte prüfen.
 - [ ] Schneemenge und Fallgeschwindigkeit als eigene Presets speichern. Beim Wechsel ins Haus alle Außenpartikel ausblenden.

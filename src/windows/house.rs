@@ -83,6 +83,7 @@ pub fn floor_rgb(id: &str) -> ((u8, u8, u8), (u8, u8, u8)) {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Placed {
     pub kind: String,
+    pub transform: furniture::Transform,
     /// Screen position of the furniture window; None = default spot on the floor.
     pub pos: Option<(i32, i32)>,
     /// Index into ROOMS.
@@ -94,6 +95,9 @@ pub struct Style {
     pub wallpaper: String,
     pub floor: String,
     pub lamp: bool,
+    pub light: u8,
+    /// 0 = open floor, 1 = fireplace, 2 = guest bench.
+    pub nook: u8,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -117,10 +121,10 @@ impl House {
                     .filter_map(|f| {
                         let kind = f["kind"].as_str()?.to_string();
                         let pos = match (f["x"].as_i64(), f["y"].as_i64()) {
-                            (Some(x), Some(y)) => Some((x as i32, y as i32)),
+                            (Some(x), Some(y)) => Some((x.clamp(-1_000_000, 1_000_000) as i32, y.clamp(-1_000_000, 1_000_000) as i32)),
                             _ => None,
                         };
-                        Some(Placed { kind, pos, room: room_index(f["room"].as_str().unwrap_or("")) })
+                        Some(Placed { transform: furniture::Transform::new(f["degrees"].as_i64().unwrap_or(0), f["percent"].as_i64().unwrap_or(100)), kind, pos, room: room_index(f["room"].as_str().unwrap_or("")) })
                     })
                     .collect()
             })
@@ -134,7 +138,7 @@ impl House {
             .map(|(i, (r, (wall, floor)))| {
                 let v = if i == 0 { v } else { &v["rooms"][r.0] };
                 let s = |k: &str, d: &str| v[k].as_str().unwrap_or(d).to_string();
-                Style { wallpaper: s("wallpaper", wall), floor: s("floor", floor), lamp: v["lamp"].as_bool().unwrap_or(true) }
+                Style { light: v["light"].as_u64().unwrap_or(60).min(100) as u8, nook: v["nook"].as_u64().unwrap_or(0).min(2) as u8, wallpaper: s("wallpaper", wall), floor: s("floor", floor), lamp: v["lamp"].as_bool().unwrap_or(true) }
             })
             .collect();
         House { styles, room: room_index(&s("room", "")), furniture, legacy_seen: s("legacy_seen", "") }
@@ -145,7 +149,7 @@ impl House {
             .furniture
             .iter()
             .map(|f| {
-                let mut v = json!({"kind": f.kind});
+                let mut v = json!({"kind": f.kind, "degrees": f.transform.degrees, "percent": f.transform.percent});
                 if let Some((x, y)) = f.pos {
                     (v["x"], v["y"]) = (x.into(), y.into());
                 }
@@ -155,7 +159,7 @@ impl House {
                 v
             })
             .collect();
-        let style = |s: &Style| json!({"wallpaper": s.wallpaper, "floor": s.floor, "lamp": s.lamp});
+        let style = |s: &Style| json!({"wallpaper": s.wallpaper, "floor": s.floor, "lamp": s.lamp, "light": s.light, "nook": s.nook});
         let mut v = style(&self.styles[0]);
         v["rooms"] = ROOMS.iter().zip(&self.styles).skip(1).map(|(r, s)| (r.0.to_string(), style(s))).collect::<serde_json::Map<_, _>>().into();
         v["room"] = ROOMS[self.room].0.into();
@@ -195,7 +199,7 @@ impl House {
         let old = count(&self.legacy_seen);
         for (kind, n) in count(room_items) {
             for _ in old.get(&kind).copied().unwrap_or(0)..n {
-                self.furniture.push(Placed { kind: kind.clone(), pos: None, room: self.room });
+                self.furniture.push(Placed { transform: Default::default(), kind: kind.clone(), pos: None, room: self.room });
             }
         }
         self.legacy_seen = room_items.to_string();
@@ -223,7 +227,7 @@ impl House {
 pub fn resolve(pet_id: i64, stored: &Value, legacy_room: &str) -> House {
     let mut h = House::from_json(stored);
     if pet_id == 1 && stored.get("migrated").is_none() && stored.get("furniture").is_none() {
-        h.furniture = furniture::parse_items(legacy_room).into_iter().map(|(kind, pos)| Placed { kind, pos, room: 0 }).collect();
+        h.furniture = furniture::parse_items(legacy_room).into_iter().map(|(kind, pos)| Placed { transform: Default::default(), kind, pos, room: 0 }).collect();
         h.legacy_seen = legacy_room.to_string();
     }
     h
@@ -288,6 +292,27 @@ pub fn update(cfg: &Config, store: &MemoryStore, pet_id: i64, f: impl FnOnce(&mu
     edit(cfg, store, pet_id, false, |_, h| { f(h); true })
 }
 
+/// Only accept edits based on the exact room the user saw. A desktop drag, purchase
+/// or story delivery while editing must never disappear under an old draft.
+pub fn apply_design(cfg: &Config, store: &MemoryStore, pet_id: i64, base: &House, draft: &House) -> bool {
+    edit(cfg, store, pet_id, false, |t, h| {
+        let Ok(items) = inventory(t, cfg, pet_id) else { return false };
+        h.clamp_to(&items.into_iter().collect::<Vec<_>>());
+        if h != base || h.room != draft.room || h.furniture.len() != draft.furniture.len() {
+            return false;
+        }
+        for (old, new) in h.furniture.iter_mut().zip(&draft.furniture) {
+            if old.kind != new.kind || old.room != new.room { return false; }
+            if old.room == draft.room {
+                old.pos = new.pos;
+                old.transform = new.transform;
+            }
+        }
+        *h.style_mut() = draft.style().clone();
+        true
+    })
+}
+
 /// Walks into another room of the house.
 pub fn enter(cfg: &Config, store: &MemoryStore, pet_id: i64, room: usize) -> bool {
     room < ROOMS.len() && update(cfg, store, pet_id, |h| h.room = room)
@@ -333,6 +358,10 @@ fn story_piece(kind: &str) -> bool {
     pieces().any(|p| p.0 == kind)
 }
 
+fn interactive(kind: &str) -> bool {
+    story_piece(kind) || matches!(kind, "lamp" | "home:lamp" | "plant" | "home:plant" | "toy_box")
+}
+
 fn owns_piece(t: &Story, kind: &str) -> bool {
     t.get(&format!("item:{kind}")).is_some()
 }
@@ -370,8 +399,11 @@ pub fn owned(cfg: &Config, store: &MemoryStore, pet_id: i64) -> Vec<(String, i64
 
 /// One consistent snapshot per Home frame, including all switch positions.
 /// Don't open another database connection for every piece in the preview.
+#[derive(Clone)]
 pub struct RoomView {
     pub room: House,
+    /// Local guest's species, name and current shared activity.
+    pub guest: Option<(String, String, Option<String>)>,
     pub owned: Vec<(String, i64)>,
     pub switches: std::collections::BTreeSet<String>,
     pub letter: bool,
@@ -380,18 +412,25 @@ pub struct RoomView {
 }
 
 pub fn view(cfg: &Config, store: &MemoryStore, pet_id: i64) -> Option<RoomView> {
+    let guest = if pet_id == 1 {
+        crate::game::goals::visitor(store, chrono::Local::now().timestamp() as f64).and_then(|(id, until)| {
+            let p = crate::game::pet(store, id)?;
+            let activity = crate::game::goals::shared_activity(store, until).map(|a| format!("visit:{}", a.0));
+            Some((p.species, p.name, activity))
+        })
+    } else { None };
     Story::new(store, crate::story::profile(cfg)).tx(|t| {
         let (mut room, migrate) = read_house(t, cfg, pet_id)?;
         if migrate { write(t, pet_id, &room)?; }
         let owned: Vec<_> = inventory(t, cfg, pet_id)?.into_iter().collect();
         room.clamp_to(&owned);
         let switches = room.furniture.iter()
-            .filter(|f| story_piece(&f.kind) && t.num(&switch_key(&f.kind)) == 1)
+            .filter(|f| pet_id == 1 && interactive(&f.kind) && t.num(&switch_key(&f.kind)) == 1)
             .map(|f| f.kind.clone()).collect();
         let letter = room.placed("porto") > 0 && t.get("sf18_ende").as_deref() == Some("behalten");
         let motifs = if room.placed("presse") > 0 { motifs(t) } else { Vec::new() };
         let selected_motif = t.get("presse:motif").filter(|m| motifs.contains(m));
-        Ok(RoomView { room, owned, switches, letter, motifs, selected_motif })
+        Ok(RoomView { room, guest, owned, switches, letter, motifs, selected_motif })
     })
 }
 
@@ -413,7 +452,7 @@ pub fn set_placed(cfg: &Config, store: &MemoryStore, pet_id: i64, kind: &str, pl
                     None => return kind == "handtuch",
                 }
             } else {
-                h.furniture.push(Placed { kind: kind.into(), pos: None, room });
+                h.furniture.push(Placed { transform: Default::default(), kind: kind.into(), pos: None, room });
             }
         } else if let Some(i) = h.furniture.iter().rposition(|f| f.kind == kind && f.room == h.room).or_else(|| h.furniture.iter().rposition(|f| f.kind == kind)) {
             h.furniture.remove(i);
@@ -447,7 +486,7 @@ pub fn arrive_story_pieces(cfg: &Config, store: &MemoryStore) {
                 continue;
             }
             if t.claim(&format!("placed:{id}")) && h.placed(id) == 0 {
-                h.furniture.push(Placed { kind: id.to_string(), pos: None, room: h.room });
+                h.furniture.push(Placed { transform: Default::default(), kind: id.to_string(), pos: None, room: h.room });
                 changed = true;
             }
         }
@@ -460,7 +499,7 @@ fn switch_key(kind: &str) -> String {
 }
 
 pub fn piece_on(cfg: &Config, store: &MemoryStore, kind: &str) -> bool {
-    story_piece(kind) && Story::new(store, crate::story::profile(cfg)).num(&switch_key(kind)) == 1
+    interactive(kind) && Story::new(store, crate::story::profile(cfg)).num(&switch_key(kind)) == 1
 }
 
 pub fn porto_barks(cfg: &Config, store: &MemoryStore) -> bool {
@@ -513,13 +552,19 @@ fn use_press(t: &Story) -> rusqlite::Result<(String, &'static str)> {
 
 /// Both the keyboard buttons and the desktop click change the same saved object.
 pub fn use_piece(cfg: &Config, store: &MemoryStore, kind: &str) -> Option<String> {
-    if !story_piece(kind) { return None; }
+    if !interactive(kind) { return None; }
     let result = Story::new(store, crate::story::profile(cfg)).tx(|t| {
-        if !owns_piece(t, kind) || read_house(t, cfg, 1)?.0.placed(kind) == 0 { return Ok(None); }
+        if !inventory(t, cfg, 1)?.contains_key(kind) || read_house(t, cfg, 1)?.0.placed(kind) == 0 { return Ok(None); }
         if kind == "presse" { return use_press(t).map(Some); }
         let key = switch_key(kind);
         let on = t.num(&key) == 0;
         let mut line = match (kind, on) {
+            ("lamp" | "home:lamp", true) => bi("Die Leselampe strahlt. Kylie jagt den Lichtfleck.", "The reading light glows. Kylie chases the spot of light."),
+            ("lamp" | "home:lamp", false) => bi("Klick. Kylie blinzelt im Dämmerlicht.", "Click. Kylie blinks in the twilight."),
+            ("plant" | "home:plant", true) => bi("Ein Schluck Wasser. Zwischen den Blättern blüht es!", "A sip of water. A blossom peeks out between the leaves!"),
+            ("plant" | "home:plant", false) => bi("Die Blüte schließt sich für die Nacht.", "The flower closes for the night."),
+            ("toy_box", true) => bi("Kylie angelt den Ball aus der Kiste.", "Kylie fishes the ball out of the box."),
+            ("toy_box", false) => bi("Der Ball ist wieder verstaut.", "The ball is tucked away again."),
             ("porto", true) => bi("Porto: Wuff! (Bellen an)", "Porto: Woof! (bark on)"),
             ("porto", false) => bi("Porto ist jetzt still. (Bellen aus)", "Porto is quiet now. (Bark off)"),
             ("fruehstueckstisch", true) => bi("Ein zweites Gedeck. Der Platz neben mir ist noch frei!", "A second place setting. The seat beside me is free!"),
@@ -585,7 +630,7 @@ pub fn save_positions(cfg: &Config, store: &MemoryStore, room: &[Furniture]) -> 
         let active = h.room;
         let mut here: Vec<_> = h.furniture.iter_mut().filter(|p| p.room == active).collect();
         if room.is_empty() || room.len() != here.len()
-            || room.iter().zip(&here).any(|(f, p)| f.profile != t.profile || f.kind != p.kind || f.room != active)
+            || room.iter().zip(&here).any(|(f, p)| f.profile != t.profile || f.kind != p.kind || f.room != active || f.transform != p.transform)
         {
             return false;
         }
@@ -908,7 +953,9 @@ fn draw_backdrop(c: &mut Canvas, w: f32, house: &House, night: bool, theme: Acti
         }
     }
     if room == BALCONY {
-        return draw_balcony(c, w, floor_y, h.lamp, night);
+        draw_balcony(c, w, floor_y, h.lamp, night);
+        finish_room(c, w, h, night);
+        return;
     }
     c.draw_rect(RectF::new(0.0, floor_y - 10.0, w, 10.0), Some(&Brush::Solid(Color::from_rgba8(252, 244, 232, 255))), Some(Pen::round(Color::from_rgba8(200, 176, 150, 255), 1.0)));
     draw_fixtures(c, room, w, floor_y);
@@ -930,7 +977,7 @@ fn draw_backdrop(c: &mut Canvas, w: f32, house: &House, night: bool, theme: Acti
     let lx = (w * 0.28).round();
     c.draw_line(lx, 0.0, lx, 44.0, Pen::round(Color::from_rgba8(90, 80, 80, 255), 2.0));
     if h.lamp {
-        let a = if night { 120 } else { 50 };
+        let a = ((if night { 2.0 } else { 1.0 }) * h.light as f32) as u8;
         let glow = Brush::Radial { cx: lx, cy: 70.0, r: 260.0, stops: vec![(0.0, Color::from_rgba8(255, 214, 140, a)), (1.0, Color::from_rgba8(255, 214, 140, 0))] };
         c.draw_rect(RectF::new(lx - 260.0, 0.0, 520.0, hh), Some(&glow), None);
         c.draw_ellipse_center(lx, 62.0, 9.0, 7.0, Some(&Brush::Solid(Color::from_rgba8(255, 244, 200, 255))), None);
@@ -938,6 +985,56 @@ fn draw_backdrop(c: &mut Canvas, w: f32, house: &House, night: bool, theme: Acti
         c.draw_rect(RectF::new(0.0, 0.0, w, hh), Some(&Brush::Solid(Color::from_rgba8(20, 24, 50, 80))), None);
     }
     c.draw_polygon(&[(lx - 12.0, 42.0), (lx + 12.0, 42.0), (lx + 28.0, 62.0), (lx - 28.0, 62.0)], Some(&Brush::Solid(Color::from_rgba8(240, 180, 120, 255))), Some(Pen::round(Color::from_rgba8(150, 100, 70, 220), 1.2)));
+    if !night {
+        let sky = Sky::now();
+        let (rise, set) = sky.sun();
+        let sun = ((sky.hour - rise) / (set - rise)).clamp(0., 1.);
+        let drift = (0.32 - sun) * 300.;
+        let beam = Brush::Solid(rgba((255, 247, 185), (28. + sky.light().clamp(0., 3.) * 10.) as u8));
+        for offset in [0., 81.] {
+            let x = fx + 10. + offset;
+            c.draw_polygon(&[(x, fy + fh), (x + 76., fy + fh), (x + drift + 76., hh), (x + drift, hh)], Some(&beam), None);
+        }
+    }
+    finish_room(c, w, h, night);
+}
+
+/// Painted once with the backdrop. No additional frame timer for the fire or lighting.
+fn finish_room(c: &mut Canvas, w: f32, s: &Style, night: bool) {
+    let hh = STRIP_H as f32;
+    let shade = (60_i16 - s.light as i16) * 2;
+    let tint = if shade >= 0 { rgba((30, 32, 68), shade as u8) } else { rgba((255, 236, 177), (-shade) as u8) };
+    c.draw_rect(RectF::new(0., 0., w, hh), Some(&Brush::Solid(tint)), None);
+    if s.nook == 0 { return; }
+    c.draw_ellipse_center(136., 207., 100., 10., Some(&Brush::Solid(rgba((48, 25, 38), 68))), None);
+    let mut a = Art::new(c);
+    if s.nook == 1 {
+        a.glow(128., 163., 152., 0xffaa44, if night { 170 } else { 98 });
+        a.rect(60., 102., 136., 100., 7., 0xad5d48);
+        for y in [126., 148., 170., 192.] {
+            a.line(62., y, 194., y, 2., 0xf3b786);
+        }
+        a.rect(86., 126., 84., 76., 12., 0x492f3b);
+        a.rect(48., 94., 160., 14., 5., 0x804d3d);
+        a.rect(46., 198., 164., 10., 4., 0x754a3c);
+        a.glow(128., 179., 68., 0xff932d, 170);
+        for (x, y) in [(114., 155.), (141., 150.), (128., 134.)] {
+            a.blob((x, y), &[(x - 24., 181., x, 193.), (x + 22., 188., x, y)], 0xff8a35);
+            a.oval(x, 181., 5., 10., 0xffed90);
+        }
+        a.line(104., 194., 152., 189., 6., 0x784736);
+        a.line(104., 189., 152., 194., 5., 0xab6738);
+        a.dot(82., 82., 11., 0x80b6ae);
+        a.flower(82., 68., 5., 0xffc7ba, 0xffcb53);
+    } else {
+        for x in [52., 192.] { a.rect(x, 164., 12., 44., 4., 0x955734); }
+        a.rect(44., 136., 168., 42., 10., 0xbe7953);
+        a.rect(40., 172., 176., 15., 6., 0x915b43);
+        a.rect(44., 163., 168., 15., 7., 0x80b6ae);
+        a.rect(50., 135., 36., 32., 9., 0xf4bd62);
+        a.rect(170., 135., 36., 32., 9., 0xf29a94);
+        a.star(188., 151., 9., 0xffecd4);
+    }
 }
 
 /// What makes each room recognisable, behind the furniture.
@@ -1040,10 +1137,39 @@ fn draw_balcony(c: &mut Canvas, w: f32, floor_y: f32, lamp: bool, night: bool) {
     }
 }
 
+/// A point in the preview is a fraction of the available travel, not of a fixed
+/// desktop resolution. Keep the piece inside the work area, even after rotation.
+fn travel(transform: furniture::Transform) -> ((i32, i32), (i32, i32)) {
+    let mon = primary_monitor();
+    let (x, y, w, h) = mon.work;
+    let (fw, fh) = transform.size(mon.dpi_scale());
+    ((x + (fw - furniture::W) / 2, y + fh - furniture::H), ((w - fw).max(1), (h - fh).max(1)))
+}
+
+pub fn layout_point(piece: &Placed, slot: usize) -> [f32; 2] {
+    let (x, y) = piece.pos.unwrap_or_else(|| Furniture::default_pos(slot));
+    let ((left, top), (width, height)) = travel(piece.transform);
+    [((x - left) as f32 / width as f32).clamp(0., 1.), ((y - top) as f32 / height as f32).clamp(0., 1.)]
+}
+
+pub fn move_piece(piece: &mut Placed, [x, y]: [f32; 2]) {
+    let ((left, top), (width, height)) = travel(piece.transform);
+    piece.pos = Some((left + (x.clamp(0., 1.) * width as f32).round() as i32, top + (y.clamp(0., 1.) * height as f32).round() as i32));
+}
+
+pub const PIC_W: f32 = 960.0;
+
+pub fn preview_bounds(piece: &Placed, slot: usize) -> (f32, f32, f32, f32) {
+    let [x, y] = layout_point(piece, slot);
+    let (w, h) = piece.transform.size(1.);
+    let fit = ((STRIP_H - 8) as f32 / h as f32).min(1.);
+    let (w, h) = (w as f32 * fit, h as f32 * fit);
+    (x * (PIC_W - w), y * (STRIP_H as f32 - h), w, h)
+}
+
 /// A picture of the room for the album: in-game art only, never a screenshot of the desktop.
 /// `egg` is the progress of a pet that has not hatched yet.
-pub fn picture(view: &RoomView, species: &str, worn: &str, pet_scale: f32, egg: Option<f32>, theme: ActiveTheme) -> Option<Pixmap> {
-    const PIC_W: f32 = 960.0;
+pub fn picture(view: &RoomView, species: &str, worn: &str, pet_scale: f32, egg: Option<f32>, theme: ActiveTheme, pose: &str) -> Option<Pixmap> {
     let mut pm = Pixmap::new(PIC_W as u32, STRIP_H as u32)?;
     let mut c = Canvas::new(&mut pm);
     let sky = Sky::now();
@@ -1052,14 +1178,18 @@ pub fn picture(view: &RoomView, species: &str, worn: &str, pet_scale: f32, egg: 
     let mut out = Pixmap::new(g.w as u32, g.h as u32)?;
     draw_outside(&mut Canvas::new(&mut out), g.w, g.h, theme, fall_for(theme, None), &sky, 3.0);
     c.draw_pixmap_at(&out, g.x, g.y, g.w, g.h, 1.0);
-    let (w, h) = (furniture::W as f32, furniture::H as f32);
-    let work = primary_monitor().work;
-    let n = view.room.here().count() as f32;
     for (i, f) in view.room.here().enumerate() {
-        // Same mapping as the preview: the desktop position, or spread out evenly.
-        let frac = f.pos.map_or((i as f32 + 0.5) / n, |(x, _)| (x - work.0) as f32 / work.2.max(1) as f32);
-        let piece = furniture::render(&f.kind, view.switches.contains(&f.kind), f.kind == "porto" && view.letter);
-        c.draw_pixmap_at(&piece, (frac * PIC_W).clamp(0.0, PIC_W - w), STRIP_H as f32 - h - 10.0, w, h, 1.0);
+        let (x, y, w, h) = preview_bounds(f, i);
+        let piece = furniture::render_transformed(&f.kind, view.switches.contains(&f.kind), f.kind == "porto" && view.letter, f.transform);
+        c.draw_pixmap_at(&piece, x, y, w, h, 1.0);
+    }
+    if let Some((kind, _, activity)) = &view.guest {
+        let visitor = crate::sprites::render_preview(160, kind, "", 0.);
+        let (x, y) = if view.room.style().nook == 2 { (48., 24.) } else { (578., 100.) };
+        c.draw_pixmap_at(&visitor, x, y, 160., 160., 1.);
+        if let Some(id) = activity {
+            c.draw_pixmap_at(&furniture::render(id, false, false), x + 116., y + 90., 80., 100., 1.);
+        }
     }
     let size = 180.0 * pet_scale;
     let pet = match egg {
@@ -1070,7 +1200,7 @@ pub fn picture(view: &RoomView, species: &str, worn: &str, pet_scale: f32, egg: 
             crate::sprites::effects::draw_egg(&mut c, 0.0, species, pct);
             pm
         }
-        None => crate::sprites::render_preview(180, species, worn, 0.0),
+        None => crate::sprites::render_portrait(180, species, worn, if pose.is_empty() { 0. } else { 0.24 }, pose),
     };
     c.draw_pixmap_at(&pet, (PIC_W - size) / 2.0, STRIP_H as f32 - size, size, size, 1.0);
     Some(pm)
@@ -1082,7 +1212,11 @@ fn draw_outside(c: &mut Canvas, w: f32, h: f32, theme: ActiveTheme, fall: Fall, 
     draw_fall(c, w, h, fall, t);
     if w < 400.0 {
         // Glass shine; the balcony has no glass.
-        c.draw_line(w * 0.15, h * 0.9, w * 0.55, h * 0.1, Pen::round(Color::from_rgba8(255, 255, 255, 40), 6.0));
+        let x = w * (0.12 + 0.15 * sky.hour / 24.);
+        for (offset, thickness) in [(0., 7.), (12., 2.)] {
+            c.draw_line(x + offset, h * 0.9, x + offset + w * 0.32, h * 0.1, Pen::round(rgba((255, 255, 255), if sky.night() { 27 } else { 65 }), thickness));
+        }
+        c.draw_line(w * 0.5, 0., w * 0.5, h, Pen::round(rgba((115, 77, 55), 185), 3.));
     }
 }
 
@@ -1213,7 +1347,7 @@ pub fn tick_scene(cfg: &Config, store: &MemoryStore, show: bool, theme: ActiveTh
         let mon = primary_monitor();
         let (wx, wbottom, ww) = (mon.work.0, mon.work.1 + mon.work.3, mon.work.2.max(200));
         let night = is_night();
-        let key = format!("{:?}{wx},{wbottom},{ww}{night}{theme:?}", s.house);
+        let key = format!("{:?}{wx},{wbottom},{ww}{night}{theme:?}{}", s.house, chrono::Local::now().timestamp() / 600);
         let mut fresh = false;
         if s.base.is_none() || key != s.base_key {
             s.base = Pixmap::new(ww as u32, STRIP_H as u32).map(|mut pm| {
@@ -1407,9 +1541,9 @@ mod tests {
     #[test]
     fn house_json_roundtrip_and_legacy_migration() {
         let h = House {
-            styles: ["dots", "plain", "stars", "plain", "dots"].map(|w| Style { wallpaper: w.into(), floor: "tiles".into(), lamp: w == "stars" }).to_vec(),
+            styles: ["dots", "plain", "stars", "plain", "dots"].map(|w| Style { light: 60, nook: 0, wallpaper: w.into(), floor: "tiles".into(), lamp: w == "stars" }).to_vec(),
             room: 2,
-            furniture: vec![Placed { kind: "home:plant".into(), pos: Some((10, 20)), room: 0 }, Placed { kind: "lamp".into(), pos: None, room: 4 }],
+            furniture: vec![Placed { transform: Default::default(), kind: "home:plant".into(), pos: Some((10, 20)), room: 0 }, Placed { transform: Default::default(), kind: "lamp".into(), pos: None, room: 4 }],
             legacy_seen: "lamp".into(),
         };
         let v = h.to_json();
@@ -1417,8 +1551,8 @@ mod tests {
         // Stored houses win; the legacy room is only read before the migration.
         assert_eq!(resolve(1, &v, "toy_box:1:2"), h);
         let old = resolve(1, &json!({}), "plant:10:20, lamp");
-        assert_eq!(old.furniture, vec![Placed { kind: "plant".into(), pos: Some((10, 20)), room: 0 }, Placed { kind: "lamp".into(), pos: None, room: 0 }]);
-        assert_eq!((old.room, old.style()), (0, &Style { wallpaper: "stripes".into(), floor: "planks".into(), lamp: true }));
+        assert_eq!(old.furniture, vec![Placed { transform: Default::default(), kind: "plant".into(), pos: Some((10, 20)), room: 0 }, Placed { transform: Default::default(), kind: "lamp".into(), pos: None, room: 0 }]);
+        assert_eq!((old.room, old.style()), (0, &Style { light: 60, nook: 0, wallpaper: "stripes".into(), floor: "planks".into(), lamp: true }));
         // A room saved by 7.x is the living room, and 7.x still finds its look and furniture.
         let seven = House::from_json(&json!({"wallpaper": "dots", "floor": "tiles", "lamp": false, "furniture": [{"kind": "plant"}]}));
         assert_eq!((seven.styles[0].wallpaper.as_str(), seven.styles.len(), seven.furniture[0].room), ("dots", ROOMS.len(), 0));
@@ -1431,6 +1565,58 @@ mod tests {
     }
 
     #[test]
+    fn designs_persist_and_stale_edits_do_not_replace_new_furniture() {
+        let store = crate::game::test_store("house_design");
+        let cfg = Config::load(store.path.with_file_name("config.json"));
+        cfg.set_bool("pet.sound_enabled", false);
+        crate::game::ensure_kylie(&cfg, &store);
+        cfg.set_str("room.items", "plant,lamp");
+        let base = view(&cfg, &store, 1).unwrap().room;
+        let mut draft = base.clone();
+        draft.furniture[0].transform = furniture::Transform::new(-43, 125);
+        move_piece(&mut draft.furniture[0], [1., 0.]);
+        assert_eq!(layout_point(&draft.furniture[0], 0), [1., 0.]);
+        draft.style_mut().light = 27;
+        draft.style_mut().nook = 1;
+        assert_eq!(load(&cfg, &store, 1), base);
+        assert!(apply_design(&cfg, &store, 1, &base, &draft));
+        assert_eq!(load(&cfg, &store, 1), draft);
+        assert!(!apply_design(&cfg, &store, 1, &base, &base));
+        assert!(apply_design(&cfg, &store, 1, &draft, &base));
+        assert_eq!(load(&cfg, &store, 1), base);
+        cfg.set_str("room.items", "plant,lamp,toy_box");
+        assert!(!apply_design(&cfg, &store, 1, &base, &draft));
+        assert_eq!(load(&cfg, &store, 1).placed("toy_box"), 1);
+        assert!(use_piece(&cfg, &store, "plant").is_some());
+        assert!(view(&cfg, &store, 1).unwrap().switches.contains("plant"));
+        assert!(piece_on(&cfg, &store, "plant"));
+        assert!(use_piece(&cfg, &store, "home:plant").is_none());
+    }
+
+    #[test]
+    fn light_and_fittings_are_visible_and_local_to_the_room() {
+        let mut h = House::from_json(&json!({}));
+        let draw = |h: &House| {
+            let mut pm = Pixmap::new(960, STRIP_H as u32).unwrap();
+            draw_backdrop(&mut Canvas::new(&mut pm), 960., h, true, ActiveTheme::Summer);
+            pm
+        };
+        let original = draw(&h);
+        h.style_mut().light = 95;
+        let bright = draw(&h);
+        assert_ne!(bright.data(), original.data());
+        h.style_mut().nook = 1;
+        let fire = draw(&h);
+        h.style_mut().nook = 2;
+        let bench = draw(&h);
+        assert_ne!(fire.data(), bright.data());
+        assert_ne!(bench.data(), bright.data());
+        assert_ne!(fire.data(), bench.data());
+        h.room = 1;
+        assert_eq!((h.style().nook, h.style().light), (0, 60));
+    }
+
+    #[test]
     fn load_migrates_once_and_keeps_room_items() {
         let store = crate::game::test_store("house");
         let cfg = Config::load(store.path.with_file_name("config.json"));
@@ -1438,7 +1624,7 @@ mod tests {
         cfg.set_str("room.items", "plant:10:20,toy_box");
         assert_eq!(load(&cfg, &store, 1).furniture.len(), 2);
         update(&cfg, &store, 1, |h| h.furniture.retain(|f| f.kind != "plant"));
-        assert_eq!(load(&cfg, &store, 1).furniture, vec![Placed { kind: "toy_box".into(), pos: None, room: 0 }]);
+        assert_eq!(load(&cfg, &store, 1).furniture, vec![Placed { transform: Default::default(), kind: "toy_box".into(), pos: None, room: 0 }]);
         assert_eq!(cfg.get_str("room.items", ""), "plant:10:20,toy_box", "kept for downgrades");
         assert_eq!(owned(&cfg, &store, 1), vec![("plant".into(), 1), ("toy_box".into(), 1)]);
         // A later treat-shop buy is placed once; putting it away sticks.
@@ -1452,7 +1638,7 @@ mod tests {
     fn clamp_drops_unowned_pieces() {
         let mut h = House::from_json(&json!({"furniture": [{"kind": "home:rug"}, {"kind": "home:rug"}, {"kind": "plant"}]}));
         h.clamp_to(&[("home:rug".into(), 1)]);
-        assert_eq!(h.furniture, vec![Placed { kind: "home:rug".into(), pos: None, room: 0 }]);
+        assert_eq!(h.furniture, vec![Placed { transform: Default::default(), kind: "home:rug".into(), pos: None, room: 0 }]);
     }
 
     #[test]
@@ -1484,7 +1670,7 @@ mod tests {
         for room in 0..ROOMS.len() {
             let mut view = view(&cfg, &store, 1).unwrap();
             view.room.room = room;
-            let pm = picture(&view, "cat_mochi", "", 1.0, None, ActiveTheme::Spring).unwrap();
+            let pm = picture(&view, "cat_mochi", "", 1.0, None, ActiveTheme::Spring, "").unwrap();
             if let Ok(dir) = std::env::var("DESKTOPCAT_SHEET") {
                 std::fs::write(format!("{dir}/room{room}.png"), pm.encode_png().unwrap()).unwrap();
             }
